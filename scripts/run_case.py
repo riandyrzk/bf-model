@@ -21,7 +21,7 @@ from bfmodel import simulate  # noqa: E402
 from bfmodel.validation import compare, load_paper_points  # noqa: E402
 
 
-def plot(prof, furnace, path):
+def plot(prof, furnace, path, ncols=6):
     paper = load_paper_points(furnace)
     panels = [
         ("Temperature [K]", [("T", "gas T"), ("t", "solid t")], 1.0),
@@ -32,7 +32,9 @@ def plot(prof, furnace, path):
         ("Rates [kgmol/m3 hr]", [("R1", "R1"), ("R2", "R2"), ("R3", "R3"), ("R4", "R4"), ("R5", "R5"),
                                  ("R6", "R6")], 1.0),
     ]
-    fig, axes = plt.subplots(1, len(panels), figsize=(22, 7), sharey=True)
+    nr = (len(panels) + ncols - 1) // ncols
+    fig, axes = plt.subplots(nr, ncols, figsize=(3.7 * ncols, 6.5 * nr), sharey=True, squeeze=False)
+    axes = axes.flat
     for ax, (title, series, s) in zip(axes, panels):
         for i, (k, lab) in enumerate(series):
             ln, = ax.plot(prof[k] * s, prof.z, label=lab)
@@ -43,7 +45,8 @@ def plot(prof, furnace, path):
         ax.grid(alpha=0.3)
         ax.legend(fontsize=8)
     axes[0].invert_yaxis()
-    axes[0].set_ylabel("z below stock line [m]")
+    for i in range(0, len(panels), ncols):
+        axes[i].set_ylabel("z below stock line [m]")
     fig.suptitle(f"{prof.meta['name']}  |  closure={prof.meta['closure']}  T0={prof.meta['T0_used']:.1f} K")
     fig.tight_layout()
     fig.savefig(path, dpi=110)

@@ -137,3 +137,10 @@ checks every reaction against what the paper offers:
 | R5 H2 reduction | none | K5, k5, H2 profile (D) | H2 within ~0.001 of Fig. 7 |
 | R6 coke + steam | none | k6 vs k2, H2O profile (D) | H2O ~0.0014 below the curve read from Fig. 7 |
 | R7 shift | (equilibrium) | model holds K7 at every height | exact |
+
+## Documentation
+
+`docs/BF_model_reactions_and_assumptions.docx` explains every reaction (paper equations, code,
+assumptions, validation with plots). Figures are in `docs/figures/`; to rebuild the document
+after changes: `python scripts/validate_reactions.py --out docs/figures --cols 2`, then
+`node docs/build_doc.js docs/figures docs/BF_model_reactions_and_assumptions.docx` (needs `npm install docx`).

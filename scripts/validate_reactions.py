@@ -18,17 +18,21 @@ import matplotlib.pyplot as plt  # noqa: E402
 from bfmodel.reaction_checks import build, color_index  # noqa: E402
 
 
-def main():
+def main(out: Path | None = None, ncols: int = 3):
     checks, _ = build()
-    out = ROOT / "results"
+    out = out or ROOT / "results"
     out.mkdir(exist_ok=True)
     for c in checks:
         print(f"\n{c.title}\n  Paper data: {c.paper_data}\n  Result: {c.verdict}")
         for m in c.metrics:
             print(f"    {m['check']:<45s} n={m['n']:3d}  mean |error| = {m['mean_abs_error']:.4g}")
         n = len(c.panels)
-        fig, axes = plt.subplots(1, n, figsize=(5 * n, 4.5), squeeze=False)
-        for ax, pan in zip(axes[0], c.panels):
+        nc = min(n, ncols)
+        nr = (n + nc - 1) // nc
+        fig, axes = plt.subplots(nr, nc, figsize=(5 * nc, 4.3 * nr), squeeze=False)
+        for ax in axes.flat[n:]:
+            ax.axis("off")
+        for ax, pan in zip(axes.flat, c.panels):
             cidx = color_index(pan)
             for s in pan.series:
                 col = f"C{cidx[s.color_key] % 10}"
@@ -50,4 +54,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--cols", type=int, default=3)
+    a = ap.parse_args()
+    main(Path(a.out) if a.out else None, a.cols)

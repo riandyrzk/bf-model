@@ -1,0 +1,401 @@
+const fs = require("fs");
+const path = require("path");
+const {
+  Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, Table, TableRow, TableCell,
+  WidthType, ShadingType, ImageRun, LevelFormat, TableOfContents, PageBreak, Footer, PageNumber,
+  BorderStyle,
+} = require("docx");
+
+const FIG = process.argv[2];
+const OUT = process.argv[3];
+const FONT = "Calibri";
+const W = 9026; // A4 text width at 1in margins (DXA)
+
+// ---------- helpers
+function runs(text, base = {}) {
+  // **bold** and _italic_ markup
+  const out = [];
+  const re = /(\*\*[^*]+\*\*|~[^~]+~)/g;
+  let last = 0, m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) out.push(new TextRun({ text: text.slice(last, m.index), ...base }));
+    const t = m[0];
+    if (t.startsWith("**")) out.push(new TextRun({ text: t.slice(2, -2), bold: true, ...base }));
+    else out.push(new TextRun({ text: t.slice(1, -1), italics: true, ...base }));
+    last = m.index + t.length;
+  }
+  if (last < text.length) out.push(new TextRun({ text: text.slice(last), ...base }));
+  return out;
+}
+const P = (t, opts = {}) => new Paragraph({ children: runs(t), spacing: { after: 120 }, ...opts });
+const H1 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(t)] });
+const H2 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(t)] });
+const H3 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun(t)] });
+const B = (t, level = 0) => new Paragraph({ numbering: { reference: "bullets", level }, children: runs(t), spacing: { after: 60 } });
+const EQ = (t, num) => new Paragraph({
+  alignment: AlignmentType.LEFT, indent: { left: 567 }, spacing: { before: 60, after: 60 },
+  children: [new TextRun({ text: t, font: "Cambria Math", size: 21 }),
+    ...(num ? [new TextRun({ text: `\t(${num})`, font: FONT, size: 20 })] : [])],
+  tabStops: [{ type: "right", position: W }],
+});
+const NOTE = (t) => new Paragraph({
+  children: runs(t, { size: 20 }), spacing: { before: 60, after: 120 }, indent: { left: 284 },
+  border: { left: { style: BorderStyle.SINGLE, size: 12, color: "C0504D", space: 8 } },
+});
+
+function table(header, rows, widths) {
+  const total = widths.reduce((a, b) => a + b, 0);
+  const cell = (text, isHead, w) => new TableCell({
+    width: { size: w, type: WidthType.DXA },
+    shading: isHead ? { fill: "D9E2F3", type: ShadingType.CLEAR, color: "auto" } : undefined,
+    margins: { top: 50, bottom: 50, left: 90, right: 90 },
+    children: [new Paragraph({ children: runs(String(text), { size: 18, bold: isHead || undefined }) })],
+  });
+  return new Table({
+    width: { size: total, type: WidthType.DXA }, columnWidths: widths,
+    rows: [new TableRow({ tableHeader: true, children: header.map((h, i) => cell(h, true, widths[i])) }),
+      ...rows.map(r => new TableRow({ children: r.map((c, i) => cell(c, false, widths[i])) }))],
+  });
+}
+const gap = () => new Paragraph({ spacing: { after: 80 }, children: [] });
+
+function figure(file, caption, widthIn = 6.2) {
+  const buf = fs.readFileSync(path.join(FIG, file));
+  const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+  const wpx = widthIn * 96, hpx = wpx * h / w;
+  return [
+    new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 120 },
+      children: [new ImageRun({ type: "png", data: buf, transformation: { width: wpx, height: hpx },
+        altText: { title: caption, description: caption, name: file } })] }),
+    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 },
+      children: runs(caption, { size: 18, italics: true }) }),
+  ];
+}
+
+// ---------- content
+const c = [];
+c.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("1D Blast Furnace Model after Muchi (1967)")] }));
+c.push(P("**Reactions, assumptions and validation**", { alignment: AlignmentType.LEFT }));
+c.push(P("Prepared for yann · Model version: GitHub riandyrzk/bf-model, main branch · 8 December 2026"));
+c.push(P("Reference: I. Muchi, “Mathematical Model of Blast Furnace”, ~Transactions ISIJ~ 7 (1967) 223–237. Equation, table and figure numbers in this document refer to that paper unless stated otherwise."));
+
+// 1
+c.push(H1("1. Purpose and summary"));
+c.push(P("This document explains, reaction by reaction, how the 1D steady-state blast furnace model was built from Muchi (1967): which equations and constants come from the paper, how the code implements them, every assumption or departure from the paper and why it was made, and how each part was checked against the paper's own data."));
+c.push(P("**Main findings**"));
+c.push(B("All seven reactions are implemented with the paper's rate expressions and constants. No constant from the paper has been changed. Where the paper is silent, values were assumed and are listed in Section 6."));
+c.push(B("Only two reactions have laboratory data in the paper: R1 (CO reduction, Figs. 1–2) and R4 (limestone, Fig. 3). Both are reproduced: Fig. 2 within 0.01–0.07 in f_s and Fig. 3 within 0.03–0.04 in f_l."));
+c.push(B("In the furnace (B.F. A and D), gas composition (CO, CO₂, H₂) and the reduction degree follow Figs. 6–7 closely. CO₂ disappears 21–22 m below the stock line, as in the paper."));
+c.push(B("The main gap: gas and solid temperatures in the middle and lower shaft are 100–300 K below the paper. As a consequence, limestone decomposes too close to the tuyeres and the pressure drop is too low."));
+
+// 2
+c.push(H1("2. Model set-up"));
+c.push(H2("2.1 Domain and assumptions of the paper"));
+c.push(P("The model covers the packed bed from the stock line (z = 0) down to the tuyere level (z = H). Following Sec. III-1 of the paper:"));
+c.push(B("steady state; all variables are averages over the furnace cross-section (one-dimensional in height z);"));
+c.push(B("the volume flow of solids F_s and the bed void fraction ε are constant along the height;"));
+c.push(B("gas flows upward, solids downward (counter-current plug flow);"));
+c.push(B("the ore melts at 1400 °C (1673 K). Above this temperature indirect reduction (R1) is used, below it (in depth) direct reduction of molten wüstite (R3)."));
+c.push(H2("2.2 Geometry"));
+c.push(P("The furnace profile is taken from Fig. 5: a conical shaft from the stock-line diameter D₀ to the belly diameter D_b, a cylindrical belly, and a bosh narrowing to the tuyere diameter D₁. The cross-section A_z = πD_z²/4 and the wall perimeter πD_z enter the balances. The shaft and bosh angles computed from the dimensions (84°57′ and 81°52′ for B.F. A) agree with Fig. 5, which is checked by a unit test."));
+c.push(table(["Dimension", "B.F. (A)", "B.F. (D)"], [
+  ["Stock-line diameter D₀ [m]", "6.7", "7.2"], ["Belly diameter D_b [m]", "10.0", "10.8"],
+  ["Tuyere diameter D₁ [m]", "9.0", "9.8"], ["Shaft / belly / bosh height [m]", "18.7 / 2.5 / 3.5", "19.15 / 2.7 / 3.34"],
+  ["Stock line to tuyere H [m]", "24.7", "25.19"], ["Bed volume [m³]", "1482", "1760"],
+], [4026, 2500, 2500]));
+c.push(gap());
+c.push(H2("2.3 State variables and balance equations"));
+c.push(P("Nine ordinary differential equations (Eqs. 66–74) are integrated along z for:"));
+c.push(table(["Symbol", "Meaning", "Equation"], [
+  ["T", "gas temperature [K]", "66"], ["t", "solid temperature [K]", "67"], ["f_s", "fractional reduction of iron ore", "68"],
+  ["f_l", "fractional decomposition of limestone", "69"], ["x, y, w", "mole fractions of CO, CO₂, H₂", "70–72"],
+  ["ρ_b", "bulk density of solids [kg/m³ bed]", "73"], ["p", "gas pressure [kg/m²]", "74"],
+], [1500, 5526, 2000]));
+c.push(gap());
+c.push(P("Two algebraic equations give the gas density at standard state and the gas volume flow:"));
+c.push(EQ("ρ = 1.2507 + 0.7261·y − 1.1614·w − 0.4471·v", "75"));
+c.push(EQ("F = 47.4·F_b / (1 − x − y − w − v)", "76"));
+c.push(P("Eq. 76 is the nitrogen balance (47.4 = 0.79 × 60, F_b in Nm³/min). The H₂O fraction v follows from the constant total hydrogen flow ψ = F(w + v) (Eq. 64)."));
+c.push(P("**Gas temperature (Eq. 66).** The gas exchanges heat with the solids (q₃), loses heat through the wall, and receives the gas generated by reactions:"));
+c.push(EQ("dT/dz = [A_z(q₁ + 22.4·C·q₂·T + q₃) + πD_z·U·(T − T_we)] / [ρF(C + T·dC/dT)]", "66"));
+c.push(P("**Solid temperature (Eq. 67):**"));
+c.push(EQ("dt/dz = A_z(q₃ + C_s·t·q₅ + q₄) / [ρ_b·F_s·(C_s + t·dC_s/dt)]", "67"));
+c.push(P("Here q₁ and q₄ are the reaction heats taken up by the gas and by the solids (fractions α′…ζ′; the paper sets all to 1, so all reaction heat goes to the solids and q₁ = 0), q₂ is the mass of gas generated, q₅ the mass lost by the solids, and q₃ = 6(1 − ε)h_p(T − t)/(φd_p) the gas–solid heat transfer. h_p comes from the Ranz correlation (Eq. 81)."));
+c.push(P("**Conversions and gas composition (Eqs. 68–72).** With R_i = R1 above the melting level (ζ = 1, ξ = 0, τ = 1) and R_i = R3 below it (ζ = −1, ξ = 1, τ = 0):"));
+c.push(EQ("df_s/dz = A_z(R_i + R5) / (3F_s·c_H0)", "68"));
+c.push(EQ("df_l/dz = A_z·R4 / (F_s·c_L0)", "69"));
+c.push(EQ("dx/dz = 22.4A_z[(ζ + ξx)R_i + (x − 2)R2 + x·R4 + (x − 1)R6] / F", "70"));
+c.push(EQ("dy/dz = 22.4A_z[(ξy − τ)R_i + (y + 1)R2 + (y − 1)R4 + y·R6] / F", "71"));
+c.push(EQ("dw/dz = 22.4A_z[ξw·R_i + w·R2 + w·R4 + R5 + (w − 1)R6] / F", "72"));
+c.push(P("These were re-derived from the species balances (gas moving upward, z downward) and agree with the paper's signs."));
+c.push(P("**Bulk density and pressure (Eqs. 73–74):**"));
+c.push(EQ("dρ_b/dz = −A_z·[(16 + 12ξ)R_i + 12R2 + 44R4 + 16R5 + 12R6] / F_s", "73"));
+c.push(EQ("dp/dz = f_k(1 − ε)G²p°T / (g_c·ε³·d_p·ρ·T°·p),   f_k = 1.75 + 150(1 − ε)/Re", "74"));
+c.push(H2("2.4 Physical properties"));
+c.push(B("Gas specific heat C from Eq. 78 (mixture of CO, CO₂, H₂, H₂O, N₂); viscosity μ = 4.960×10⁻³ T^1.5/(T + 103)."));
+c.push(B("Solid specific heat C_s = 0.1897 + 3.147×10⁻⁵ t (A, Eq. 79) and 0.1913 + 3.464×10⁻⁵ t (D, Eq. 80); t is used in K as printed."));
+c.push(B("Mass transfer coefficients from Sh = 2 + 0.55 Re^½ Sc^⅓ (Eq. 7); heat transfer coefficient from Nu = 2 + 0.60 Re^½ Pr^⅓ (Eq. 81). The gas conductivity, which the paper does not give, is taken as k = Cμ/Pr with Pr = 0.72 (assumed)."));
+c.push(B("Wall heat transfer coefficient U from Eq. 83 with the heat loss of Eq. 106: U ≈ 23 kcal/m²·h·K for A and 24 for D."));
+c.push(H2("2.5 Numerical method and top boundary closure"));
+c.push(P("The equations are integrated downward from the top of the bed with the Runge–Kutta–Gill method, as in the paper, with a step of 0.02 m (0.05 m in the app; results are the same within 1 K). After each step the water-gas shift R7 is brought to equilibrium (Section 4.7)."));
+c.push(P("**Closure (assumption).** The paper integrates from the top using T₀, t₀ and the top-gas composition obtained from overall heat and material balances, and then adjusts operating conditions until the tuyere-level temperatures agree (Sec. III-1, steps 1–3). Integrating a counter-current bed from one end is extremely sensitive to the top gas temperature: a change of a fraction of a kelvin decides whether the profile stalls in the thermal reserve zone at about 800 K or runs away above 3000 K. The model therefore adjusts T₀ by bisection until the gas reaches the tuyere-level temperature T_m = 2200 K (read from Figs. 6–7). The resulting T₀ is 566 K for A (paper 572 K) and 531 K for D (paper 575 K). The option “fixed T₀” in the app integrates with the paper's T₀ unchanged and shows that sensitivity."));
+c.push(H2("2.6 Data files"));
+c.push(P("All numbers are kept in editable YAML files: data/kinetics.yaml (rate constants, equilibria, diffusivities, heats of reaction) and data/furnace_A.yaml, data/furnace_D.yaml (geometry, Tables 1–6, assumed values marked # ASSUMED, numerical options). The paper's figure data used for validation are CSV files in validation/."));
+
+// 3 overview table
+c.push(H1("3. The seven reactions at a glance"));
+c.push(table(["", "Reaction", "Paper Eqs.", "Lab data in paper", "Code"], [
+  ["R1", "(1/3)Fe₂O₃ + CO = (2/3)Fe + CO₂", "1–18", "Figs. 1, 2", "rate_R1"],
+  ["R2", "C + CO₂ = 2CO (solution loss)", "19–28", "none", "rate_R2"],
+  ["R3", "FeO(l) + C = Fe(l) + CO", "29–35", "none", "rate_R3"],
+  ["R4", "CaCO₃ = CaO + CO₂", "36–46", "Fig. 3", "rate_R4"],
+  ["R5", "(1/3)Fe₂O₃ + H₂ = (2/3)Fe + H₂O", "47–54", "none", "rate_R5"],
+  ["R6", "C + H₂O = CO + H₂", "55–61", "none", "rate_R6"],
+  ["R7", "CO + H₂O = CO₂ + H₂ (equilibrium)", "62–65, 77", "not needed", "shift_equilibrium"],
+], [600, 3426, 1300, 1600, 2100]));
+c.push(gap());
+c.push(P("All rates are expressed in kgmol per m³ of bed per hour. Gas concentrations are written as 273·(mole fraction)/(22.4·t), i.e. at 1 atm, exactly as in the paper; an option allows the real pressure to be used instead. The rate functions are “local”: they only need the local state, so they can be reused unchanged in a later 2D or 3D model."));
+
+// 4 reactions
+c.push(new Paragraph({ children: [new PageBreak()] }));
+c.push(H1("4. Reaction-by-reaction description"));
+
+// R1
+c.push(H2("4.1 R1 – Indirect reduction of iron ore by CO"));
+c.push(EQ("(1/3)Fe₂O₃ + CO ⇄ (2/3)Fe + CO₂,     R1* = −dn_CO / (V_B·dθ)", "1, 2"));
+c.push(H3("Paper model"));
+c.push(P("An unreacted-core model with three resistances in series: gas-film diffusion (Eq. 3), diffusion through the reduced iron shell (Eq. 4) and chemical reaction at the core interface (Eq. 5). Combined (Eq. 6):"));
+c.push(EQ("R1* = πd_p²φ⁻¹N · 273(x − x_e)/(22.4t) / [ 1/k_f1 + (d_p/2){(1 − f_s)^(−1/3) − 1}/D_s1 + {(1 − f_s)^(2/3)·k₁(1 + 1/K₁)}⁻¹ ]", "6"));
+c.push(table(["Quantity", "Paper expression / value", "Eq."], [
+  ["Gas-film coefficient k_f1", "Sh = k_f1·d_p/D_CO = 2 + 0.55Re^½Sc^⅓", "7"],
+  ["CO diffusivity D_CO [m²/h]", "2.592×10⁻⁶ T^1.78 (T < 848 K); 2.592×10⁻⁶ T² (T > 848 K)", "8, 12"],
+  ["Intraparticle diffusivity D_s1", "D_CO(t)·ε_v·ξ, ε_v = 0.53 + 0.47ε_p, ξ = 0.238ε_p + 0.04", "9–11"],
+  ["Rate constant k₁ [m/h]", "347·exp(−3460/t)  (E = 6.9 kcal/mol)", "13"],
+  ["K₁, t < 848 K", "f_s < 0.111: exp(4.91 + 6235/t); f_s > 0.111: exp(−0.7625 + 543.3/t)", "14, 15"],
+  ["K₁, t > 848 K", "f_s < 0.111: exp(4.91 + 6235/t); 0.111–0.333: exp(2.13 − 2050/t); > 0.333: exp(−2.642 + 2164/t)", "16–18"],
+  ["Ore particles per m³ bed N", "4.49×10⁴ (from B.F. A operating data)", "Sec. II-1"],
+  ["Heat of reaction [kcal/kgmol CO]", "−7.88×10³ (Fe₂O₃→Fe₃O₄), +7.12×10³ (Fe₃O₄→FeO), −5.45×10³ (FeO→Fe)", "Sec. III-2"],
+], [2500, 5526, 1000]));
+c.push(H3("Implementation"));
+c.push(P("bfmodel/kinetics.py, function rate_R1, writes Eq. 6 term by term. The film term uses the gas temperature T, the intraparticle diffusivity and k₁ use the solid temperature t (as the paper states for Eq. 9). K₁ is chosen from t and the reduction stage f_s (0.111 = end of Fe₂O₃→Fe₃O₄, 0.333 = end of Fe₃O₄→FeO). In the furnace, R1 feeds f_s (Eq. 68), CO and CO₂ (Eqs. 70–71 with ζ = 1, ξ = 0, τ = 1), the gas mass term q₂ (0.7261) and solid mass term q₅ (16). The reaction heat is chosen by the f_s stage. R1 is switched off below the melting level, where R3 takes over."));
+c.push(H3("Assumptions and differences from the paper"));
+c.push(B("**Equilibrium CO fraction x_e (interpretation).** The paper does not write x_e explicitly. Because R1 does not change the sum CO + CO₂, x_e = (x + y)/(1 + K₁) is used."));
+c.push(B("**No re-oxidation (addition).** R1 is not allowed to become negative. The paper does not model re-oxidation of the burden, and a negative value would only appear numerically when x < x_e."));
+c.push(B("**Shape factor φ = 1 and ore porosity ε_p = 0.30 (assumed).** The paper gives neither for the furnace burden."));
+c.push(B("**CO diffusivity step at 848 K (as printed).** Eqs. 8 and 12 differ by a factor of about 4 at 848 K. The paper's equations are kept, but the step is visible as a kink in the rate."));
+c.push(B("**Heat of reaction below 848 K (as in the paper).** The paper chooses the heat by f_s stage only. An option (wustite_unstable_heat) uses Fe₃O₄ → Fe directly below 848 K; it is off by default."));
+c.push(H3("Validation"));
+c.push(P("**Fig. 1 – rate constant.** Eq. 13 gives log₁₀k₁ = 1.26 (cm/min) at 1/t = 1.0×10⁻³ and 0.51 at 1.5×10⁻³, on the paper's line; the activation energy 3460 × 1.987 = 6.88 kcal/mol agrees with the stated 6.9."));
+c.push(P("**Fig. 2 – single hematite particles.** Each test is reproduced by integrating Eq. 2 for one particle with the same rate_R1 function the furnace uses (N = 1, dense hematite 5240 kg/m³ × (1 − ε_p))."));
+c.push(table(["Test (Fig. 2)", "Conditions", "Gas", "Mean |error| in f_s"], [
+  ["Ref. 21", "d_p 0.07 cm, 673 K, ε_p 0", "100% CO (assumed)", "0.070"],
+  ["Ref. 22", "d_p 0.56 cm, 773 K, ε_p 0.25", "100% CO (assumed)", "0.011"],
+  ["Ref. 23", "d_p 2.0 cm, 1173 K, ε_p 0.47", "30% CO / 70% N₂ (assumed)", "0.024  (0.408 if pure CO)"],
+  ["Ref. 24", "d_p 2.0 cm, 1173 K, ε_p 0.072", "30% CO / 70% N₂ (assumed)", "0.034  (0.271 if pure CO)"],
+], [1400, 2900, 2526, 2200]));
+c.push(NOTE("**Why 30% CO at 1173 K.** The paper does not state the test gas. With pure CO, refs. 23–24 reduce 2–3 times faster than measured. At 1173 K the core reaction controls the rate, which scales almost directly with the driving force (x − x_e), so the gas composition is the dominant unknown. 900 °C with 30% CO / 70% N₂ is the usual reducibility-test condition, and with it both porosities match. This is an assumption about the experiments only. It does not change any constant of the furnace model, which always uses the local gas composition. Switching D_CO above 848 K from T² to T^1.78 closes only part of the gap, and it would change the paper's own Eq. 12."));
+c.push(P("**In the furnace.** CO and CO₂ follow Figs. 6–7 within 0.005–0.016 (mean), and f_s for furnace D within 0.07."));
+c.push(...figure("validate_R1.png", "Figure 1. R1 checks: rate constant (Fig. 1), single particles (Fig. 2; dashed = pure CO), and furnace profiles of f_s, CO and CO₂ against Figs. 6–7.", 6.3));
+
+// R2
+c.push(H2("4.2 R2 – Solution-loss reaction"));
+c.push(EQ("C + CO₂ = 2CO,     R2* = −dn_CO₂ / (V_B·dθ)", "19, 20"));
+c.push(H3("Paper model"));
+c.push(P("Gas-film diffusion to the coke particle in series with pore diffusion and reaction inside the coke, described with an effectiveness factor. The reverse reaction is neglected."));
+c.push(EQ("R2* = πd_c²φ_c⁻¹N_c · 273y/(22.4t) / [ 1/k_f2 + 6/(d_c·ρ_c·E_f·k₂) ]", "23"));
+c.push(table(["Quantity", "Paper expression / value", "Eq."], [
+  ["CO₂ diffusivity D_CO₂", "2.236×10⁻⁶ T^1.78 [m²/h]", "24"],
+  ["Rate constant k₂", "2.99×10³·exp(−80 000/Rt) [m³/kg·h]", "25"],
+  ["Effectiveness factor", "E_f = 3(m·coth m − 1)/m², m = (d_c/2)√(ρ_c·k₂/D_s2)", "26, 27"],
+  ["Pore diffusivity", "D_s2 = D_CO₂(t)·ε_c·ξ_c, ε_c = 0.45, ξ_c = 0.238ε_c + 0.04", "28"],
+  ["Heat of reaction", "+40.8×10³ kcal/kgmol CO₂", "Sec. III-2"],
+], [2500, 5526, 1000]));
+c.push(H3("Implementation"));
+c.push(P("rate_R2 implements Eq. 23 with E_f from Eqs. 26–27. The number of coke particles per m³ of bed is not given in the paper, so it is computed from the coke volume in the charge (Table 1): N_c = 6(1 − ε)·(coke volume fraction)/(πd_c³), about 4100 m⁻³ for B.F. A."));
+c.push(H3("Assumptions and differences from the paper"));
+c.push(B("**Coke apparent density ρ_c = 1000 kg/m³ (assumed)** and **shape factor φ_c = 1 (assumed).**"));
+c.push(B("**CO₂ closure (addition).** With k₂ exactly as printed, the chemical rate is very small (k₂ ≈ 10⁻⁸ m³/kg·h at 1600 K). Integrating Eqs. 70–71 downward, CO₂ produced higher up by R1 and R4 must come from somewhere below; with a frozen R2 the equations drive y negative. The paper does not say how it treated this. The model therefore applies: wherever the gas contains no CO₂ (y ≤ 10⁻⁵), the CO₂ released by R1 and R4 is gasified by coke at once, R2 ≥ R1 + R4. The net reaction there becomes FeO + C = Fe + CO, the usual “direct reduction” of the lower shaft. This keeps the carbon and oxygen balances closed (checked by a unit test)."));
+c.push(B("**k₂ multiplier.** kinetics.yaml and the app have a multiplier on k₂ (default 1, i.e. the printed value) for sensitivity studies. Tests with multipliers up to 10¹⁶ showed that the furnace results are mainly set by the closure, not by k₂."));
+c.push(H3("Validation"));
+c.push(P("The paper has no laboratory data for R2, so its kinetics cannot be validated independently. Indirect checks: the CO₂ profile matches Figs. 6–7 (mean error 0.005 for A, 0.012 for D) and CO₂ disappears at 21–22 m, as in the paper."));
+c.push(...figure("validate_R2.png", "Figure 2. R2: printed k₂, chemical rate against temperature, furnace CO/CO₂ profiles and R2 along the height (A and D).", 4.5));
+
+// R3
+c.push(H2("4.3 R3 – Direct reduction of molten wüstite by coke"));
+c.push(EQ("FeO(l) + C(s) = Fe(l) + CO(g)", "29"));
+c.push(H3("Paper model"));
+c.push(P("Second order in the wüstite concentration in the slag (Shabrin et al., Philbrook et al.). Only this reaction is used for molten material; the reaction with dissolved carbon (Eq. 30) is not modelled, as in the paper."));
+c.push(EQ("R3* = k₃·(A/V_B)·c_W²,     k₃ = 4.66×10⁴·exp(−53 300/Rt)", "31, 32"));
+c.push(EQ("c_W = 3F_mH(1 − f_s) / [W_S/ρ_S + 71.85·3F_mH(1 − f_s)/ρ_W]", "33"));
+c.push(EQ("A/V_B = 0.078·6(1 − ε)/(φ_c·d_c)", "35"));
+c.push(P("Heat of reaction +31.13×10³ kcal/kgmol CO. F_mH (hematite molar flow) and W_S (slag rate) from Tables 2 and 4."));
+c.push(H3("Implementation and assumptions"));
+c.push(B("rate_R3 implements Eqs. 31–35. It is active once the solid temperature reaches t_melt = 1673 K; from then on R3 replaces R1 in Eqs. 68–73 (ζ = −1, ξ = 1, τ = 0)."));
+c.push(B("**Slag density ρ_S = 2600 kg/m³ and molten FeO density ρ_W = 4700 kg/m³ (assumed).** The paper does not give them."));
+c.push(B("**Heat of fusion.** The paper uses ΣF_mi·L_fi only in the overall heat balance. An option (latent_heat_plateau, off by default) holds t at the melting point until the heat of fusion has been supplied."));
+c.push(B("**H₂ reduction above the melting point** (R5) is switched off by default because the particle model no longer applies; option r5_in_melt keeps it."));
+c.push(H3("Validation"));
+c.push(P("No laboratory data in the paper. In the model the ore melts only about 0.5–0.6 m above the tuyeres (z ≈ 24.1 m for A, 24.6 m for D), so R3 completes only the last few per cent of reduction (final f_s = 0.97–0.98). In the paper melting appears somewhat higher. Because melting depends on the temperature profile, this is part of the temperature gap described in Section 7."));
+c.push(...figure("validate_R3.png", "Figure 3. R3: rate constant k₃, reduction degree in the furnace and R1/R3 along the height.", 4.5));
+
+// R4
+c.push(H2("4.4 R4 – Decomposition of limestone"));
+c.push(EQ("CaCO₃ = CaO + CO₂,     R4* = −dn_L/(V_B·dθ)", "36, 37"));
+c.push(H3("Paper model"));
+c.push(P("Unreacted-core model with gas-film diffusion, diffusion of CO₂ through the CaO layer and reaction at the interface (Eqs. 38–40), combined in Eq. 41:"));
+c.push(EQ("R4* = πd_L²φ_L⁻¹N_L(c′_e − c′) / [ 1/k_f4 + d_L{(1 − f_l)^(−1/3) − 1}/(2D_s4) + {(1 − f_l)^(2/3)·k₄R′t/K₄}⁻¹ ]", "41"));
+c.push(table(["Quantity", "Paper expression / value", "Eq."], [
+  ["Pore diffusivity", "D_s4 = D_CO₂·ε_vL·ξ_L, ε_vL = 0.702ε_pL + 0.298, ξ_L = ε_vL^0.41, ε_pL = 0.20", "42–44"],
+  ["Film diffusivity", "D_CO₂ at T (T < 1173 K) or at (T + t)/2 (T > 1173 K)", "Sec. II-4"],
+  ["Rate constant k₄", "5.47×10⁶·exp(−40 000/RT) [kgmol/m²·h]", "45"],
+  ["Equilibrium", "log₁₀K₄ = −8202.5/t + 7.0099 [atm]", "46"],
+  ["Heat of reaction", "+42.5×10³ kcal/kgmol CO₂", "Sec. III-2"],
+], [2000, 6026, 1000]));
+c.push(H3("Implementation and assumptions"));
+c.push(B("rate_R4 implements Eq. 41 with c′_e = K₄/(R′t) and c′ the CO₂ concentration of the gas (1 atm basis, as in the paper)."));
+c.push(B("**Irreversible (addition).** R4 = 0 when c′ ≥ c′_e; re-carbonation is not modelled (the paper does not consider it)."));
+c.push(B("**k₄ uses the gas temperature T** because Eq. 45 is printed with capital T; the rest of the expression uses t."));
+c.push(B("**Number of limestone particles N_L** is computed from the limestone volume in Table 1 (as for coke); **φ_L = 1 (assumed).**"));
+c.push(H3("Validation"));
+c.push(P("**Fig. 3 – single limestone particles** (≈1.3 cm, ≈1200 K, ε_pL = 0.2, no gas flow). The particle is integrated with rate_R4 using dense calcite 2710 kg/m³ × (1 − ε_pL) and no CO₂ in the surrounding gas (assumed). Mean errors: 0.026 (1.32 cm, 1203 K) and 0.043 (1.30 cm, 1198 K)."));
+c.push(P("**In the furnace** the limestone decomposes too low: near 23–24 m instead of 16–21 m (A) and 16–18 m (D). Fig. 3 shows that the R4 rate itself is right; the cause is the model's lower mid-shaft temperature (R4 needs about 1050–1300 K)."));
+c.push(...figure("validate_R4.png", "Figure 4. R4: single particles against Fig. 3, equilibrium pressure K₄, and f_l in the furnace against Figs. 6–7.", 5.4));
+
+// R5
+c.push(H2("4.5 R5 – Indirect reduction of iron ore by H₂"));
+c.push(EQ("(1/3)Fe₂O₃ + H₂ ⇄ (2/3)Fe + H₂O", "47"));
+c.push(H3("Paper model"));
+c.push(P("Same unreacted-core form as R1 (Eq. 48), with H₂ in place of CO:"));
+c.push(EQ("R5* = πd_p²φ⁻¹N · 273(w − w_e)/(22.4t) / [ 1/k_f5 + (d_p/2){(1 − f_s)^(−1/3) − 1}/D_s5 + {(1 − f_s)^(2/3)·k₅(1 + 1/K₅)}⁻¹ ]", "48"));
+c.push(table(["Quantity", "Paper expression / value", "Eq."], [
+  ["H₂ diffusivity", "D_H₂ = 3.960×10⁻⁶ T^1.78; D_s5 = D_H₂(t)·ε_v·ξ", "49, 50"],
+  ["t < 848 K", "k₅ = 102.78·t·exp(−14 900/Rt); K₅ = exp(8.883 − 8475/t)", "51, 52"],
+  ["t > 848 K", "k₅ = 82.50·t·exp(−15 300/Rt); K₅ = exp(1.0837 − 1737.2/t)", "53, 54"],
+  ["Heats [kcal/kgmol H₂]", "−2.8×10³, +16.1×10³, +6.5×10³ for the three stages", "Sec. III-2"],
+], [2000, 6026, 1000]));
+c.push(H3("Implementation and assumptions"));
+c.push(B("rate_R5 implements Eq. 48 with w_e = (w + v)/(1 + K₅) (same reasoning as x_e for R1)."));
+c.push(B("**No re-oxidation (addition).** As printed, K₅ below 848 K is small, so near the top the formula would give a negative rate (oxidation of hematite by H₂O), which is physically meaningless. R5 is therefore limited to ≥ 0."));
+c.push(B("**H₂O closure (addition),** analogous to the CO₂ closure: where the gas holds no H₂O, the H₂O formed by R5 reacts with coke at once (R6 ≥ R5), and H₂ can never exceed the total hydrogen ψ/F."));
+c.push(B("The adsorption of H₂O on magnetite discussed in the paper is neglected, as the paper also concludes."));
+c.push(H3("Validation"));
+c.push(P("No laboratory data in this paper (the kinetics come from the author's earlier work, ref. 20). Indirectly: the H₂ profile of furnace D follows Fig. 7 within 0.0006 (mean). R5 is small compared with R1, in line with the paper's conclusion that R5 plays a minor role."));
+c.push(...figure("validate_R5.png", "Figure 5. R5: K₅ and k₅ (note the step at 848 K, as printed), H₂ profile and R1/R5 along the height.", 4.5));
+
+// R6
+c.push(H2("4.6 R6 – Reaction between coke and steam"));
+c.push(EQ("C + H₂O = CO + H₂", "55"));
+c.push(H3("Paper model"));
+c.push(P("First-order, irreversible, with gas-film diffusion and an effectiveness factor as for R2:"));
+c.push(EQ("R6* = πd_c²φ_c⁻¹N_c · 273v/(22.4t) / [ 1/k_f6 + 6/(d_c·ρ_c·E′_f·k₆) ]", "56"));
+c.push(table(["Quantity", "Paper expression / value", "Eq."], [
+  ["H₂O diffusivity", "D_H₂O = 1.500×10⁻⁶ T^1.78; D_s6 = 6.620×10⁻²·(1.500×10⁻⁶ t^1.78)", "57, 59, 60"],
+  ["Thiele modulus", "m′ = (d_c/2)√(ρ_c·k₆/D_s6)", "58"],
+  ["Rate constant k₆", "4.83×10⁴·t·exp(−17 311/t) [m³/kg·h]", "61"],
+  ["Heat of reaction", "+31.5×10³ kcal/kgmol CO", "Sec. III-2"],
+], [2000, 6026, 1000]));
+c.push(H3("Implementation and assumptions"));
+c.push(B("rate_R6 implements Eqs. 56–61 with the same coke particle number, density and shape factor as R2."));
+c.push(B("The H₂O closure described under R5 can raise R6 where steam is exhausted."));
+c.push(H3("Validation"));
+c.push(P("No laboratory data in the paper (Eq. 61 is a modification of Kunugi et al.). k₆ is many orders of magnitude larger than the printed k₂, so steam reacts quickly wherever the coke is hot. The model's H₂O fraction in furnace D is about 0.001–0.0025, while the curve read from Fig. 7 is about 0.0035 (mean difference 0.0014). That curve is very small and hard to read, so this comparison is uncertain."));
+c.push(...figure("validate_R6.png", "Figure 6. R6: k₆ compared with the printed k₂, H₂O profile and R6 along the height.", 4.5));
+
+// R7
+c.push(H2("4.7 R7 – Water-gas shift reaction (equilibrium)"));
+c.push(EQ("CO + H₂O ⇄ CO₂ + H₂,     K₇ = y·w/(x·v) = exp(4355/T − 3.8207)", "62, 63"));
+c.push(H3("Paper model"));
+c.push(P("The reaction is assumed to be at chemical equilibrium in the gas at every height (it is catalysed by iron oxide and coke). Total hydrogen is constant, ψ = F(w + v) (Eq. 64). The paper adjusts w to equilibrium after each integration step (Eq. 77) and defines R7 from the change in F·w (Eq. 65). Heat of reaction −9.84×10³ kcal/kgmol CO₂."));
+c.push(H3("Implementation and assumptions"));
+c.push(B("After each Runge–Kutta–Gill step, kinetics.shift_equilibrium solves K₇(x − s)(v − s) = (y + s)(w + s) for the shift extent s, and R7 = −F·Δw/(22.4·A_z·Δz)."));
+c.push(B("**Consistent shift (difference).** Eq. 77 changes only w (and v). The default mode applies the shift to CO, CO₂, H₂ and H₂O together, which keeps the carbon and oxygen balances closed. The paper's version is available as shift_mode: paper."));
+c.push(B("**Top H₂O fraction (assumption).** Table 4 gives no v₀; it is set so that the shift is at equilibrium at the top gas temperature (v₀ ≈ 0.001)."));
+c.push(H3("Validation"));
+c.push(P("No rate data are needed. The check is that the model holds K₇ at every height where H₂O is present: the ratio y·w/(x·v) equals K₇(T) to machine precision for both furnaces. As in the paper, R7 runs forward (exothermic) in the upper shaft and reverses lower down."));
+c.push(...figure("validate_R7.png", "Figure 7. R7: K₇ against temperature, model ratio yw/(xv) against K₇(T), and R7 along the height.", 4.5));
+
+// 5 furnace validation
+c.push(H1("5. Whole-furnace results compared with Figs. 6 and 7"));
+c.push(P("Points were read by eye from Figs. 6 (B.F. A) and 7 (B.F. D), with an accuracy of roughly ±0.5 m in height and ±3% of each axis. Results with the default data, step 0.02 m:"));
+c.push(table(["Quantity", "B.F. (A)", "B.F. (D)"], [
+  ["Top gas T₀ found by shooting (paper, Table 6)", "566 K (572 K)", "531 K (575 K)"],
+  ["Gas T at tuyere level (target)", "2196 K (2200 K)", "2201 K (2200 K)"],
+  ["CO₂ y, mean |error|", "0.005", "0.012"],
+  ["CO x, mean |error|", "0.007", "0.016"],
+  ["H₂ w, mean |error|", "not read", "0.0006"],
+  ["f_s, mean |error|", "not read", "0.068"],
+  ["Gas T, mean |error|", "147 K", "201 K"],
+  ["f_l (limestone), mean |error| of 2 points", "0.49", "0.50"],
+  ["Pressure at tuyere (paper)", "2.05 (2.96) kg/cm² abs", "2.02 (2.83) kg/cm² abs"],
+  ["Final reduction degree f_s", "0.97", "0.98"],
+], [4526, 2250, 2250]));
+c.push(...figure("profile_A.png", "Figure 8. B.F. (A): model profiles (lines) and points read from Fig. 6 (circles).", 4.6));
+c.push(...figure("profile_D.png", "Figure 9. B.F. (D): model profiles (lines) and points read from Fig. 7 (circles).", 4.6));
+
+// 6 assumptions
+c.push(H1("6. Complete list of assumptions and additions"));
+c.push(H2("6.1 Values not given in the paper"));
+c.push(table(["Parameter", "Value used", "Reason"], [
+  ["Bed void fraction ε", "0.40", "Typical packed-bed value; the paper uses ε but gives no number"],
+  ["Shape factors φ, φ_c, φ_L", "1.0", "Not given; spheres"],
+  ["Ore porosity ε_p (furnace)", "0.30", "Not given; within the range of Eqs. 10–11 (0.15–0.5)"],
+  ["Coke apparent density ρ_c", "1000 kg/m³", "Not given; typical coke"],
+  ["Slag / molten FeO density", "2600 / 4700 kg/m³", "Not given; typical values"],
+  ["Gas Prandtl number", "0.72", "Needed for the gas conductivity in Eq. 81"],
+  ["Tuyere-level gas temperature T_m", "2200 K", "Read from Figs. 6–7; used as shooting target and in Eq. 83"],
+  ["Ore particles N, furnace D", "7.62×10⁴ m⁻³", "Paper gives N for A only; scaled by ore volume fraction and d_p⁻³"],
+  ["Coke and limestone particle numbers", "from Table 1 volumes", "Not given; N = 6(1 − ε)·vol. fraction/(πd³)"],
+  ["Top H₂O fraction v₀", "shift equilibrium at T₀", "Not in Table 4"],
+  ["Test gas, Fig. 2 refs. 21–22 / 23–24", "100% CO / 30% CO", "Not stated in the paper (validation only)"],
+  ["Test gas, Fig. 3", "no CO₂", "Not stated (validation only)"],
+  ["Hematite / calcite densities (validation)", "5240 / 2710 kg/m³", "Dense minerals, for single-particle checks"],
+], [2900, 2000, 4126]));
+c.push(gap());
+c.push(H2("6.2 Interpretations and additions to the paper's equations"));
+c.push(table(["Item", "What the model does", "Why"], [
+  ["Equilibrium fractions x_e, w_e", "(x + y)/(1 + K₁), (w + v)/(1 + K₅)", "Paper does not write them out; CO + CO₂ and H₂ + H₂O are conserved by R1 and R5"],
+  ["No re-oxidation", "R1, R5 ≥ 0; R4 ≥ 0", "Avoids non-physical negative rates; paper does not model re-oxidation or re-carbonation"],
+  ["CO₂ closure", "R2 ≥ R1 + R4 where y ≈ 0", "Printed k₂ is too slow; without it CO₂ would go negative and C/O balances break"],
+  ["H₂O closure", "R6 ≥ R5 where v ≈ 0; w ≤ ψ/F", "Same reason for hydrogen"],
+  ["Top boundary closure", "T₀ adjusted so gas reaches 2200 K at the tuyeres", "Top-down integration is extremely sensitive to T₀; mirrors the paper's iteration"],
+  ["Water-gas shift", "Applied to all four species", "Keeps C and O balances closed (paper's Eq. 77 mode available)"],
+  ["Melting", "R1 → R3 at t = 1673 K; R5 off in the melt", "As in the paper; particle model no longer applies"],
+  ["Concentrations", "1 atm basis 273/(22.4t)", "As printed in the paper (real-pressure option available)"],
+  ["Constants as printed", "D_CO step at 848 K, k₂, k₄ with T, C_s with t in K", "Kept exactly as printed even where they look questionable"],
+], [2300, 3200, 3526]));
+
+// 7 gaps
+c.push(H1("7. Known gaps and next steps"));
+c.push(B("**Mid- and lower-shaft temperature 100–300 K too low.** The upper-shaft heat exchange and the size of the thermal reserve zone are very sensitive to the ratio of gas and solid heat-capacity flows and to which reactions absorb heat there. This is the main remaining difference, and it causes the next two."));
+c.push(B("**Limestone decomposes too low** (near 23–24 m instead of 16–21 m), although the R4 rate itself reproduces Fig. 3."));
+c.push(B("**Pressure drop too low** (about 2.0 instead of 2.8–3.0 kg/cm² at the tuyeres), partly because cooler gas has a lower velocity. A void fraction near 0.33 would match the paper's pressure, but ε was left at 0.40 rather than fitted."));
+c.push(B("**Solution-loss kinetics (R2) cannot be validated** from the paper and, as printed, are almost inactive; the closure carries the reaction."));
+c.push(B("**Possible next steps:** investigate the mid-shaft heat balance (heat capacities, reaction heats in the reserve zone), implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K, and then extend to a 2D axisymmetric model using the existing local rate functions and the geometry's radius(z)."));
+
+// 8 reproduce
+c.push(H1("8. How to reproduce"));
+c.push(P("From the repository folder (see README.md):"));
+c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validation tab and Reaction validation (R1–R7) tab."));
+c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
+c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
+c.push(B("python -m pytest -q tests — 12 checks: geometry, N₂/H/C balances, shift equilibrium, agreement with the paper's figures."));
+
+const doc = new Document({
+  creator: "bf-model", title: "1D Blast Furnace Model after Muchi (1967)",
+  styles: {
+    default: { document: { run: { font: FONT, size: 22 } } },
+    paragraphStyles: [
+      { id: "Title", name: "Title", basedOn: "Normal", next: "Normal", run: { font: FONT, size: 40, bold: true, color: "1F3864" }, paragraph: { spacing: { before: 0, after: 120 }, keepNext: true } },
+      { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 32, bold: true, color: "1F3864" }, paragraph: { spacing: { before: 360, after: 140 }, keepNext: true, outlineLevel: 0 } },
+      { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 26, bold: true, color: "2F5496" }, paragraph: { spacing: { before: 280, after: 100 }, keepNext: true, outlineLevel: 1 } },
+      { id: "Heading3", name: "Heading 3", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 22, bold: true, color: "404040" }, paragraph: { spacing: { before: 180, after: 60 }, keepNext: true, outlineLevel: 2 } },
+    ],
+  },
+  numbering: { config: [{ reference: "bullets", levels: [{ level: 0, format: LevelFormat.BULLET, text: "•", alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 567, hanging: 283 } } } }] }] },
+  sections: [{
+    properties: { page: { margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 } } },
+    footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ["Page ", PageNumber.CURRENT], size: 18 })] })] }) },
+    children: c,
+  }],
+});
+Packer.toBuffer(doc).then(b => { fs.writeFileSync(OUT, b); console.log("written", OUT); });
