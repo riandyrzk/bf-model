@@ -120,3 +120,18 @@ solid descent profiles.
 single hematite particles in CO with the same `rate_R1` the furnace uses and compares them
 with the measured points of Fig. 2 (`validation/paper_fig2_R1.csv`). Pure CO is assumed
 because the paper does not give the gas composition of those experiments.
+
+## Validation of each reaction (R1-R7)
+
+`python scripts/validate_reactions.py` (and the **Reaction validation (R1-R7)** tab of the app)
+checks every reaction against what the paper offers:
+
+| Reaction | Lab data in the paper | What is checked | Result |
+|---|---|---|---|
+| R1 CO reduction | Figs. 1, 2 | k1 line, single particles, f_s/CO/CO2 profiles | k1 exact; Fig. 2 good at 673-773 K, too fast at 1173 K (pure CO assumed) |
+| R2 solution loss | none | k2(T), rate vs closure, CO/CO2 profiles | printed k2 is tiny; CO2 profile still matches via the closure |
+| R3 direct reduction | none | k3(T), f_s below melting | not testable against lab data |
+| R4 limestone | Fig. 3 | single particles, K4, f_l profiles | Fig. 3 reproduced (error 0.03-0.04); in-furnace f_l too low because the shaft is too cool |
+| R5 H2 reduction | none | K5, k5, H2 profile (D) | H2 within ~0.001 of Fig. 7 |
+| R6 coke + steam | none | k6 vs k2, H2O profile (D) | H2O ~0.0014 below the curve read from Fig. 7 |
+| R7 shift | (equilibrium) | model holds K7 at every height | exact |

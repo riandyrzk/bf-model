@@ -142,7 +142,7 @@ def figure(panels, height=650):
 
 
 tabs = st.tabs(["Temperatures and conversion", "Gas composition", "Reaction rates",
-                "Pressure, density, flow", "Validation", "Data"])
+                "Pressure, density, flow", "Validation", "Reaction validation (R1-R7)", "Data"])
 
 with tabs[0]:
     st.plotly_chart(figure([
@@ -188,5 +188,57 @@ with tabs[4]:
     st.json({k: v for k, v in meta.items() if k != "shooting"} | {"shooting": meta.get("shooting")})
 
 with tabs[5]:
+    from bfmodel.model1d import Furnace1D
+    from bfmodel.model1d import Profile as _P
+    from bfmodel.reaction_checks import run_all
+
+    st.markdown(
+        "Each reaction is checked against whatever the paper offers. **Only R1 (Figs. 1-2) and R4 "
+        "(Fig. 3) have laboratory data in the paper.** For R2, R3, R5 and R6 the paper gives constants "
+        "only, so the check is the rate constant plus the in-furnace profile the reaction controls. "
+        "R7 is an equilibrium, so the check is that the model holds K7. "
+        "Profiles use the current sliders.")
+    case_now, kin_now = load_case(furnace, overrides, {"R2": {"k2": {"multiplier": k2_mult}}})
+    prof_now = _P({k: df[k].to_numpy() for k in df.columns}, meta)
+    checks = run_all({furnace: prof_now}, kin_now, {furnace: Furnace1D(case_now, kin_now).env})
+
+    summary = []
+    for chk in checks:
+        for m_ in chk.metrics:
+            summary.append(dict(reaction=chk.key, check=m_["check"], points=m_["n"],
+                                mean_abs_error=round(m_["mean_abs_error"], 4)))
+        if not chk.metrics:
+            summary.append(dict(reaction=chk.key, check="no paper data for this furnace", points=0,
+                                mean_abs_error=None))
+    with st.expander("Summary of all checks", expanded=False):
+        st.dataframe(pd.DataFrame(summary), hide_index=True)
+
+    pick = st.radio("Reaction", [c_.key for c_ in checks], horizontal=True)
+    chk = next(c_ for c_ in checks if c_.key == pick)
+    st.subheader(chk.title)
+    st.markdown(f"**What the paper provides:** {chk.paper_data}")
+    st.markdown(f"**Result:** {chk.verdict}")
+    if chk.metrics:
+        st.dataframe(pd.DataFrame(chk.metrics), hide_index=True)
+    cols = st.columns(2)
+    for i_, pan in enumerate(chk.panels):
+        fig_ = go.Figure()
+        for j_, se in enumerate(pan.series):
+            col_ = COLORS[(j_ // 2 if any(x_.kind == "points" for x_ in pan.series) else j_) % len(COLORS)]
+            if se.kind == "points":
+                fig_.add_trace(go.Scatter(x=se.x, y=se.y, name=se.name, mode="markers",
+                                          marker=dict(symbol="circle-open", size=9, color=col_)))
+            else:
+                fig_.add_trace(go.Scatter(x=se.x, y=se.y, name=se.name, mode="lines",
+                                          line=dict(width=2, color=col_)))
+        fig_.update_layout(title=pan.title, xaxis_title=pan.xlabel, yaxis_title=pan.ylabel, height=420,
+                           margin=dict(t=50, l=60, r=10, b=40), legend=dict(font=dict(size=10)))
+        if pan.logy:
+            fig_.update_yaxes(type="log")
+        if pan.invert_y:
+            fig_.update_yaxes(autorange="reversed")
+        cols[i_ % 2].plotly_chart(fig_, width="stretch", key=f"rc_{pick}_{i_}")
+
+with tabs[6]:
     st.dataframe(df, hide_index=True, height=500)
     st.download_button("Download profile CSV", df.to_csv(index=False).encode(), f"profile_{furnace}.csv")
