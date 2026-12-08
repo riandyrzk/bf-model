@@ -1,0 +1,86 @@
+# Rate constants, equilibria, diffusivities and heats of reaction
+# Source: I. Muchi, "Mathematical Model of Blast Furnace", Trans. ISIJ 7 (1967) 223-237.
+# Equation numbers refer to that paper. Units follow the paper (m, hr, kgmol, kcal, K).
+# R = 1.987 kcal/kgmol/K, R' = 0.08206 m3 atm/kgmol/K.
+
+gas_constant_kcal: 1.987
+gas_constant_atm: 0.08206
+
+# ---------------------------------------------------------------- R1: indirect reduction by CO
+#   (1/3)Fe2O3 + CO = (2/3)Fe + CO2                       Eq. (1)
+R1:
+  k1: {A: 347.0, Ea_over_R: 3460.0}           # Eq. (13): k1 = 347 exp(-3460/t)  [m/hr]
+  # Eq. (8)/(12): D_CO = a * T^n, low/high temperature branch at 848 K
+  D_CO: {a: 2.592e-6, n_low: 1.78, n_high: 2.0, T_switch: 848.0}   # [m2/hr]
+  # Equilibrium constant K1 = (CO2/CO)_eq, Eqs. (14)-(18): K = exp(a + b/t)
+  K1_low:   # t < 848 K
+    - {fs_max: 0.111, a: 4.91,    b: 6235.0}   # Eq. (14) Fe2O3 -> Fe3O4
+    - {fs_max: 1.0,   a: -0.7625, b: 543.3}    # Eq. (15) Fe3O4 -> Fe
+  K1_high:  # t > 848 K
+    - {fs_max: 0.111, a: 4.91,    b: 6235.0}   # Eq. (16) Fe2O3 -> Fe3O4
+    - {fs_max: 0.333, a: 2.13,    b: -2050.0}  # Eq. (17) Fe3O4 -> FeO
+    - {fs_max: 1.0,   a: -2.642,  b: 2164.0}   # Eq. (18) FeO -> Fe
+
+# ---------------------------------------------------------------- R2: solution loss
+#   C + CO2 = 2CO                                         Eq. (19)
+R2:
+  # Eq. (25): k2 = 2.99e3 exp(-80000/Rt) [m3/kg hr], as printed in the paper.
+  # With this value the chemical reaction is slow, so most solution loss in the lower
+  # zone comes from the CO2 closure in model1d.rates() (CO2 cannot go negative).
+  # `multiplier` scales the printed pre-exponential factor for sensitivity studies.
+  k2: {A: 2.99e3, Ea: 80000.0, multiplier: 1.0}
+  D_CO2: {a: 2.236e-6, n: 1.78}               # Eq. (24) [m2/hr]
+
+# ---------------------------------------------------------------- R3: direct reduction of molten wustite
+#   FeO(l) + C(s) = Fe(l) + CO(g)                         Eq. (29)
+R3:
+  k3: {A: 4.66e4, Ea: 53300.0}                # Eq. (32) [m4/hr kgmol]
+  beta_area: 0.078                            # Eq. (35) effective area fraction
+
+# ---------------------------------------------------------------- R4: limestone decomposition
+#   CaCO3 = CaO + CO2                                     Eq. (36)
+R4:
+  k4: {A: 5.47e6, Ea: 40000.0}                # Eq. (45) [kgmol CO2/m2 hr], uses gas T as printed
+  logK4: {a: 7.0099, b: -8202.5}              # Eq. (46): log10 K4 [atm] = a + b/t
+  D_CO2_T_switch: 1173.0                      # above this, D_CO2 evaluated at (T+t)/2 for the gas film
+
+# ---------------------------------------------------------------- R5: indirect reduction by H2
+#   (1/3)Fe2O3 + H2 = (2/3)Fe + H2O                       Eq. (47)
+R5:
+  D_H2: {a: 3.960e-6, n: 1.78}                # Eq. (49)
+  # Eqs. (51)-(54): k5 = A * t * exp(-Ea/Rt), K5 = exp(a + b/t)
+  low:  {k5_A: 102.78, k5_Ea: 14900.0, K5_a: 8.883,  K5_b: -8475.0}   # t < 848 K
+  high: {k5_A: 82.50,  k5_Ea: 15300.0, K5_a: 1.0837, K5_b: -1737.2}   # t > 848 K
+  T_switch: 848.0
+
+# ---------------------------------------------------------------- R6: coke + steam
+#   C + H2O = CO + H2                                     Eq. (55)
+R6:
+  k6: {A: 4.83e4, Ea_over_R: 17311.0}         # Eq. (61): k6 = 4.83e4 t exp(-17311/t) [m3/kg hr]
+  D_H2O: {a: 1.500e-6, n: 1.78}               # Eq. (57)
+  Ds6_factor: 6.620e-2                        # Eq. (60): Ds6 = 6.62e-2 * D_H2O(t)
+
+# ---------------------------------------------------------------- R7: water-gas shift (equilibrium)
+#   CO + H2O = CO2 + H2                                   Eq. (62)
+R7:
+  K7: {a: -3.8207, b: 4355.0}                 # Eq. (63): K7 = exp(b/T + a)
+
+# ---------------------------------------------------------------- heats of reaction [kcal/kgmol], Sec. III-2
+heats:
+  R1_hem_to_mag: -7.88e3    # 3Fe2O3 + CO = 2Fe3O4 + CO2   (fs < 0.111)
+  R1_mag_to_wus:  7.12e3    # Fe3O4 + CO = 3FeO + CO2      (0.111 < fs < 0.333)
+  R1_wus_to_fe:  -5.45e3    # FeO + CO = Fe + CO2          (fs > 0.333)
+  R2:            40.8e3     # per kgmol CO2
+  R3:            31.13e3    # per kgmol CO
+  R4:            42.5e3     # per kgmol CO2
+  R5_hem_to_mag: -2.8e3
+  R5_mag_to_wus: 16.1e3
+  R5_wus_to_fe:   6.5e3
+  R6:            31.5e3     # per kgmol CO
+  R7:            -9.84e3    # per kgmol CO2
+
+# Fraction of each reaction heat taken up by the solids (alpha'..zeta'); paper uses 1 for all.
+heat_to_solid: {Ri: 1.0, R2: 1.0, R4: 1.0, R5: 1.0, R6: 1.0, R7: 1.0}
+
+# Fractional-reduction stage limits (O removed: Fe2O3->Fe3O4 = 1/9, ->FeO = 1/3)
+stages: {hem_mag: 0.111, mag_wus: 0.333}

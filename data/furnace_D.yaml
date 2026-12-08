@@ -1,0 +1,66 @@
+# Blast furnace (D) -- operating data from Muchi (1967), Tables 1-6 and Fig. 5.
+# Values marked `# ASSUMED` are not given in the paper and were chosen by us; edit freely.
+name: "B.F. (D)"
+
+geometry:                 # Fig. 5, metres
+  D0: 7.2                 # stock-line diameter
+  Db: 10.8                # belly diameter
+  D1: 9.8                 # tuyere / hearth diameter
+  Ls: 19.15               # stock line -> top of belly
+  Lb: 2.7                 # belly height
+  Lbosh: 3.34             # bosh height (belly -> tuyere level)
+
+top:                      # boundary values at the top of the bed (z = 0)
+  T0: 575.0               # gas temperature [K], Table 6
+  t0: 455.0               # solid temperature [K], Table 6
+  x0: 0.224               # CO   (Table 4)
+  y0: 0.198               # CO2
+  w0: 0.027               # H2
+  v0: null                # H2O; null -> from CO+H2O equilibrium at T0
+  p0_gauge: 0.596          # top pressure [kg/cm2 gauge], Table 1
+  fs0: 0.0
+  fl0: 0.0
+
+operation:
+  Fb: 2837.0              # dry blast [Nm3/min], Table 2
+  Fs: 223.8               # solids volume flow [m3(bed)/hr], Table 2
+  rho_b0: 1297.0          # bulk density of charge at top [kg/m3(bed)], Table 2
+  cH0: 4.852              # hematite concentration at top [kgmol/m3(bed)], Table 2
+  cL0: 0.5846             # limestone concentration at top [kgmol/m3(bed)], Table 2
+  FmH: 1060.0             # hematite molar flow [kgmol/hr], Table 2
+  Ws: 48.8e3              # slag rate [kg/hr], Table 4
+  T_tuyere_gas: 2200.0    # mean gas temperature at tuyere level [K]: shooting target and wall U (Eq. 83); read from Fig. 7  # ASSUMED
+  Twi: 301.0              # cooling water inlet [K] (28 C), Table 2
+  Twe: 305.0              # cooling water exit [K] (32 C), Table 2
+  sum_latent: 18.32e6     # sum F_mi L_fi, heat of fusion of charge [kcal/hr], Table 2
+
+burden:
+  dp: 2.59e-2             # mean particle diameter [m], Table 2 (Eq. 82)
+  N_ore: 7.62e4           # scaled from A by ore volume fraction and dp^-3  # ASSUMED
+  dc: 5.63e-2             # coke diameter [m], Table 1
+  dL: 1.85e-2             # limestone diameter [m], Table 1
+  vol_frac_coke: 0.4603   # 15.951 / 34.655 m3(bed), Table 1
+  vol_frac_limestone: 0.0350  # 1.213 / 34.655
+  Cs: {a: 0.1913, b: 3.464e-5}   # Eq. (80): Cs = a + b t  [kcal/kg K]
+
+assumed:                  # not given numerically in the paper
+  void: 0.40              # bed void fraction epsilon            # ASSUMED (gives paper's pressure drop)
+  phi_ore: 1.0            # shape factors                         # ASSUMED
+  phi_coke: 1.0           #                                       # ASSUMED
+  phi_lime: 1.0           #                                       # ASSUMED
+  eps_p_ore: 0.30         # ore porosity (Eqs. 10-11)             # ASSUMED
+  eps_c: 0.45             # coke porosity (paper, Sec. II-2)
+  eps_pL: 0.20            # limestone porosity (paper, Eq. 43)
+  rho_coke: 1000.0        # apparent coke density [kg/m3]         # ASSUMED
+  rho_slag: 2600.0        # molten slag density [kg/m3]           # ASSUMED
+  rho_wustite: 4700.0     # molten FeO density [kg/m3]            # ASSUMED
+  Pr: 0.72                # gas Prandtl number, gives k = C mu / Pr # ASSUMED
+
+options:
+  closure: shoot_T0       # shoot_T0: adjust T0 so gas reaches T_tuyere_gas at tuyere level; fixed_T0: use T0 as given
+  t_melt: 1673.0          # melting point of ore [K] (1400 C) -> switch from R1 to R3
+  dz: 0.02                # integration step [m]
+  pressure_in_concentration: false   # paper uses 1 atm concentrations (273/22.4t)
+  shift_mode: consistent  # "paper": Eq. (77) adjusts w only; "consistent": also adjusts CO, CO2, H2O
+  latent_heat_plateau: false         # hold t at t_melt until sum_latent is absorbed (not in paper)
+  r5_in_melt: false       # keep H2 reduction active above t_melt

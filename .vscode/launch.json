@@ -1,0 +1,11 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {"name": "Streamlit app", "type": "debugpy", "request": "launch", "module": "streamlit",
+     "args": ["run", "app/streamlit_app.py"], "cwd": "${workspaceFolder}"},
+    {"name": "Run case A", "type": "debugpy", "request": "launch",
+     "program": "${workspaceFolder}/scripts/run_case.py", "args": ["A"], "cwd": "${workspaceFolder}"},
+    {"name": "Run case D", "type": "debugpy", "request": "launch",
+     "program": "${workspaceFolder}/scripts/run_case.py", "args": ["D"], "cwd": "${workspaceFolder}"}
+  ]
+}

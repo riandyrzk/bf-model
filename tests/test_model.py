@@ -1,0 +1,66 @@
+"""Checks of the 1D model: geometry, conservation, equilibrium, closure, paper agreement."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from bfmodel import kinetics as kn  # noqa: E402
+from bfmodel import load_case, simulate  # noqa: E402
+from bfmodel.geometry import ShaftGeometry  # noqa: E402
+from bfmodel.validation import compare  # noqa: E402
+
+
+@pytest.fixture(scope="module", params=["A", "D"])
+def prof(request):
+    return request.param, simulate(request.param, dz=0.05, tol=1e-5)
+
+
+def test_geometry_matches_fig5():
+    case, _ = load_case("A")
+    g = ShaftGeometry.from_dict(case["geometry"])
+    assert g.H == pytest.approx(24.7)
+    assert g.omega1_deg == pytest.approx(84 + 57 / 60, abs=0.05)   # 84 deg 57'
+    assert g.omega2_deg == pytest.approx(81 + 52 / 60, abs=0.05)   # 81 deg 52'
+
+
+def test_runs_and_hits_tuyere_target(prof):
+    f, p = prof
+    assert p.meta["status"] == "ok"
+    assert p["T"][-1] == pytest.approx(2200.0, abs=30.0)
+    assert 0.9 < p["fs"][-1] <= 1.0
+
+
+def test_nitrogen_and_hydrogen_conserved(prof):
+    _, p = prof
+    n2 = p["F"] * p["N2"]
+    assert np.allclose(n2, n2[0], rtol=1e-6)
+    h = p["F"] * (p["w"] + p["v"])
+    assert np.allclose(h, h[0], rtol=1e-3)
+
+
+def test_carbon_balance(prof):
+    """Gas carbon falls going down by exactly the carbon gasified (R2, R3, R4, R6)."""
+    _, p = prof
+    gasC = p["F"] * (p["x"] + p["y"])
+    src = 22.4 * p["A"] * (p["R2"] + p["R3"] + p["R4"] + p["R6"])
+    integ = np.trapezoid(src, p.z)
+    assert gasC[0] - gasC[-1] == pytest.approx(integ, rel=0.03)
+
+
+def test_shift_equilibrium_holds(prof):
+    _, p = prof
+    _, kin = load_case("A")
+    m = (p["v"] > 1e-4) & (p["x"] > 1e-3)
+    K = np.array([kn.K7(T, kin) for T in p["T"][m]])
+    ratio = p["y"][m] * p["w"][m] / (p["x"][m] * p["v"][m])
+    assert np.allclose(ratio[1:], K[1:], rtol=0.05)
+
+
+def test_gas_composition_matches_paper(prof):
+    f, p = prof
+    err = {r["variable"]: r["mae"] for r in compare(p, f)}
+    assert err["y"] < 0.02
+    assert err["x"] < 0.03

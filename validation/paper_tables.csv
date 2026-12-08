@@ -1,0 +1,14 @@
+# Scalar results reported in Muchi (1967) Tables 4 and 6 (calculated; observed in brackets in the paper)
+furnace,quantity,value,unit,source
+A,T0,572,K,Table 6
+A,t0,451,K,Table 6
+A,F0,268900,Nm3/hr,Table 4
+A,x0,0.239,-,Table 4
+A,y0,0.184,-,Table 4
+A,w0,0.056,-,Table 4
+D,T0,575,K,Table 6
+D,t0,455,K,Table 6
+D,F0,245300,Nm3/hr,Table 4
+D,x0,0.224,-,Table 4
+D,y0,0.198,-,Table 4
+D,w0,0.027,-,Table 4

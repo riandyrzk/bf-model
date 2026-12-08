@@ -1,0 +1,122 @@
+# 1D blast furnace model (after Muchi, 1967)
+
+A steady-state, one-dimensional model of the blast furnace from the stock line to the
+tuyere level, built from I. Muchi, *Mathematical Model of Blast Furnace*,
+Trans. ISIJ 7 (1967) 223-237. All operating data and parameters live in editable
+YAML files, and a local Streamlit app shows the height profiles with sliders.
+
+## Quick start (VS Code)
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
+streamlit run app/streamlit_app.py      # interactive app in the browser
+python scripts/run_case.py A            # CSV + PNG in results/, prints validation
+python -m pytest -q tests               # checks
+```
+
+In VS Code you can also use **Run and Debug** and pick *Streamlit app*,
+*Run case A* or *Run case D* (`.vscode/launch.json`).
+
+## What is modelled
+
+Nine ODEs along depth z (Eqs. 66-74) for gas temperature T, solid temperature t,
+fractional reduction f_s, limestone decomposition f_l, CO x, CO2 y, H2 w, bulk density
+rho_b and pressure p, plus two algebraic equations for gas density and gas flow
+(Eqs. 75-76). They are integrated downward from the top of the bed with the
+Runge-Kutta-Gill method, as in the paper.
+
+| # | Reaction | Paper equations | Where in code |
+|---|----------|-----------------|---------------|
+| R1 | (1/3)Fe2O3 + CO = (2/3)Fe + CO2 | 1-18 | `kinetics.rate_R1` |
+| R2 | C + CO2 = 2CO (solution loss) | 19-28 | `kinetics.rate_R2` |
+| R3 | FeO(l) + C = Fe(l) + CO (direct reduction, molten) | 29-35 | `kinetics.rate_R3` |
+| R4 | CaCO3 = CaO + CO2 | 36-46 | `kinetics.rate_R4` |
+| R5 | (1/3)Fe2O3 + H2 = (2/3)Fe + H2O | 47-54 | `kinetics.rate_R5` |
+| R6 | C + H2O = CO + H2 | 55-61 | `kinetics.rate_R6` |
+| R7 | CO + H2O = CO2 + H2 (held at equilibrium) | 62-65, 77 | `kinetics.shift_equilibrium` |
+
+Above the ore melting point (1673 K) R1 is replaced by R3, as in the paper.
+
+## Files
+
+```
+data/kinetics.yaml       rate constants, equilibria, diffusivities, heats of reaction
+data/furnace_A.yaml      B.F.(A): geometry (Fig. 5), Tables 1-6, assumed values
+data/furnace_D.yaml      B.F.(D)
+bfmodel/kinetics.py      local rates R1..R7 (cell-local, reusable in 2D/3D)
+bfmodel/properties.py    gas/solid properties (Eqs. 7, 74-81)
+bfmodel/geometry.py      furnace profile; has radius(z) and mesh_rz() for 2D
+bfmodel/model1d.py       1D balances, Runge-Kutta-Gill integrator, top-boundary closure
+bfmodel/validation.py    comparison with points read from Figs. 6 and 7
+validation/*.csv         those points, and the paper's Table 4/6 values
+app/streamlit_app.py     interactive display
+scripts/run_case.py      command-line run, CSV + PNG
+tests/test_model.py      geometry, N2/H/C balances, shift equilibrium, paper agreement
+```
+
+To add a furnace, copy `data/furnace_A.yaml` to `data/furnace_<name>.yaml` and edit it;
+it appears in the app automatically.
+
+## Top boundary closure
+
+The paper integrates from the top using top-gas values from an overall heat and material
+balance, then adjusts conditions until the tuyere-level temperatures agree (Sec. III-1,
+steps 1-3). Integrating a counter-current bed from one end is extremely sensitive to the
+top gas temperature: a fraction of a kelvin decides whether the profile stalls in the
+thermal reserve zone or runs away. So the default closure (`options.closure: shoot_T0`)
+adjusts T0 by bisection until the gas reaches `operation.T_tuyere_gas` at tuyere level.
+`fixed_T0` integrates with T0 exactly as given, which shows that sensitivity.
+
+## Agreement with the paper (default data, dz = 0.02 m)
+
+| | B.F.(A) | B.F.(D) |
+|---|---|---|
+| Top gas T0 found by shooting (paper Table 6) | 566 K (572 K) | 531 K (575 K) |
+| CO2 y, mean abs. error vs. figure | 0.005 | 0.012 |
+| CO x, mean abs. error | 0.007 | 0.016 |
+| f_s, mean abs. error | (not read) | 0.07 |
+| Gas T, mean abs. error | 147 K | 201 K |
+| Depth where CO2 reaches 0 (paper) | ~21 m (~22 m) | ~22 m (~22 m) |
+
+Gas composition and the reduction degree follow the paper closely. The temperature in
+the middle and lower shaft runs 100-300 K below the paper's curves, so limestone
+decomposition (which needs ~1050-1300 K) happens near the bottom instead of at 16-21 m,
+and the pressure drop is smaller (gas is cooler, so slower). The figure points were read
+by eye and are approximate.
+
+## Departures from the paper, and assumed values
+
+* **Not given numerically in the paper (marked `# ASSUMED` in the YAML):** bed void 0.40,
+  shape factors 1, ore porosity 0.30, coke apparent density 1000 kg/m3, slag 2600 and
+  molten FeO 4700 kg/m3, gas Prandtl number 0.72 (for the gas conductivity), tuyere gas
+  temperature 2200 K (read from Figs. 6-7), and N for furnace D (scaled from A).
+* Coke and limestone particle numbers come from the charge volumes in Table 1.
+* **k2 (Eq. 25)** is used as printed. With it the chemical solution-loss rate is small, so
+  the model adds a closure: CO2 cannot go negative, and where it is used up the CO2 from
+  R1 and R4 is gasified by coke at once (R2 >= R1 + R4). The same applies to H2O (R6 >= R5).
+  `R2.k2.multiplier` in `kinetics.yaml` (and the app) scales k2 for sensitivity studies.
+* R1 and R5 are not allowed to go negative (no re-oxidation).
+* Heat of R1/R5 is chosen by the reduction stage in f_s (0.111, 0.333), as in the paper.
+* R7: by default the shift is applied to CO, CO2, H2 and H2O together, which keeps the C
+  and O balances closed (`shift_mode: consistent`). `shift_mode: paper` uses Eq. 77 (H2 only).
+* Gas concentrations use 273/22.4t (1 atm), as in the paper; `pressure_in_concentration`
+  switches to the real pressure.
+* Wall loss: U from Eq. 83 with the heat loss of Eq. 106.
+
+## Extending to 2D / 3D
+
+The physics is split from the transport: `kinetics.py` and `Furnace1D.sources()` give
+local rates and heat/mass sources for one state; `model1d.py` only does the 1D plug-flow
+integration. A 2D axisymmetric model can reuse the rates per cell and the geometry's
+`radius(z)` / `mesh_rz()`, adding radial gas distribution (e.g. Ergun vector form) and
+solid descent profiles.
+
+## Checking R1 (indirect reduction by CO) on its own
+
+`python scripts/validate_R1.py` checks the rate constant k1 against Fig. 1, then integrates
+single hematite particles in CO with the same `rate_R1` the furnace uses and compares them
+with the measured points of Fig. 2 (`validation/paper_fig2_R1.csv`). Pure CO is assumed
+because the paper does not give the gas composition of those experiments.
