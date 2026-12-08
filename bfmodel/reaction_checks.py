@@ -30,6 +30,17 @@ class Series:
     x: np.ndarray
     y: np.ndarray
     kind: str = "line"            # "line" (model) or "points" (paper data)
+    group: str | None = None      # series with the same group share a colour
+    dash: bool = False            # dashed line (alternative / sensitivity case)
+
+    @property
+    def color_key(self) -> str:
+        if self.group:
+            return self.group
+        for suf in (" model", " paper"):
+            if self.name.endswith(suf):
+                return self.name[: -len(suf)]
+        return self.name
 
 
 @dataclass
@@ -116,10 +127,11 @@ def check_R1(kin, profiles) -> ReactionCheck:
         th, fs = single_particle_R1(*args, x=xg)
         tp = np.array([float(r["theta"]) for r in pts]); fp = np.array([float(r["fs"]) for r in pts])
         lab = f"ref.{case} ({r0['T']} K, dp {r0['dp_cm']} cm, {xg:.0%} CO)"
-        pan.series += [Series(f"{lab} model", th, fs), Series(f"{lab} paper", tp, fp, "points")]
+        pan.series += [Series(f"{lab} model", th, fs, group=case),
+                       Series(f"{lab} paper", tp, fp, "points", group=case)]
         if xg < 1.0:
             th1, fs1 = single_particle_R1(*args, x=1.0)
-            pan.series.append(Series(f"ref.{case} if gas were pure CO", th1, fs1))
+            pan.series.append(Series(f"ref.{case} if gas were pure CO (dashed)", th1, fs1, group=case, dash=True))
             c.metrics.append(dict(check=f"Fig. 2 ref.{case}, pure CO instead", n=len(tp),
                                   mean_abs_error=float(np.mean(np.abs(np.interp(tp, th1, fs1) - fp)))))
         c.metrics.append(dict(check=f"Fig. 2 {lab}", n=len(tp),
@@ -294,6 +306,14 @@ def check_R7(kin, profiles) -> ReactionCheck:
     c.verdict = ("The model holds the shift at equilibrium everywhere H2O is present (ratio error ~0). As in "
                  "the paper, R7 runs forward (exothermic) in the upper shaft and reverses lower down.")
     return c
+
+
+def color_index(panel: Panel) -> dict[str, int]:
+    """Colour slot for each colour group of a panel, in order of first appearance."""
+    out: dict[str, int] = {}
+    for se in panel.series:
+        out.setdefault(se.color_key, len(out))
+    return out
 
 
 def run_all(profiles: dict, kin: dict, env_by_furnace: dict) -> list[ReactionCheck]:

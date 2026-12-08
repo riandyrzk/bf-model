@@ -223,14 +223,16 @@ with tabs[5]:
     cols = st.columns(2)
     for i_, pan in enumerate(chk.panels):
         fig_ = go.Figure()
-        for j_, se in enumerate(pan.series):
-            col_ = COLORS[(j_ // 2 if any(x_.kind == "points" for x_ in pan.series) else j_) % len(COLORS)]
+        from bfmodel.reaction_checks import color_index
+        cidx = color_index(pan)
+        for se in pan.series:
+            col_ = COLORS[cidx[se.color_key] % len(COLORS)]
             if se.kind == "points":
                 fig_.add_trace(go.Scatter(x=se.x, y=se.y, name=se.name, mode="markers",
                                           marker=dict(symbol="circle-open", size=9, color=col_)))
             else:
                 fig_.add_trace(go.Scatter(x=se.x, y=se.y, name=se.name, mode="lines",
-                                          line=dict(width=2, color=col_)))
+                                          line=dict(width=2, color=col_, dash="dash" if se.dash else "solid")))
         fig_.update_layout(title=pan.title, xaxis_title=pan.xlabel, yaxis_title=pan.ylabel, height=420,
                            margin=dict(t=50, l=60, r=10, b=40), legend=dict(font=dict(size=10)))
         if pan.logy:

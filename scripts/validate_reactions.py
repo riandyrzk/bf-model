@@ -15,7 +15,7 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from bfmodel.reaction_checks import build  # noqa: E402
+from bfmodel.reaction_checks import build, color_index  # noqa: E402
 
 
 def main():
@@ -29,11 +29,13 @@ def main():
         n = len(c.panels)
         fig, axes = plt.subplots(1, n, figsize=(5 * n, 4.5), squeeze=False)
         for ax, pan in zip(axes[0], c.panels):
+            cidx = color_index(pan)
             for s in pan.series:
+                col = f"C{cidx[s.color_key] % 10}"
                 if s.kind == "points":
-                    ax.plot(s.x, s.y, "o", mfc="none", label=s.name)
+                    ax.plot(s.x, s.y, "o", mfc="none", color=col, label=s.name)
                 else:
-                    ax.plot(s.x, s.y, label=s.name)
+                    ax.plot(s.x, s.y, "--" if s.dash else "-", color=col, label=s.name)
             if pan.logy:
                 ax.set_yscale("log")
             if pan.invert_y:
