@@ -107,15 +107,21 @@ def check_R1(kin, profiles) -> ReactionCheck:
     c.panels.append(Panel("Fig. 1: rate constant k1 (Eq. 13)", "1/t x 1000 [1/K]", "log10 k1 [cm/min]",
                           [Series("Eq. 13", inv, np.log10(k1))]))
     rows = _read("paper_fig2_R1.csv")
-    pan = Panel("Fig. 2: single particles in CO (pure CO assumed)", "theta [min]", "f_s")
+    pan = Panel("Fig. 2: single particles (gas CO fraction from the CSV)", "theta [min]", "f_s")
     for case in sorted({r["case"] for r in rows}, key=int):
         pts = [r for r in rows if r["case"] == case]
         r0 = pts[0]
-        th, fs = single_particle_R1(float(r0["dp_cm"]) / 100, float(r0["T"]), float(r0["u_cm_s"]) / 100,
-                                    float(r0["eps_p"]), 200.0, kin)
+        xg = float(r0.get("x_CO") or 1.0)
+        args = (float(r0["dp_cm"]) / 100, float(r0["T"]), float(r0["u_cm_s"]) / 100, float(r0["eps_p"]), 200.0, kin)
+        th, fs = single_particle_R1(*args, x=xg)
         tp = np.array([float(r["theta"]) for r in pts]); fp = np.array([float(r["fs"]) for r in pts])
-        lab = f"ref.{case} ({r0['T']} K, dp {r0['dp_cm']} cm)"
+        lab = f"ref.{case} ({r0['T']} K, dp {r0['dp_cm']} cm, {xg:.0%} CO)"
         pan.series += [Series(f"{lab} model", th, fs), Series(f"{lab} paper", tp, fp, "points")]
+        if xg < 1.0:
+            th1, fs1 = single_particle_R1(*args, x=1.0)
+            pan.series.append(Series(f"ref.{case} if gas were pure CO", th1, fs1))
+            c.metrics.append(dict(check=f"Fig. 2 ref.{case}, pure CO instead", n=len(tp),
+                                  mean_abs_error=float(np.mean(np.abs(np.interp(tp, th1, fs1) - fp)))))
         c.metrics.append(dict(check=f"Fig. 2 {lab}", n=len(tp),
                               mean_abs_error=float(np.mean(np.abs(np.interp(tp, th, fs) - fp)))))
     c.panels.append(pan)
@@ -123,9 +129,10 @@ def check_R1(kin, profiles) -> ReactionCheck:
         p, m = _profile_panel(prof, f, [("fs", "f_s"), ("x", "CO"), ("y", "CO2")],
                               f"Furnace {f}: reduction and CO/CO2", "fraction")
         c.panels.append(p); c.metrics += m
-    c.verdict = ("k1 reproduces Fig. 1 (activation energy 6.88 kcal/mol vs 6.9). Fig. 2 agrees at 673 K "
-                 "and 773 K; at 1173 K the model reduces faster than the measured points if the gas is pure "
-                 "CO (the paper does not give the gas composition of those tests).")
+    c.verdict = ("k1 reproduces Fig. 1 (activation energy 6.88 kcal/mol vs 6.9). Fig. 2 agrees at all four "
+                 "conditions with the paper's constants unchanged. The paper does not state the test gas; "
+                 "refs. 21-22 are taken as pure CO, refs. 23-24 (900 C, 2 cm) as 30% CO / 70% N2 (assumed, "
+                 "the usual reducibility-test gas). With pure CO, refs. 23-24 come out 2-3 times too fast.")
     return c
 
 

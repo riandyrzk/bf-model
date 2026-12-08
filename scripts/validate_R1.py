@@ -1,7 +1,7 @@
 """Step-by-step check of the CO indirect-reduction rate R1* against the paper.
 
 1. Fig. 1: rate constant k1 of Eq. (13) against the Arrhenius line.
-2. Fig. 2: single hematite particles reduced in pure CO. Eq. (2) is integrated in time
+2. Fig. 2: single hematite particles reduced in CO (gas CO fraction from the CSV). Eq. (2) is integrated in time
    for one particle with the same rate function the furnace model uses
    (bfmodel.kinetics.rate_R1, with N = 1), and compared with the measured f_s.
 
@@ -66,17 +66,18 @@ def main():
     rows = []
     with open(ROOT / "validation" / "paper_fig2_R1.csv", encoding="utf-8") as fh:
         rows = list(csv.DictReader(r for r in fh if not r.startswith("#")))
-    print("\nStep 2 - Fig. 2, single particles in pure CO:")
+    print("\nStep 2 - Fig. 2, single particles (gas CO fraction from validation/paper_fig2_R1.csv):")
     out = {}
     for case in sorted({r["case"] for r in rows}, key=int):
         pts = [r for r in rows if r["case"] == case]
         r0 = pts[0]
         dp, T, u, ep = float(r0["dp_cm"]) / 100, float(r0["T"]), float(r0["u_cm_s"]) / 100, float(r0["eps_p"])
-        th, fs = single_particle(dp, T, u, ep, 200.0, kin)
+        xg = float(r0.get("x_CO") or 1.0)
+        th, fs = single_particle(dp, T, u, ep, 200.0, kin, x=xg)
         tp = np.array([float(r["theta"]) for r in pts]); fp = np.array([float(r["fs"]) for r in pts])
         fm = np.interp(tp, th, fs)
         out[case] = (th, fs, tp, fp)
-        print(f"   ref.{case}: dp={dp*100:.2f} cm T={T:.0f} K eps_p={ep:.3f}  mean |error| = {np.mean(np.abs(fm - fp)):.3f}")
+        print(f"   ref.{case}: dp={dp*100:.2f} cm T={T:.0f} K eps_p={ep:.3f} CO={xg:.0%}  mean |error| = {np.mean(np.abs(fm - fp)):.3f}")
         for a, b, c in zip(tp, fp, fm):
             print(f"      theta={a:6.1f} min  paper fs={b:.3f}  model fs={c:.3f}")
     try:

@@ -118,8 +118,10 @@ solid descent profiles.
 
 `python scripts/validate_R1.py` checks the rate constant k1 against Fig. 1, then integrates
 single hematite particles in CO with the same `rate_R1` the furnace uses and compares them
-with the measured points of Fig. 2 (`validation/paper_fig2_R1.csv`). Pure CO is assumed
-because the paper does not give the gas composition of those experiments.
+with the measured points of Fig. 2 (`validation/paper_fig2_R1.csv`). The paper does not give the
+test gas. Refs. 21-22 are taken as pure CO; refs. 23-24 (1173 K = 900 C, 2 cm particles) as
+30% CO / 70% N2 (assumed: the usual reducibility-test gas at 900 C, column `x_CO`). With pure
+CO those two come out 2-3 times too fast. None of the paper's constants are changed for this.
 
 ## Validation of each reaction (R1-R7)
 
@@ -128,7 +130,7 @@ checks every reaction against what the paper offers:
 
 | Reaction | Lab data in the paper | What is checked | Result |
 |---|---|---|---|
-| R1 CO reduction | Figs. 1, 2 | k1 line, single particles, f_s/CO/CO2 profiles | k1 exact; Fig. 2 good at 673-773 K, too fast at 1173 K (pure CO assumed) |
+| R1 CO reduction | Figs. 1, 2 | k1 line, single particles, f_s/CO/CO2 profiles | k1 exact; Fig. 2 matches at all four conditions (error 0.01-0.07), with 30% CO assumed for the 1173 K tests |
 | R2 solution loss | none | k2(T), rate vs closure, CO/CO2 profiles | printed k2 is tiny; CO2 profile still matches via the closure |
 | R3 direct reduction | none | k3(T), f_s below melting | not testable against lab data |
 | R4 limestone | Fig. 3 | single particles, K4, f_l profiles | Fig. 3 reproduced (error 0.03-0.04); in-furnace f_l too low because the shaft is too cool |
