@@ -67,10 +67,12 @@ def test_gas_composition_matches_paper(prof):
 
 
 def test_reaction_lab_data():
-    """R1 (Fig. 2, ref. 22) and R4 (Fig. 3) single-particle data are reproduced."""
+    """R1 (Fig. 2, all four tests) and R4 (Fig. 3) single-particle data are reproduced."""
     from bfmodel.reaction_checks import check_R1, check_R4
     _, kin = load_case("A")
     m1 = {m["check"]: m["mean_abs_error"] for m in check_R1(kin, {}).metrics}
-    assert m1["Fig. 2 ref.22 (773 K, dp 0.56 cm)"] < 0.03
+    fig2 = {k: v for k, v in m1.items() if k.startswith("Fig. 2") and "pure CO instead" not in k}
+    assert len(fig2) == 4 and max(fig2.values()) < 0.08
+    assert fig2["Fig. 2 ref.22 (773 K, dp 0.56 cm, 100% CO)"] < 0.03
     m4 = [m["mean_abs_error"] for m in check_R4(kin, {}).metrics]
     assert max(m4) < 0.06
