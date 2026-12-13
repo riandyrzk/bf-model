@@ -77,22 +77,23 @@ adjusts T0 by bisection until the gas reaches `operation.T_tuyere_gas` at tuyere
 
 | | B.F.(A) | B.F.(D) |
 |---|---|---|
-| Top gas T0 found by shooting (paper Table 6) | 603 K (572 K) | 580 K (575 K) |
-| CO2 y, mean abs. error vs. figure | 0.011 | 0.006 |
-| CO x, mean abs. error | 0.022 | 0.015 |
+| Top gas T0 found by shooting (paper Table 6) | 600 K (572 K) | 578 K (575 K) |
+| CO2 y, mean abs. error vs. figure | 0.011 | 0.005 |
+| CO x, mean abs. error | 0.021 | 0.014 |
 | f_s, mean abs. error | (not read) | 0.05 |
-| Gas T, mean abs. error | 24 K | 15 K |
+| Gas T, mean abs. error | 27 K | 14 K |
+| Pressure at tuyeres, kg/cm2 abs (paper) | 2.96 (2.96) | 2.76 (2.83) |
 | Depth where CO2 reaches 0 (paper) | ~21 m (~22 m) | ~22 m (~22 m) |
 
 These use the default D_CO exponent 1.78 above 848 K (see the investigation section below; with
 the printed T^2 the gas T errors are 146 K and 201 K). Gas composition and the reduction degree
 follow the paper closely, and both temperature profiles follow Figs. 6-7. Limestone decomposes at
-about 19 m (A) and 17.7 m (D), as in the paper. The pressure drop is still smaller than in the paper
-(about 2.1 instead of 2.8-3.0 kg/cm2 at the tuyeres). The figure points were read by eye and are approximate.
+about 19 m (A) and 17.7 m (D), as in the paper. The pressure follows the paper (A: mean error 0.03 kg/cm2
+over the traced Fig. 6 curve) with the calibrated void fraction 0.30. The figure points were read by eye and are approximate.
 
 ## Departures from the paper, and assumed values
 
-* **Not given numerically in the paper (marked `# ASSUMED` in the YAML):** bed void 0.40,
+* **Not given numerically in the paper (marked `# ASSUMED` in the YAML):** bed void 0.30 (calibrated, see below),
   shape factors 1, ore porosity 0.30, coke apparent density 1000 kg/m3, slag 2600 and
   molten FeO 4700 kg/m3, gas Prandtl number 0.72 (for the gas conductivity), tuyere gas
   temperature 2200 K (read from Figs. 6-7), and N for furnace D (scaled from A).
@@ -199,3 +200,13 @@ Checks made before finding that:
   CO 0.35 / H2 0.03 for B.F. D, which matches what the blast gives (2962 Nm3/min with 35.5 g/Nm3
   humidity gives about CO 0.36, H2 0.034). So k2 stays as printed.
 * The temperature gap of B.F. D came from the assumed ore particle number (see above).
+
+## Pressure drop (Dec 2026)
+
+Eq. (74) (modified Ergun, f_k = 1.75 + 150(1-e)/Re, mu = 4.960e-3 T^1.5/(T+103)) and its units
+match the paper. The paper says the void fraction is constant but gives no value. With e = 0.40
+the pressure at the tuyeres was 2.1 kg/cm2 (paper 2.8-3.0); the shape of the curve was already
+right, only its size was off. Pressure drop scales with (1-e)/e^3, so e is calibrated: one value
+e = 0.30 for both furnaces gives 2.96 (A, paper 2.96) and 2.76 (D, paper 2.83) kg/cm2, and the
+traced Fig. 6 curve within 0.03 kg/cm2. Temperatures and gas composition barely change. 0.30 is
+within the usual range for a blast furnace burden (about 0.3-0.45).

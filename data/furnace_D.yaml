@@ -44,7 +44,7 @@ burden:
   Cs: {a: 0.1913, b: 3.464e-5}   # Eq. (80): Cs = a + b t  [kcal/kg K]
 
 assumed:                  # not given numerically in the paper
-  void: 0.40              # bed void fraction epsilon            # ASSUMED (gives paper's pressure drop)
+  void: 0.30              # bed void fraction epsilon  # ASSUMED (not in paper): calibrated to the tuyere pressure of Figs. 6-7 (A 2.96, D 2.76 vs 2.83 kg/cm2)
   phi_ore: 1.0            # shape factors                         # ASSUMED
   phi_coke: 1.0           #                                       # ASSUMED
   phi_lime: 1.0           #                                       # ASSUMED

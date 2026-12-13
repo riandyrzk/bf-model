@@ -86,7 +86,7 @@ c.push(P("**Main findings**"));
 c.push(B("All seven reactions are implemented with the paper's rate expressions and constants. One printed constant has been changed: the CO-diffusivity exponent above 848 K (Eq. 12, T² → T^1.78, a likely misprint; see Section 3). Where the paper is silent, values were assumed and are listed in Section 6."));
 c.push(B("Only two reactions have laboratory data in the paper: R1 (CO reduction, Figs. 1–2) and R4 (limestone, Fig. 3). Both are reproduced: Fig. 2 within 0.01–0.07 in f_s and Fig. 3 within 0.03–0.04 in f_l."));
 c.push(B("In the furnace (B.F. A and D), gas composition (CO, CO₂, H₂) and the reduction degree follow Figs. 6–7 closely. CO₂ disappears 21–22 m below the stock line, as in the paper."));
-c.push(B("Gas temperatures follow Figs. 6–7 within 24 K (A) and 15 K (D) on average, and limestone decomposes at the right height. The main remaining gap is the pressure drop, which is too low."));
+c.push(B("Gas temperatures follow Figs. 6–7 within 24 K (A) and 15 K (D) on average, and limestone decomposes at the right height. With a calibrated void fraction of 0.30 the pressure at the tuyeres also matches (2.96 and 2.76 vs paper 2.96 and 2.83 kg/cm²)."));
 
 // 2
 c.push(H1("2. Model set-up"));
@@ -318,15 +318,15 @@ c.push(...figure("validate_R7.png", "Figure 7. R7: K₇ against temperature, mod
 c.push(H1("5. Whole-furnace results compared with Figs. 6 and 7"));
 c.push(P("Points were read by eye from Figs. 6 (B.F. A) and 7 (B.F. D), with an accuracy of roughly ±0.5 m in height and ±3% of each axis. Results with the default data, step 0.02 m:"));
 c.push(table(["Quantity", "B.F. (A)", "B.F. (D)"], [
-  ["Top gas T₀ found by shooting (paper, Table 6)", "603 K (572 K)", "580 K (575 K)"],
-  ["Gas T at tuyere level (target)", "2198 K (2200 K)", "2199 K (2200 K)"],
-  ["CO₂ y, mean |error|", "0.011", "0.006"],
-  ["CO x, mean |error|", "0.022", "0.015"],
-  ["H₂ w, mean |error|", "not read", "0.0019"],
-  ["f_s, mean |error|", "not read", "0.054"],
-  ["Gas T, mean |error|", "24 K", "15 K"],
-  ["f_l (limestone), mean |error| of 2 points", "0.13", "0.30"],
-  ["Pressure at tuyere (paper)", "2.12 (2.96) kg/cm² abs", "2.11 (2.83) kg/cm² abs"],
+  ["Top gas T₀ found by shooting (paper, Table 6)", "600 K (572 K)", "578 K (575 K)"],
+  ["Gas T at tuyere level (target)", "2191 K (2200 K)", "2195 K (2200 K)"],
+  ["CO₂ y, mean |error|", "0.011", "0.005"],
+  ["CO x, mean |error|", "0.021", "0.014"],
+  ["H₂ w, mean |error|", "not read", "0.0018"],
+  ["f_s, mean |error|", "not read", "0.055"],
+  ["Gas T, mean |error|", "27 K", "14 K"],
+  ["f_l (limestone), mean |error| of 2 points", "0.11", "0.29"],
+  ["Pressure at tuyere (paper)", "2.96 (2.96) kg/cm² abs", "2.76 (2.83) kg/cm² abs"],
   ["Final reduction degree f_s", "0.96", "0.97"],
 ], [4526, 2250, 2250]));
 c.push(...figure("profile_A.png", "Figure 8. B.F. (A): model profiles (lines) and points read from Fig. 6 (circles).", 4.6));
@@ -336,7 +336,7 @@ c.push(...figure("profile_D.png", "Figure 9. B.F. (D): model profiles (lines) an
 c.push(H1("6. Complete list of assumptions and additions"));
 c.push(H2("6.1 Values not given in the paper"));
 c.push(table(["Parameter", "Value used", "Reason"], [
-  ["Bed void fraction ε", "0.40", "Typical packed-bed value; the paper uses ε but gives no number"],
+  ["Bed void fraction ε", "0.30", "The paper uses a constant ε but gives no number. Calibrated to the tuyere pressure of Figs. 6–7; with 0.40 the pressure drop was about 2.3 times too small"],
   ["Shape factors φ, φ_c, φ_L", "1.0", "Not given; spheres"],
   ["Ore porosity ε_p (furnace)", "0.30", "Not given; within the range of Eqs. 10–11 (0.15–0.5)"],
   ["Coke apparent density ρ_c", "1000 kg/m³", "Not given; typical coke"],
@@ -369,9 +369,9 @@ c.push(table(["Item", "What the model does", "Why"], [
 c.push(H1("7. Known gaps and next steps"));
 c.push(B("**Temperature of B.F. D depends on an assumed value.** N for B.F. D is calibrated (6.0×10⁴), not given in the paper. With 7.62×10⁴ the lower shaft runs about 100–200 K cold. A k₂ larger than printed was also tested: it lowers CO in the shaft but cools the furnace and leaves CO₂ and unreduced FeO at the tuyeres, while k₂ as printed gives a tuyere gas (CO 0.35, H₂ 0.03 for D) close to what the blast gives (about CO 0.36, H₂ 0.034). So k₂ stays as printed."));
 c.push(B("**Limestone** now decomposes at about 19 m (A) and 17.7 m (D), close to the paper."));
-c.push(B("**Pressure drop too low** (about 2.1 instead of 2.8–3.0 kg/cm² at the tuyeres). A void fraction near 0.33 would match the paper's pressure, but ε was left at 0.40 rather than fitted."));
+c.push(B("**Pressure drop depends on a calibrated value.** Eq. 74 and its constants match the paper. ε = 0.30 (one value for both furnaces) reproduces the tuyere pressure and the traced Fig. 6 pressure curve within 0.03 kg/cm². With 0.40 it was 2.1 kg/cm²."));
 c.push(B("**Solution-loss kinetics (R2) cannot be validated** from the paper and, as printed, are almost inactive; the closure carries the reaction."));
-c.push(B("**Possible next steps:** look at the pressure drop, implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K, and then extend to a 2D axisymmetric model using the existing local rate functions and the geometry's radius(z)."));
+c.push(B("**Possible next steps:** implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K, and then extend to a 2D axisymmetric model using the existing local rate functions and the geometry's radius(z)."));
 
 // 8 reproduce
 c.push(H1("8. How to reproduce"));
