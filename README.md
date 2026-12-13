@@ -17,6 +17,9 @@ python scripts/run_case.py A            # CSV + PNG in results/, prints validati
 python -m pytest -q tests               # checks
 ```
 
+The first tab, **Figure 6 view** (Figure 7 for furnace D), shows all profiles in one plot laid out
+like the paper's figure, with the paper's points as open circles.
+
 In VS Code you can also use **Run and Debug** and pick *Streamlit app*,
 *Run case A* or *Run case D* (`.vscode/launch.json`).
 

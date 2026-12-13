@@ -15,6 +15,7 @@ from plotly.subplots import make_subplots
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfmodel import available_furnaces, load_case, simulate  # noqa: E402
 from bfmodel.validation import compare, load_paper_points  # noqa: E402
@@ -141,8 +142,19 @@ def figure(panels, height=650):
     return fig
 
 
-tabs = st.tabs(["Temperatures and conversion", "Gas composition", "Reaction rates",
+fig_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view",
+                "Temperatures and conversion", "Gas composition", "Reaction rates",
                 "Pressure, density, flow", "Validation", "Reaction validation (R1-R7)", "Data"])
+
+with fig_tab:
+    import figure6
+    st.markdown(f"All profiles in one plot, laid out like **Fig. {6 if furnace == 'A' else 7}** of Muchi (1967). "
+                "Lines are this model (they follow the sliders); open circles are points read from the paper's "
+                "figure. Each variable has its own scale below the plot, the gas density ρ on top.")
+    names = {k: lab for k, _, lab, *_ in figure6.VARS}
+    show = st.multiselect("Variables to show", list(names), default=figure6.DEFAULT_ON,
+                          format_func=lambda k: names[k])
+    st.plotly_chart(figure6.build(df, meta, paper, furnace, show), width="stretch", key="fig6")
 
 with tabs[0]:
     st.plotly_chart(figure([
