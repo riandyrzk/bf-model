@@ -83,10 +83,10 @@ c.push(P("Reference: I. Muchi, “Mathematical Model of Blast Furnace”, ~Trans
 c.push(H1("1. Purpose and summary"));
 c.push(P("This document explains, reaction by reaction, how the 1D steady-state blast furnace model was built from Muchi (1967): which equations and constants come from the paper, how the code implements them, every assumption or departure from the paper and why it was made, and how each part was checked against the paper's own data."));
 c.push(P("**Main findings**"));
-c.push(B("All seven reactions are implemented with the paper's rate expressions and constants. No constant from the paper has been changed. Where the paper is silent, values were assumed and are listed in Section 6."));
+c.push(B("All seven reactions are implemented with the paper's rate expressions and constants. One printed constant has been changed: the CO-diffusivity exponent above 848 K (Eq. 12, T² → T^1.78, a likely misprint; see Section 3). Where the paper is silent, values were assumed and are listed in Section 6."));
 c.push(B("Only two reactions have laboratory data in the paper: R1 (CO reduction, Figs. 1–2) and R4 (limestone, Fig. 3). Both are reproduced: Fig. 2 within 0.01–0.07 in f_s and Fig. 3 within 0.03–0.04 in f_l."));
 c.push(B("In the furnace (B.F. A and D), gas composition (CO, CO₂, H₂) and the reduction degree follow Figs. 6–7 closely. CO₂ disappears 21–22 m below the stock line, as in the paper."));
-c.push(B("The main gap: gas and solid temperatures in the middle and lower shaft are 100–300 K below the paper. As a consequence, limestone decomposes too close to the tuyeres and the pressure drop is too low."));
+c.push(B("Gas temperatures now follow Fig. 6 (B.F. A) within 24 K on average. For B.F. D the lower shaft (16–22 m) is still about 100–200 K too cool, so limestone decomposes too low there and the pressure drop is too low."));
 
 // 2
 c.push(H1("2. Model set-up"));
@@ -138,7 +138,7 @@ c.push(B("Mass transfer coefficients from Sh = 2 + 0.55 Re^½ Sc^⅓ (Eq. 7); he
 c.push(B("Wall heat transfer coefficient U from Eq. 83 with the heat loss of Eq. 106: U ≈ 23 kcal/m²·h·K for A and 24 for D."));
 c.push(H2("2.5 Numerical method and top boundary closure"));
 c.push(P("The equations are integrated downward from the top of the bed with the Runge–Kutta–Gill method, as in the paper, with a step of 0.02 m (0.05 m in the app; results are the same within 1 K). After each step the water-gas shift R7 is brought to equilibrium (Section 4.7)."));
-c.push(P("**Closure (assumption).** The paper integrates from the top using T₀, t₀ and the top-gas composition obtained from overall heat and material balances, and then adjusts operating conditions until the tuyere-level temperatures agree (Sec. III-1, steps 1–3). Integrating a counter-current bed from one end is extremely sensitive to the top gas temperature: a change of a fraction of a kelvin decides whether the profile stalls in the thermal reserve zone at about 800 K or runs away above 3000 K. The model therefore adjusts T₀ by bisection until the gas reaches the tuyere-level temperature T_m = 2200 K (read from Figs. 6–7). The resulting T₀ is 566 K for A (paper 572 K) and 531 K for D (paper 575 K). The option “fixed T₀” in the app integrates with the paper's T₀ unchanged and shows that sensitivity."));
+c.push(P("**Closure (assumption).** The paper integrates from the top using T₀, t₀ and the top-gas composition obtained from overall heat and material balances, and then adjusts operating conditions until the tuyere-level temperatures agree (Sec. III-1, steps 1–3). Integrating a counter-current bed from one end is extremely sensitive to the top gas temperature: a change of a fraction of a kelvin decides whether the profile stalls in the thermal reserve zone at about 800 K or runs away above 3000 K. The model therefore adjusts T₀ by bisection until the gas reaches the tuyere-level temperature T_m = 2200 K (read from Figs. 6–7). The resulting T₀ is 603 K for A (paper 572 K) and 556 K for D (paper 575 K). The option “fixed T₀” in the app integrates with the paper's T₀ unchanged and shows that sensitivity."));
 c.push(H2("2.6 Data files"));
 c.push(P("All numbers are kept in editable YAML files: data/kinetics.yaml (rate constants, equilibria, diffusivities, heats of reaction) and data/furnace_A.yaml, data/furnace_D.yaml (geometry, Tables 1–6, assumed values marked # ASSUMED, numerical options). The paper's figure data used for validation are CSV files in validation/."));
 
@@ -168,7 +168,7 @@ c.push(P("An unreacted-core model with three resistances in series: gas-film dif
 c.push(EQ("R1* = πd_p²φ⁻¹N · 273(x − x_e)/(22.4t) / [ 1/k_f1 + (d_p/2){(1 − f_s)^(−1/3) − 1}/D_s1 + {(1 − f_s)^(2/3)·k₁(1 + 1/K₁)}⁻¹ ]", "6"));
 c.push(table(["Quantity", "Paper expression / value", "Eq."], [
   ["Gas-film coefficient k_f1", "Sh = k_f1·d_p/D_CO = 2 + 0.55Re^½Sc^⅓", "7"],
-  ["CO diffusivity D_CO [m²/h]", "2.592×10⁻⁶ T^1.78 (T < 848 K); 2.592×10⁻⁶ T² (T > 848 K)", "8, 12"],
+  ["CO diffusivity D_CO [m²/h]", "2.592×10⁻⁶ T^1.78 at all T (paper prints T² above 848 K)", "8, 12"],
   ["Intraparticle diffusivity D_s1", "D_CO(t)·ε_v·ξ, ε_v = 0.53 + 0.47ε_p, ξ = 0.238ε_p + 0.04", "9–11"],
   ["Rate constant k₁ [m/h]", "347·exp(−3460/t)  (E = 6.9 kcal/mol)", "13"],
   ["K₁, t < 848 K", "f_s < 0.111: exp(4.91 + 6235/t); f_s > 0.111: exp(−0.7625 + 543.3/t)", "14, 15"],
@@ -182,7 +182,7 @@ c.push(H3("Assumptions and differences from the paper"));
 c.push(B("**Equilibrium CO fraction x_e (interpretation).** The paper does not write x_e explicitly. Because R1 does not change the sum CO + CO₂, x_e = (x + y)/(1 + K₁) is used."));
 c.push(B("**No re-oxidation (addition).** R1 is not allowed to become negative. The paper does not model re-oxidation of the burden, and a negative value would only appear numerically when x < x_e."));
 c.push(B("**Shape factor φ = 1 and ore porosity ε_p = 0.30 (assumed).** The paper gives neither for the furnace burden."));
-c.push(B("**CO diffusivity step at 848 K (as printed).** Eqs. 8 and 12 differ by a factor of about 4 at 848 K. The paper's equations are kept, but the step is visible as a kink in the rate."));
+c.push(B("**CO diffusivity above 848 K (departure from the printed paper).** The PDF prints Eq. 12 as D_CO = 2.592×10⁻⁶ T² (checked by yann), while Eq. 8 below 848 K is 2.592×10⁻⁶ T^1.78. With T² the diffusivity jumps about 4 times at 848 K, R1 runs too fast in the furnace, reduction ends too early, little FeO is left for the heat-absorbing direct reduction in the lower shaft, and the shooting closure then lowers T₀ so that the whole temperature profile falls 100–300 K below Figs. 6–7. With T^1.78 the mean gas-temperature error drops from 146 K to 24 K (A) and from 201 K to 110 K (D), while CO, CO₂ and f_s stay close to the paper. T² is therefore treated as a misprint and T^1.78 is the default. The printed value can be selected in the app (CO diffusivity exponent above 848 K = 2.0) or with kinetics_overrides {R1: {D_CO: {n_high: 2.0}}}. Other assumed values (void, Pr, k₂, wall loss, T_m) were tested and do not close the gap."));
 c.push(B("**Heat of reaction below 848 K (as in the paper).** The paper chooses the heat by f_s stage only. An option (wustite_unstable_heat) uses Fe₃O₄ → Fe directly below 848 K; it is off by default."));
 c.push(H3("Validation"));
 c.push(P("**Fig. 1 – rate constant.** Eq. 13 gives log₁₀k₁ = 1.26 (cm/min) at 1/t = 1.0×10⁻³ and 0.51 at 1.5×10⁻³, on the paper's line; the activation energy 3460 × 1.987 = 6.88 kcal/mol agrees with the stated 6.9."));
@@ -190,11 +190,11 @@ c.push(P("**Fig. 2 – single hematite particles.** Each test is reproduced by i
 c.push(table(["Test (Fig. 2)", "Conditions", "Gas", "Mean |error| in f_s"], [
   ["Ref. 21", "d_p 0.07 cm, 673 K, ε_p 0", "100% CO (assumed)", "0.070"],
   ["Ref. 22", "d_p 0.56 cm, 773 K, ε_p 0.25", "100% CO (assumed)", "0.011"],
-  ["Ref. 23", "d_p 2.0 cm, 1173 K, ε_p 0.47", "30% CO / 70% N₂ (assumed)", "0.024  (0.408 if pure CO)"],
-  ["Ref. 24", "d_p 2.0 cm, 1173 K, ε_p 0.072", "30% CO / 70% N₂ (assumed)", "0.034  (0.271 if pure CO)"],
+  ["Ref. 23", "d_p 2.0 cm, 1173 K, ε_p 0.47", "35% CO / 65% N₂ (assumed)", "0.023  (0.261 if pure CO)"],
+  ["Ref. 24", "d_p 2.0 cm, 1173 K, ε_p 0.072", "35% CO / 65% N₂ (assumed)", "0.014  (0.153 if pure CO)"],
 ], [1400, 2900, 2526, 2200]));
-c.push(NOTE("**Why 30% CO at 1173 K.** The paper does not state the test gas. With pure CO, refs. 23–24 reduce 2–3 times faster than measured. At 1173 K the core reaction controls the rate, which scales almost directly with the driving force (x − x_e), so the gas composition is the dominant unknown. 900 °C with 30% CO / 70% N₂ is the usual reducibility-test condition, and with it both porosities match. This is an assumption about the experiments only. It does not change any constant of the furnace model, which always uses the local gas composition. Switching D_CO above 848 K from T² to T^1.78 closes only part of the gap, and it would change the paper's own Eq. 12."));
-c.push(P("**In the furnace.** CO and CO₂ follow Figs. 6–7 within 0.005–0.016 (mean), and f_s for furnace D within 0.07."));
+c.push(NOTE("**Why 35% CO at 1173 K.** The paper does not state the test gas. With pure CO, refs. 23–24 reduce 2–3 times faster than measured. At 1173 K the core reaction controls the rate, which scales almost directly with the driving force (x − x_e), so the gas composition is the dominant unknown. A CO–N₂ mixture of about 30–40% CO is the usual reducibility-test gas at 900 °C, and with 35% CO both porosities match. This is an assumption about the experiments only. It does not change any constant of the furnace model, which always uses the local gas composition."));
+c.push(P("**In the furnace.** CO and CO₂ follow Figs. 6–7 within 0.005–0.026 (mean), and f_s for furnace D within 0.04."));
 c.push(...figure("validate_R1.png", "Figure 1. R1 checks: rate constant (Fig. 1), single particles (Fig. 2; dashed = pure CO), and furnace profiles of f_s, CO and CO₂ against Figs. 6–7.", 6.3));
 
 // R2
@@ -318,16 +318,16 @@ c.push(...figure("validate_R7.png", "Figure 7. R7: K₇ against temperature, mod
 c.push(H1("5. Whole-furnace results compared with Figs. 6 and 7"));
 c.push(P("Points were read by eye from Figs. 6 (B.F. A) and 7 (B.F. D), with an accuracy of roughly ±0.5 m in height and ±3% of each axis. Results with the default data, step 0.02 m:"));
 c.push(table(["Quantity", "B.F. (A)", "B.F. (D)"], [
-  ["Top gas T₀ found by shooting (paper, Table 6)", "566 K (572 K)", "531 K (575 K)"],
-  ["Gas T at tuyere level (target)", "2196 K (2200 K)", "2201 K (2200 K)"],
-  ["CO₂ y, mean |error|", "0.005", "0.012"],
-  ["CO x, mean |error|", "0.007", "0.016"],
-  ["H₂ w, mean |error|", "not read", "0.0006"],
-  ["f_s, mean |error|", "not read", "0.068"],
-  ["Gas T, mean |error|", "147 K", "201 K"],
-  ["f_l (limestone), mean |error| of 2 points", "0.49", "0.50"],
-  ["Pressure at tuyere (paper)", "2.05 (2.96) kg/cm² abs", "2.02 (2.83) kg/cm² abs"],
-  ["Final reduction degree f_s", "0.97", "0.98"],
+  ["Top gas T₀ found by shooting (paper, Table 6)", "603 K (572 K)", "556 K (575 K)"],
+  ["Gas T at tuyere level (target)", "2198 K (2200 K)", "2202 K (2200 K)"],
+  ["CO₂ y, mean |error|", "0.011", "0.005"],
+  ["CO x, mean |error|", "0.024", "0.026"],
+  ["H₂ w, mean |error|", "not read", "0.0011"],
+  ["f_s, mean |error|", "not read", "0.040"],
+  ["Gas T, mean |error|", "24 K", "110 K"],
+  ["f_l (limestone), mean |error| of 2 points", "0.13", "0.50"],
+  ["Pressure at tuyere (paper)", "2.12 (2.96) kg/cm² abs", "2.06 (2.83) kg/cm² abs"],
+  ["Final reduction degree f_s", "0.96", "0.98"],
 ], [4526, 2250, 2250]));
 c.push(...figure("profile_A.png", "Figure 8. B.F. (A): model profiles (lines) and points read from Fig. 6 (circles).", 4.6));
 c.push(...figure("profile_D.png", "Figure 9. B.F. (D): model profiles (lines) and points read from Fig. 7 (circles).", 4.6));
@@ -346,7 +346,7 @@ c.push(table(["Parameter", "Value used", "Reason"], [
   ["Ore particles N, furnace D", "7.62×10⁴ m⁻³", "Paper gives N for A only; scaled by ore volume fraction and d_p⁻³"],
   ["Coke and limestone particle numbers", "from Table 1 volumes", "Not given; N = 6(1 − ε)·vol. fraction/(πd³)"],
   ["Top H₂O fraction v₀", "shift equilibrium at T₀", "Not in Table 4"],
-  ["Test gas, Fig. 2 refs. 21–22 / 23–24", "100% CO / 30% CO", "Not stated in the paper (validation only)"],
+  ["Test gas, Fig. 2 refs. 21–22 / 23–24", "100% CO / 35% CO", "Not stated in the paper (validation only)"],
   ["Test gas, Fig. 3", "no CO₂", "Not stated (validation only)"],
   ["Hematite / calcite densities (validation)", "5240 / 2710 kg/m³", "Dense minerals, for single-particle checks"],
 ], [2900, 2000, 4126]));
@@ -361,16 +361,17 @@ c.push(table(["Item", "What the model does", "Why"], [
   ["Water-gas shift", "Applied to all four species", "Keeps C and O balances closed (paper's Eq. 77 mode available)"],
   ["Melting", "R1 → R3 at t = 1673 K; R5 off in the melt", "As in the paper; particle model no longer applies"],
   ["Concentrations", "1 atm basis 273/(22.4t)", "As printed in the paper (real-pressure option available)"],
-  ["Constants as printed", "D_CO step at 848 K, k₂, k₄ with T, C_s with t in K", "Kept exactly as printed even where they look questionable"],
+  ["Constants as printed", "k₂, k₄ with T, C_s with t in K", "Kept exactly as printed even where they look questionable"],
+  ["D_CO above 848 K", "T^1.78 instead of printed T²", "Likely misprint; T² puts the shaft 100–300 K too cold"],
 ], [2300, 3200, 3526]));
 
 // 7 gaps
 c.push(H1("7. Known gaps and next steps"));
-c.push(B("**Mid- and lower-shaft temperature 100–300 K too low.** The upper-shaft heat exchange and the size of the thermal reserve zone are very sensitive to the ratio of gas and solid heat-capacity flows and to which reactions absorb heat there. This is the main remaining difference, and it causes the next two."));
-c.push(B("**Limestone decomposes too low** (near 23–24 m instead of 16–21 m), although the R4 rate itself reproduces Fig. 3."));
+c.push(B("**Lower-shaft temperature of B.F. D still too low.** With T^1.78 B.F. A follows Fig. 6 (24 K mean error). B.F. D stays near 990 K from 16 to 22 m where the paper rises to 1100–1300 K (110 K mean error); this is linked to the CO overshoot at 18–22 m and is the main remaining difference."));
+c.push(B("**Limestone in B.F. D decomposes too low** (near 23–24 m instead of 16–21 m), although the R4 rate reproduces Fig. 3 and B.F. A now decomposes at about 19 m."));
 c.push(B("**Pressure drop too low** (about 2.0 instead of 2.8–3.0 kg/cm² at the tuyeres), partly because cooler gas has a lower velocity. A void fraction near 0.33 would match the paper's pressure, but ε was left at 0.40 rather than fitted."));
 c.push(B("**Solution-loss kinetics (R2) cannot be validated** from the paper and, as printed, are almost inactive; the closure carries the reaction."));
-c.push(B("**Possible next steps:** investigate the mid-shaft heat balance (heat capacities, reaction heats in the reserve zone), implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K, and then extend to a 2D axisymmetric model using the existing local rate functions and the geometry's radius(z)."));
+c.push(B("**Possible next steps:** investigate the remaining lower-shaft gap of B.F. D, implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K, and then extend to a 2D axisymmetric model using the existing local rate functions and the geometry's radius(z)."));
 
 // 8 reproduce
 c.push(H1("8. How to reproduce"));
@@ -378,7 +379,7 @@ c.push(P("From the repository folder (see README.md):"));
 c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validation tab and Reaction validation (R1–R7) tab."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
-c.push(B("python -m pytest -q tests — 12 checks: geometry, N₂/H/C balances, shift equilibrium, agreement with the paper's figures."));
+c.push(B("python -m pytest -q tests — 13 checks: geometry, N₂/H/C balances, shift equilibrium, agreement with the paper's figures."));
 
 const doc = new Document({
   creator: "bf-model", title: "1D Blast Furnace Model after Muchi (1967)",

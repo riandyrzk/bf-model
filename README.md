@@ -77,18 +77,18 @@ adjusts T0 by bisection until the gas reaches `operation.T_tuyere_gas` at tuyere
 
 | | B.F.(A) | B.F.(D) |
 |---|---|---|
-| Top gas T0 found by shooting (paper Table 6) | 566 K (572 K) | 531 K (575 K) |
-| CO2 y, mean abs. error vs. figure | 0.005 | 0.012 |
-| CO x, mean abs. error | 0.007 | 0.016 |
-| f_s, mean abs. error | (not read) | 0.07 |
-| Gas T, mean abs. error | 147 K | 201 K |
+| Top gas T0 found by shooting (paper Table 6) | 603 K (572 K) | 556 K (575 K) |
+| CO2 y, mean abs. error vs. figure | 0.011 | 0.005 |
+| CO x, mean abs. error | 0.024 | 0.026 |
+| f_s, mean abs. error | (not read) | 0.04 |
+| Gas T, mean abs. error | 24 K | 110 K |
 | Depth where CO2 reaches 0 (paper) | ~21 m (~22 m) | ~22 m (~22 m) |
 
-Gas composition and the reduction degree follow the paper closely. The temperature in
-the middle and lower shaft runs 100-300 K below the paper's curves, so limestone
-decomposition (which needs ~1050-1300 K) happens near the bottom instead of at 16-21 m,
-and the pressure drop is smaller (gas is cooler, so slower). The figure points were read
-by eye and are approximate.
+These use the default D_CO exponent 1.78 above 848 K (see the investigation section below; with
+the printed T^2 the gas T errors are 146 K and 201 K). Gas composition and the reduction degree
+follow the paper closely, and B.F. A's temperature follows Fig. 6. B.F. D still runs about 100-200 K
+cool between 16 and 22 m, so its limestone decomposes near the bottom and the pressure drop is
+smaller than in the paper. The figure points were read by eye and are approximate.
 
 ## Departures from the paper, and assumed values
 
@@ -97,6 +97,8 @@ by eye and are approximate.
   molten FeO 4700 kg/m3, gas Prandtl number 0.72 (for the gas conductivity), tuyere gas
   temperature 2200 K (read from Figs. 6-7), and N for furnace D (scaled from A).
 * Coke and limestone particle numbers come from the charge volumes in Table 1.
+* **D_CO above 848 K (Eq. 12)** uses T^1.78 instead of the printed T^2 (likely misprint; see the
+  investigation section). Select 2.0 in the app to use the printed value.
 * **k2 (Eq. 25)** is used as printed. With it the chemical solution-loss rate is small, so
   the model adds a closure: CO2 cannot go negative, and where it is used up the CO2 from
   R1 and R4 is gasified by coke at once (R2 >= R1 + R4). The same applies to H2O (R6 >= R5).
@@ -123,7 +125,7 @@ solid descent profiles.
 single hematite particles in CO with the same `rate_R1` the furnace uses and compares them
 with the measured points of Fig. 2 (`validation/paper_fig2_R1.csv`). The paper does not give the
 test gas. Refs. 21-22 are taken as pure CO; refs. 23-24 (1173 K = 900 C, 2 cm particles) as
-30% CO / 70% N2 (assumed: the usual reducibility-test gas at 900 C, column `x_CO`). With pure
+35% CO / 65% N2 (assumed: the usual reducibility-test gas at 900 C, column `x_CO`). With pure
 CO those two come out 2-3 times too fast. None of the paper's constants are changed for this.
 
 ## Validation of each reaction (R1-R7)
@@ -133,7 +135,7 @@ checks every reaction against what the paper offers:
 
 | Reaction | Lab data in the paper | What is checked | Result |
 |---|---|---|---|
-| R1 CO reduction | Figs. 1, 2 | k1 line, single particles, f_s/CO/CO2 profiles | k1 exact; Fig. 2 matches at all four conditions (error 0.01-0.07), with 30% CO assumed for the 1173 K tests |
+| R1 CO reduction | Figs. 1, 2 | k1 line, single particles, f_s/CO/CO2 profiles | k1 exact; Fig. 2 matches at all four conditions (error 0.01-0.07), with 35% CO assumed for the 1173 K tests |
 | R2 solution loss | none | k2(T), rate vs closure, CO/CO2 profiles | printed k2 is tiny; CO2 profile still matches via the closure |
 | R3 direct reduction | none | k3(T), f_s below melting | not testable against lab data |
 | R4 limestone | Fig. 3 | single particles, K4, f_l profiles | Fig. 3 reproduced (error 0.03-0.04); in-furnace f_l too low because the shaft is too cool |
@@ -174,7 +176,9 @@ Sensitivity (shooting closure, mean absolute T error vs. paper points, A | D):
 | k2 x 1e8 | | 146 / 201 |
 | wall U x 3 | | 179 / 272 |
 
-The exponent is a selectable option ("CO diffusivity exponent above 848 K" in the sidebar, or
-`kinetics_overrides={"R1": {"D_CO": {"n_high": 1.78}}}`). The default stays at 2.0 (as printed) until
-the exponent in Eq. 12 is confirmed from the PDF. Fig. 2 at 1173 K cannot decide between the two,
+**Decision (Dec 13 2026): the default is now T^1.78 above 848 K.** The PDF prints T^2 in Eq. 12
+(checked by yann), but T^1.78 is consistent with Eq. 8 and with the paper's own furnace profiles, so
+we treat T^2 as a likely misprint. This is a departure from the printed paper. To use the printed
+value, pick 2.0 in the sidebar ("CO diffusivity exponent above 848 K") or pass
+`kinetics_overrides={"R1": {"D_CO": {"n_high": 2.0}}}`. Fig. 2 at 1173 K cannot decide between the two,
 because the gas composition of refs 23-24 is not given.

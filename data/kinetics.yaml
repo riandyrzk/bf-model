@@ -11,7 +11,7 @@ gas_constant_atm: 0.08206
 R1:
   k1: {A: 347.0, Ea_over_R: 3460.0}           # Eq. (13): k1 = 347 exp(-3460/t)  [m/hr]
   # Eq. (8)/(12): D_CO = a * T^n, low/high temperature branch at 848 K
-  D_CO: {a: 2.592e-6, n_low: 1.78, n_high: 2.0, T_switch: 848.0}   # [m2/hr]
+  D_CO: {a: 2.592e-6, n_low: 1.78, n_high: 1.78, T_switch: 848.0}   # [m2/hr]. Paper Eq. 12 prints T^2 above 848 K; 1.78 used (likely misprint, see README)
   # Equilibrium constant K1 = (CO2/CO)_eq, Eqs. (14)-(18): K = exp(a + b/t)
   K1_low:   # t < 848 K
     - {fs_max: 0.111, a: 4.91,    b: 6235.0}   # Eq. (14) Fe2O3 -> Fe3O4

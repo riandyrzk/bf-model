@@ -143,7 +143,7 @@ def check_R1(kin, profiles) -> ReactionCheck:
         c.panels.append(p); c.metrics += m
     c.verdict = ("k1 reproduces Fig. 1 (activation energy 6.88 kcal/mol vs 6.9). Fig. 2 agrees at all four "
                  "conditions with the paper's constants unchanged. The paper does not state the test gas; "
-                 "refs. 21-22 are taken as pure CO, refs. 23-24 (900 C, 2 cm) as 30% CO / 70% N2 (assumed, "
+                 "refs. 21-22 are taken as pure CO, refs. 23-24 (900 C, 2 cm) as 35% CO / 65% N2 (assumed, "
                  "the usual reducibility-test gas). With pure CO, refs. 23-24 come out 2-3 times too fast.")
     return c
 

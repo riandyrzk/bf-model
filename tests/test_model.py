@@ -79,8 +79,8 @@ def test_reaction_lab_data():
 
 
 def test_dco_exponent_option_raises_shaft_temperature():
-    """n_high=1.78 (Eq. 12 alternative) slows R1 above 848 K and warms the shaft."""
+    """Default n_high=1.78 (vs Eq. 12 as printed, T^2) slows R1 above 848 K and warms the shaft."""
     from bfmodel.model1d import simulate
-    base = simulate("A", dz=0.05)
-    alt = simulate("A", kinetics_overrides={"R1": {"D_CO": {"n_high": 1.78}}}, dz=0.05)
+    base = simulate("A", kinetics_overrides={"R1": {"D_CO": {"n_high": 2.0}}}, dz=0.05)
+    alt = simulate("A", dz=0.05)
     assert alt.meta["T0_used"] > base.meta["T0_used"] + 15
