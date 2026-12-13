@@ -147,3 +147,34 @@ checks every reaction against what the paper offers:
 assumptions, validation with plots). Figures are in `docs/figures/`; to rebuild the document
 after changes: `python scripts/validate_reactions.py --out docs/figures --cols 2`, then
 `node docs/build_doc.js docs/figures docs/BF_model_reactions_and_assumptions.docx` (needs `npm install docx`).
+
+## Why the shaft temperature runs low (investigation, Dec 2026)
+
+The heat-balance equations (Eqs. 66-67, q1-q5, heats of reaction, wall loss Eqs. 83/106) match the
+paper. With the paper's own top-gas temperature (Table 6, fixed T0) the upper shaft matches Figs. 6-7
+within about 40 K. The gap comes from R1 being too fast above 848 K:
+
+1. Above 848 K Eq. 12 uses D_CO = 2.592e-6 T^2, while Eq. 8 below 848 K uses T^1.78. At 848 K this
+   is a jump of about 4x in diffusivity, so indirect reduction speeds up sharply.
+2. Reduction finishes early (furnace D: fs = 0.61 at 16 m vs 0.36 in the paper), so little FeO is left
+   for direct reduction / solution loss, which is the main heat sink in the lower shaft.
+3. The shooting closure (gas must reach 2200 K at the tuyere) then lowers T0 to balance the heat,
+   which shifts the whole profile 100-300 K down.
+
+Sensitivity (shooting closure, mean absolute T error vs. paper points, A | D):
+
+| Change | T0 A / D [K] | T error A / D [K] |
+|---|---|---|
+| base (as printed) | 567 / 531 | 146 / 201 |
+| **D_CO exponent 1.78 above 848 K** | 603 / 556 | **24 / 110** |
+| ore porosity 0.15 | | 111 / 175 |
+| Pr = 1.0 | | 133 / 195 |
+| void 0.33 | | 152 / 205 |
+| T_tuyere 2000 K | | 181 / 223 |
+| k2 x 1e8 | | 146 / 201 |
+| wall U x 3 | | 179 / 272 |
+
+The exponent is a selectable option ("CO diffusivity exponent above 848 K" in the sidebar, or
+`kinetics_overrides={"R1": {"D_CO": {"n_high": 1.78}}}`). The default stays at 2.0 (as printed) until
+the exponent in Eq. 12 is confirmed from the PDF. Fig. 2 at 1173 K cannot decide between the two,
+because the gas composition of refs 23-24 is not given.

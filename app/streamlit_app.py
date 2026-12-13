@@ -60,6 +60,11 @@ with st.sidebar.expander("Kinetics and options"):
     k2_mult = st.select_slider("k2 multiplier (solution loss)",
                                options=[1e-2, 1e-1, 1.0, 1e1, 1e2, 1e4, 1e6, 1e8, 1e10],
                                value=float(kin["R2"]["k2"].get("multiplier", 1.0)))
+    n_hi = st.selectbox(
+        "CO diffusivity exponent above 848 K (Eq. 12)", [2.0, 1.78],
+        index=0 if float(kin["R1"]["D_CO"]["n_high"]) == 2.0 else 1,
+        help="2.0 = Eq. 12 as printed (D_CO = 2.592e-6 T^2). 1.78 = same law as below 848 K. "
+             "1.78 brings the shaft temperatures much closer to Figs. 6-7.")
     t_melt = st.slider("Melting temperature of ore [K]", 1500.0, 1800.0, float(opt["t_melt"]), 1.0)
     shift_mode = st.selectbox("Water-gas shift (R7)", ["consistent", "paper"],
                               index=0 if opt.get("shift_mode") == "consistent" else 1)
@@ -81,16 +86,18 @@ overrides = {
 
 
 @st.cache_data(show_spinner="Integrating the furnace...")
-def _run(furnace, overrides_repr, k2_mult, closure, dz):
+def _run(furnace, overrides_repr, kin_repr, closure, dz):
     import json
     prof = simulate(furnace, json.loads(overrides_repr),
-                    {"R2": {"k2": {"multiplier": k2_mult}}}, closure=closure, dz=dz)
+                    json.loads(kin_repr), closure=closure, dz=dz)
     return prof.to_frame(), prof.meta
 
 
 import json  # noqa: E402
 
-df, meta = _run(furnace, json.dumps(overrides, sort_keys=True), k2_mult, closure, dz)
+kin_over = {"R2": {"k2": {"multiplier": k2_mult}}, "R1": {"D_CO": {"n_high": n_hi}}}
+df, meta = _run(furnace, json.dumps(overrides, sort_keys=True), json.dumps(kin_over, sort_keys=True),
+                closure, dz)
 
 # ----------------------------------------------------------------------------- header
 st.title(f"1D blast furnace model: {meta.get('name', furnace)}")
@@ -210,7 +217,7 @@ with tabs[5]:
         "only, so the check is the rate constant plus the in-furnace profile the reaction controls. "
         "R7 is an equilibrium, so the check is that the model holds K7. "
         "Profiles use the current sliders.")
-    case_now, kin_now = load_case(furnace, overrides, {"R2": {"k2": {"multiplier": k2_mult}}})
+    case_now, kin_now = load_case(furnace, overrides, kin_over)
     prof_now = _P({k: df[k].to_numpy() for k in df.columns}, meta)
     checks = run_all({furnace: prof_now}, kin_now, {furnace: Furnace1D(case_now, kin_now).env})
 

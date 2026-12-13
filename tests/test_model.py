@@ -76,3 +76,11 @@ def test_reaction_lab_data():
     assert fig2["Fig. 2 ref.22 (773 K, dp 0.56 cm, 100% CO)"] < 0.03
     m4 = [m["mean_abs_error"] for m in check_R4(kin, {}).metrics]
     assert max(m4) < 0.06
+
+
+def test_dco_exponent_option_raises_shaft_temperature():
+    """n_high=1.78 (Eq. 12 alternative) slows R1 above 848 K and warms the shaft."""
+    from bfmodel.model1d import simulate
+    base = simulate("A", dz=0.05)
+    alt = simulate("A", kinetics_overrides={"R1": {"D_CO": {"n_high": 1.78}}}, dz=0.05)
+    assert alt.meta["T0_used"] > base.meta["T0_used"] + 15
