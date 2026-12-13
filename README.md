@@ -91,29 +91,57 @@ follow the paper closely, and both temperature profiles follow Figs. 6-7. Limest
 about 19 m (A) and 17.7 m (D), as in the paper. The pressure follows the paper (A: mean error 0.03 kg/cm2
 over the traced Fig. 6 curve) with the calibrated void fraction 0.30. The figure points were read by eye and are approximate.
 
-## Departures from the paper, and assumed values
+## Assumptions, calibrated values and departures from the paper
 
-* **Not given numerically in the paper (marked `# ASSUMED` in the YAML):** bed void 0.30 (calibrated, see below),
-  shape factors 1, ore porosity 0.30, coke apparent density 1000 kg/m3, slag 2600 and
-  molten FeO 4700 kg/m3, gas Prandtl number 0.72 (for the gas conductivity), tuyere gas
-  temperature 2200 K (read from Figs. 6-7), and N for furnace D (scaled from A).
-* Coke and limestone particle numbers come from the charge volumes in Table 1.
-* **Ore particle number N for B.F. D** is not given in the paper. It is calibrated to the Fig. 7
-  gas temperature: N = 6.0e4 per m3 bed (T error 15 K, top gas 580 K vs. paper 575 K). Scaling A's
-  value by ore volume and ore size would give 6.6e4.
-* **D_CO above 848 K (Eq. 12)** uses T^1.78 instead of the printed T^2 (likely misprint; see the
-  investigation section). Select 2.0 in the app to use the printed value.
-* **k2 (Eq. 25)** is used as printed. With it the chemical solution-loss rate is small, so
-  the model adds a closure: CO2 cannot go negative, and where it is used up the CO2 from
-  R1 and R4 is gasified by coke at once (R2 >= R1 + R4). The same applies to H2O (R6 >= R5).
-  `R2.k2.multiplier` in `kinetics.yaml` (and the app) scales k2 for sensitivity studies.
-* R1 and R5 are not allowed to go negative (no re-oxidation).
-* Heat of R1/R5 is chosen by the reduction stage in f_s (0.111, 0.333), as in the paper.
-* R7: by default the shift is applied to CO, CO2, H2 and H2O together, which keeps the C
-  and O balances closed (`shift_mode: consistent`). `shift_mode: paper` uses Eq. 77 (H2 only).
-* Gas concentrations use 273/22.4t (1 atm), as in the paper; `pressure_in_concentration`
-  switches to the real pressure.
-* Wall loss: U from Eq. 83 with the heat loss of Eq. 106.
+This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# ASSUMED`).
+
+**1. Departures from the printed paper**
+
+| Item | Paper | Model | Why |
+|---|---|---|---|
+| D_CO above 848 K (Eq. 12) | 2.592e-6 T^2 | 2.592e-6 T^1.78 | Likely misprint: T^2 jumps 4x at 848 K and leaves the shaft 100-300 K too cold. `n_high: 2.0` restores the printed value. |
+
+**2. Values calibrated to Figs. 6-7 (not given in the paper)**
+
+| Item | Value | How chosen |
+|---|---|---|
+| Bed void fraction e (A and D) | 0.30 | Tuyere pressure: A 2.96 (paper 2.96), D 2.76 (2.83) kg/cm2. With 0.40 the drop was ~2.3x too small. |
+| Ore particles per m3 bed, B.F. D | 6.0e4 | Gas temperature of Fig. 7 (error 15 K; T0 580 vs 575 K). Scaling A by ore volume and size gives 6.6e4. |
+| Fig. 2 test gas, refs. 23-24 (validation only) | 35% CO / 65% N2 | Not stated; pure CO is 2-3x too fast. Usual 900 C test gas is 30-40% CO. |
+
+**3. Values assumed (not given in the paper, not fitted)**
+
+| Item | Value | Reason |
+|---|---|---|
+| Tuyere-level gas temperature T_m | 2200 K | Read from Figs. 6-7; shooting target and Eq. 83 |
+| Ore porosity e_p | 0.30 | Within the range of Eqs. 10-11 |
+| Shape factors (ore, coke, limestone) | 1.0 | Spheres |
+| Coke apparent density | 1000 kg/m3 | Typical coke |
+| Slag / molten FeO density | 2600 / 4700 kg/m3 | Typical values |
+| Gas Prandtl number | 0.72 | For gas conductivity in Eq. 81 |
+| Coke and limestone particle numbers | from Table 1 volumes | N = 6(1-e)·vol. fraction/(pi d^3) |
+| Top H2O fraction v0 | shift equilibrium at T0 | Not in Table 4 |
+| Fig. 3 test gas; mineral densities (validation only) | no CO2; hematite 5240, calcite 2710 kg/m3 | Not stated |
+
+**4. Additions and interpretations of the paper's equations**
+
+| Item | What the model does | Why |
+|---|---|---|
+| CO2 closure | R2 >= R1 + R4 where CO2 is used up | Printed k2 (Eq. 25, kept) is too slow at shaft temperatures; keeps CO2 >= 0 and C/O balances closed |
+| H2O closure | R6 >= R5 where H2O is used up; w <= psi/F | Same for hydrogen |
+| No re-oxidation | R1, R5, R4 >= 0 | Negative rates are not physical here |
+| Water-gas shift R7 | applied to CO, CO2, H2, H2O (`shift_mode: consistent`) | Keeps balances closed; `paper` mode uses Eq. 77 (H2 only) |
+| Top boundary | T0 adjusted so gas reaches T_m at the tuyeres | Top-down integration is knife-edge sensitive to T0 |
+| Equilibrium fractions | x_e = (x+y)/(1+K1), w_e = (w+v)/(1+K5) | Not written out in the paper |
+| Heat of R1/R5 | chosen by f_s stage (0.111, 0.333) | As in the paper |
+| Melting | R1 -> R3 at t = 1673 K; R5 off in the melt | As in the paper |
+| Concentrations | 273/(22.4 t), 1 atm | As printed (`pressure_in_concentration` option) |
+
+**5. Data read from the paper's figures**
+
+Points in `validation/*.csv` were read by eye (about +/-0.5 m and +/-3% of axis span). CO below
+16 m and the Fig. 6 pressure curve were traced from the curve pixels. An earlier hand reading of
+CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 
 ## Extending to 2D / 3D
 

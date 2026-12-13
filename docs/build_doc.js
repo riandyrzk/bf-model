@@ -334,6 +334,16 @@ c.push(...figure("profile_D.png", "Figure 9. B.F. (D): model profiles (lines) an
 
 // 6 assumptions
 c.push(H1("6. Complete list of assumptions and additions"));
+c.push(P("This section is the single list of everything that is not taken directly from the printed paper. It is kept up to date with the code (data/*.yaml, items marked # ASSUMED)."));
+c.push(H2("6.0 Summary: departures and calibrated values"));
+c.push(table(["Item", "Value used", "Type and how chosen"], [
+  ["D_CO above 848 K (Eq. 12)", "2.592×10⁻⁶ T^1.78 (paper prints T²)", "Departure from the paper: likely misprint; T² leaves the shaft 100–300 K too cold"],
+  ["Bed void fraction ε (A and D)", "0.30", "Calibrated to the tuyere pressure of Figs. 6–7"],
+  ["Ore particles N, furnace D", "6.0×10⁴ m⁻³", "Calibrated to the Fig. 7 gas temperature"],
+  ["Fig. 2 test gas, refs. 23–24", "35% CO / 65% N₂", "Calibrated (validation only); not stated in the paper"],
+  ["Points from Figs. 1–3, 6–7", "validation/*.csv", "Read by eye (±0.5 m, ±3% of axis); CO below 16 m and the Fig. 6 pressure traced from curve pixels"],
+], [2900, 2600, 3526]));
+c.push(gap());
 c.push(H2("6.1 Values not given in the paper"));
 c.push(table(["Parameter", "Value used", "Reason"], [
   ["Bed void fraction ε", "0.30", "The paper uses a constant ε but gives no number. Calibrated to the tuyere pressure of Figs. 6–7; with 0.40 the pressure drop was about 2.3 times too small"],
