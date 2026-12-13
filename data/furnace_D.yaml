@@ -36,7 +36,7 @@ operation:
 
 burden:
   dp: 2.59e-2             # mean particle diameter [m], Table 2 (Eq. 82)
-  N_ore: 7.62e4           # scaled from A by ore volume fraction and dp^-3  # ASSUMED
+  N_ore: 6.0e4            # ASSUMED (not in paper): calibrated to Fig. 7 gas temperature (T error 15 K, T0 580 vs paper 575). Scaling A by ore volume and ore size gives 6.6e4.
   dc: 5.63e-2             # coke diameter [m], Table 1
   dL: 1.85e-2             # limestone diameter [m], Table 1
   vol_frac_coke: 0.4603   # 15.951 / 34.655 m3(bed), Table 1

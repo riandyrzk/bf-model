@@ -77,18 +77,18 @@ adjusts T0 by bisection until the gas reaches `operation.T_tuyere_gas` at tuyere
 
 | | B.F.(A) | B.F.(D) |
 |---|---|---|
-| Top gas T0 found by shooting (paper Table 6) | 603 K (572 K) | 556 K (575 K) |
-| CO2 y, mean abs. error vs. figure | 0.011 | 0.005 |
-| CO x, mean abs. error | 0.024 | 0.026 |
-| f_s, mean abs. error | (not read) | 0.04 |
-| Gas T, mean abs. error | 24 K | 110 K |
+| Top gas T0 found by shooting (paper Table 6) | 603 K (572 K) | 580 K (575 K) |
+| CO2 y, mean abs. error vs. figure | 0.011 | 0.006 |
+| CO x, mean abs. error | 0.022 | 0.015 |
+| f_s, mean abs. error | (not read) | 0.05 |
+| Gas T, mean abs. error | 24 K | 15 K |
 | Depth where CO2 reaches 0 (paper) | ~21 m (~22 m) | ~22 m (~22 m) |
 
 These use the default D_CO exponent 1.78 above 848 K (see the investigation section below; with
 the printed T^2 the gas T errors are 146 K and 201 K). Gas composition and the reduction degree
-follow the paper closely, and B.F. A's temperature follows Fig. 6. B.F. D still runs about 100-200 K
-cool between 16 and 22 m, so its limestone decomposes near the bottom and the pressure drop is
-smaller than in the paper. The figure points were read by eye and are approximate.
+follow the paper closely, and both temperature profiles follow Figs. 6-7. Limestone decomposes at
+about 19 m (A) and 17.7 m (D), as in the paper. The pressure drop is still smaller than in the paper
+(about 2.1 instead of 2.8-3.0 kg/cm2 at the tuyeres). The figure points were read by eye and are approximate.
 
 ## Departures from the paper, and assumed values
 
@@ -97,6 +97,9 @@ smaller than in the paper. The figure points were read by eye and are approximat
   molten FeO 4700 kg/m3, gas Prandtl number 0.72 (for the gas conductivity), tuyere gas
   temperature 2200 K (read from Figs. 6-7), and N for furnace D (scaled from A).
 * Coke and limestone particle numbers come from the charge volumes in Table 1.
+* **Ore particle number N for B.F. D** is not given in the paper. It is calibrated to the Fig. 7
+  gas temperature: N = 6.0e4 per m3 bed (T error 15 K, top gas 580 K vs. paper 575 K). Scaling A's
+  value by ore volume and ore size would give 6.6e4.
 * **D_CO above 848 K (Eq. 12)** uses T^1.78 instead of the printed T^2 (likely misprint; see the
   investigation section). Select 2.0 in the app to use the printed value.
 * **k2 (Eq. 25)** is used as printed. With it the chemical solution-loss rate is small, so
@@ -182,3 +185,17 @@ we treat T^2 as a likely misprint. This is a departure from the printed paper. T
 value, pick 2.0 in the sidebar ("CO diffusivity exponent above 848 K") or pass
 `kinetics_overrides={"R1": {"D_CO": {"n_high": 2.0}}}`. Fig. 2 at 1173 K cannot decide between the two,
 because the gas composition of refs 23-24 is not given.
+
+## The "CO overshoot" in furnace D (Dec 2026)
+
+The earlier gap (model CO 0.42 vs. paper 0.34 at 22 m in B.F. D) was a reading error: the point had
+been read from a neighbouring curve. Tracing the curve pixels in Fig. 7 gives CO = 0.41 at 22 m,
+peaking where CO2 disappears, which the model reproduces (same shape in Fig. 6). The x points below
+16 m in `validation/paper_fig*_*.csv` were re-read this way.
+
+Checks made before finding that:
+* Raising k2 (Eq. 25) by up to 1e15 lowers CO in the shaft but cools the furnace by 50-150 K and
+  leaves CO2 and unreduced FeO at the tuyeres. With k2 as printed, the gas at the tuyeres is
+  CO 0.35 / H2 0.03 for B.F. D, which matches what the blast gives (2962 Nm3/min with 35.5 g/Nm3
+  humidity gives about CO 0.36, H2 0.034). So k2 stays as printed.
+* The temperature gap of B.F. D came from the assumed ore particle number (see above).

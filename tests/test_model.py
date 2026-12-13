@@ -15,7 +15,7 @@ from bfmodel.validation import compare  # noqa: E402
 
 @pytest.fixture(scope="module", params=["A", "D"])
 def prof(request):
-    return request.param, simulate(request.param, dz=0.05, tol=1e-5)
+    return request.param, simulate(request.param, dz=0.02, tol=1e-5)  # fine step: R3 spike at melting
 
 
 def test_geometry_matches_fig5():

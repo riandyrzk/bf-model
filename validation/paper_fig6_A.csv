@@ -1,4 +1,5 @@
 # Approximate points read by eye from Muchi (1967) Fig. 6, B.F.(A). Accuracy roughly +/-0.5 m in z and +/-3% of axis span.
+# x at 18-24 m added on Dec 13 2026 by tracing the curve pixels.
 variable,z,value
 T,0,572
 T,4,848
@@ -20,6 +21,10 @@ x,4,0.256
 x,8,0.274
 x,12,0.294
 x,16,0.317
+x,18,0.349
+x,20,0.381
+x,22,0.416
+x,24,0.394
 fl,15.8,0.0
 fl,21.0,1.0
 p,0,14330
