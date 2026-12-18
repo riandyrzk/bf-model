@@ -1,0 +1,757 @@
+"""2D axisymmetric (r, z) steady-state model of the blast furnace, stock line -> tuyere level.
+
+The local physics is the same as the 1D model (Muchi 1967): the rates R1..R7 from
+``kinetics.py``, the heats of reaction, the gas-solid heat transfer (Eq. 81) and the
+Ergun law (Eq. 74). What changes is the transport:
+
+* Gas: flows up through the bed in r and z. Its path follows the vector form of the
+  Ergun equation, -grad p = (alpha + beta |G|) G, with total moles conserved
+  (sources from the reactions). The gas therefore picks its way through the more
+  permeable parts of the burden.
+* Solids: descend as plug flow along lines r/R(z) = const (each radial column is a
+  stream tube). The ore/coke ratio can vary with radius (burden distribution).
+* Heat and species: finite volumes, first-order upwind in the flow direction, gas
+  and solid energy solved together, small radial dispersion of heat.
+* Boundaries are put where the material enters: solids at the stock line (t0, fs = 0),
+  gas at the tuyere level (T = T_tuyere_gas, composition from the blast). No shooting
+  on the top gas temperature is needed; T0 is a result.
+
+The coupled nonlinear system is solved by Picard iteration: rates from the current
+state (under-relaxed) -> gas flow -> gas species -> water-gas shift -> energy -> solid
+conversion. Grid: ``nz`` rows of equal height, ``nr`` columns of equal width in r/R.
+Index convention: arrays are (nz, nr); row 0 is at the stock line, column 0 at the axis.
+"""
+from __future__ import annotations
+
+import copy
+import math
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+import scipy.sparse as sp
+import scipy.sparse.linalg as spla
+
+from . import kinetics as kn
+from . import properties as pr
+from .config import load_case
+from .geometry import ShaftGeometry
+from .model1d import Furnace1D, simulate
+
+DEFAULTS_2D = dict(
+    nr=8,                 # radial columns
+    dz=0.2,               # row height [m]
+    max_iter=800,
+    tol_T=1.0,            # K, change per iteration for convergence
+    tol_f=5e-4,           # change in fs, x, y per iteration
+    relax=0.1,            # under-relaxation of the reaction rates
+    relax_T=0.4,          # under-relaxation of the temperatures
+    damp_after=60,
+    max_step_T=40.0,      # K: largest temperature change of a cell in one iteration       # after this many iterations the relaxation factors shrink slowly
+    t_solution_loss=1273.0,  # K: above this solid temperature CO2 and H2O are gasified by coke at once  # ASSUMED
+    sl_window=20.0,       # K: width of that switch (and of the melting switch, melt_window)
+    melt_window=20.0,
+    init="1d",            # "1d": start from the 1D shooting solution; "linear"
+    bosh_gas="blast",     # "blast": gas at tuyere level from blast (O2 -> CO, H2O -> CO + H2)
+    Pe_r_heat=10.0,       # radial Peclet number for gas heat dispersion   # ASSUMED
+    k_solid_eff=5.0,      # effective radial conductivity of the burden [kcal/m hr K]  # ASSUMED
+    ore_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},     # relative ore share vs r/R (1 = uniform)
+    descent_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},  # relative burden descent velocity vs r/R
+    gas_T_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},    # relative gas T at tuyere level vs r/R
+)
+
+VARS = ["T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "G", "Nz", "Nr",
+        "R1", "R2", "R3", "R4", "R5", "R6", "R7", "q3", "q4", "melted"]
+
+
+@dataclass
+class Field2D:
+    """Result of a 2D run. ``data[name]`` is an (nz, nr) array at the cell centres."""
+    data: dict[str, np.ndarray]
+    z: np.ndarray          # (nz,) cell-centre depth below stock line [m]
+    xi: np.ndarray         # (nr,) cell-centre r/R
+    R: np.ndarray          # (nz,) furnace radius at z
+    area_frac: np.ndarray  # (nr,) share of the cross-section of each column
+    meta: dict = field(default_factory=dict)
+
+    def __getitem__(self, k: str) -> np.ndarray:
+        return self.data[k]
+
+    @property
+    def r(self) -> np.ndarray:
+        return self.xi[None, :] * self.R[:, None]
+
+    def mean(self, name: str, weight: str = "area") -> np.ndarray:
+        """Cross-section mean along z. weight = "area" or "gas" (gas molar flow, for T, x, y, w, v)."""
+        a = self.area_frac[None, :] * np.ones_like(self.data[name])
+        if weight == "gas":
+            a = a * np.maximum(self.data["Nz"], 0.0)
+        return np.sum(self.data[name] * a, axis=1) / np.sum(a, axis=1)
+
+    def mean_profile(self):
+        """1D-like profile (cross-section means) for comparison with the 1D model and the paper."""
+        from .model1d import Profile
+        d = {"z": self.z}
+        for k in ("T", "x", "y", "w", "v"):
+            d[k] = self.mean(k, "gas")
+        for k in ("t", "fs", "fl", "p", "rho_b", "R1", "R2", "R3", "R4", "R5", "R6", "R7"):
+            d[k] = self.mean(k)
+        return Profile(d, dict(self.meta))
+
+    def to_frame(self):
+        import pandas as pd
+        nz, nr = self.data["T"].shape
+        cols = {"z": np.repeat(self.z, nr), "r_over_R": np.tile(self.xi, nz),
+                "r": self.r.ravel()}
+        for k, v in self.data.items():
+            cols[k] = v.ravel()
+        return pd.DataFrame(cols)
+
+    def to_csv(self, path: str) -> None:
+        self.to_frame().to_csv(path, index=False)
+
+
+def _profile(spec: dict, xi: np.ndarray) -> np.ndarray:
+    return np.interp(xi, np.asarray(spec["r"], float), np.asarray(spec["rel"], float))
+
+
+class Furnace2D:
+    """2D axisymmetric steady-state model, built on the same data files as the 1D model."""
+
+    def __init__(self, case: dict, kin: dict, settings: dict | None = None):
+        self.case, self.kin = case, kin
+        s = dict(DEFAULTS_2D)
+        s.update(case.get("model2d", {}) or {})
+        s.update(settings or {})
+        self.s = s
+        self.m1 = Furnace1D(case, kin)          # shared constants: env, psi, U, top state
+        self.geo = ShaftGeometry.from_dict(case["geometry"])
+        self.opts = self.m1.opts
+        op, bu, asu = case["operation"], case["burden"], case["assumed"]
+        self._grid(int(s["nr"]), float(s["dz"]))
+
+        # ---- radial burden distribution (per column)
+        nr = self.nr
+        void = asu["void"]
+        phiL = bu["vol_frac_limestone"]
+        phiC = bu["vol_frac_coke"]
+        phiO = 1.0 - phiC - phiL
+        m = _profile(s["ore_profile"], self.xi_c)
+        m = m / np.sum(self.af * m)                     # keep the total ore charged
+        phiC_j = 1.0 - phiL - phiO * m
+        if np.any(phiC_j <= 0.02):
+            raise ValueError("ore_profile leaves (almost) no coke in some column")
+        d_ore = (6.0 * (1 - void) * phiO / (math.pi * bu["N_ore"])) ** (1 / 3)
+        sauter = lambda po, pc: po / d_ore + pc / bu["dc"] + phiL / bu["dL"]  # noqa: E731
+        dp_j = bu["dp"] * sauter(phiO, phiC) / sauter(phiO * m, phiC_j)
+        rho_coke_bulk = (1 - void) * asu["rho_coke"] * phiC
+        rho_b0_j = rho_coke_bulk * phiC_j / phiC + (op["rho_b0"] - rho_coke_bulk) * m
+        self.m_ore, self.dp_j, self.phiC_j = m, dp_j, phiC_j
+        self.env = []
+        for j in range(nr):
+            e = dict(self.m1.env)
+            e.update(N_ore=bu["N_ore"] * m[j], N_coke=self.m1.env["N_coke"] * phiC_j[j] / phiC, dp=dp_j[j])
+            self.env.append(e)
+        dsc = _profile(s["descent_profile"], self.xi_c)
+        dsc = dsc / np.sum(self.af * dsc)
+        self.Fs_j = op["Fs"] * self.af * dsc            # m3(bed)/hr through each column
+        self.cH0_j = op["cH0"] * m
+        self.cL0_j = op["cL0"] * np.ones(nr)
+        self.rho_b0_j = rho_b0_j
+        self.void = void
+        self.Pr = asu["Pr"]
+        self.Cs_ab = self.m1.Cs_ab
+        self.t_melt = self.m1.t_melt
+        self.U, self.Twe = self.m1.U, self.m1.Twe
+
+        # ---- boundary values
+        top = self.m1.top
+        self.t0, self.p_top = top["t"], top["p"]
+        self.T_in = op["T_tuyere_gas"] * _profile(s["gas_T_profile"], self.xi_c)
+        psi = self.m1.psi
+        if s["bosh_gas"] == "blast":
+            # raceway: O2 + 2C -> 2CO, H2O + C -> CO + H2; all hydrogen (psi, from the top gas as in
+            # the 1D model, includes oil) arrives as H2. Moisture from humidity; without it, psi.
+            N2 = 47.4 * op["Fb"]                        # Nm3/hr (79 % of dry blast)
+            if op.get("humidity") is not None:
+                H2O = op["humidity"] * op.get("Fb_wet", op["Fb"]) * 60.0 / 18.0 * 22.4 / 1000.0
+            else:
+                H2O = psi
+            CO = 2.0 * 12.6 * op["Fb"] + H2O
+            F = N2 + CO + psi
+            self.gas_in = dict(F=F, x=CO / F, y=0.0, w=psi / F, v=0.0)
+        else:                                           # dict with F, x, y, w, v
+            self.gas_in = dict(s["bosh_gas"])
+
+    # ------------------------------------------------------------------ grid
+    def _grid(self, nr: int, dz: float):
+        g = self.geo
+        nz = int(math.ceil(g.H / dz))
+        self.nz, self.nr, self.N = nz, nr, nz * nr
+        zf = np.linspace(0.0, g.H, nz + 1)
+        self.zf, self.zc = zf, 0.5 * (zf[1:] + zf[:-1])
+        self.dz = zf[1] - zf[0]
+        self.xi_f = np.linspace(0.0, 1.0, nr + 1)
+        self.xi_c = 0.5 * (self.xi_f[1:] + self.xi_f[:-1])
+        self.af = np.diff(self.xi_f ** 2)                 # area share of each column
+        Rf = np.array([g.radius(z) for z in zf])
+        Rc = np.array([g.radius(z) for z in self.zc])
+        self.Rf, self.Rc = Rf, Rc
+        # row volume, exact for a piecewise-linear profile (section corners may fall inside a row)
+        zz = np.union1d(np.linspace(0.0, g.H, 8 * nz + 1), g.zp)
+        Rz = np.interp(zz, g.zp, g.Dp) / 2
+        cum = np.r_[0.0, np.cumsum(math.pi * np.diff(zz) / 3 * (Rz[:-1] ** 2 + Rz[:-1] * Rz[1:] + Rz[1:] ** 2))]
+        Vrow = np.diff(np.interp(zf, zz, cum))
+        self.V = Vrow[:, None] * self.af[None, :]
+        self.Ah = math.pi * Rf[:, None] ** 2 * self.af[None, :]          # (nz+1, nr) horizontal faces
+        self.Ar = 2 * math.pi * self.xi_f[None, 1:-1] * Rc[:, None] * self.dz   # (nz, nr-1) radial faces
+        self.dr = (self.xi_c[1:] - self.xi_c[:-1])[None, :] * Rc[:, None]     # (nz, nr-1)
+        self.Awall = math.pi * 2 * Rc * self.dz                              # as in 1D: pi D dz
+        idx = np.arange(self.N).reshape(nz, nr)
+        self.idx = idx
+        # internal faces: vertical (upper cell, lower cell) and radial (inner, outer)
+        self.fv = (idx[:-1, :].ravel(), idx[1:, :].ravel())
+        self.fr = (idx[:, :-1].ravel(), idx[:, 1:].ravel())
+
+    # ------------------------------------------------------------------ initial state
+    def initial_state(self) -> dict:
+        nz, nr = self.nz, self.nr
+        z = self.zc
+        st = {}
+        if self.s["init"] == "1d":
+            prof = simulate_1d_for_init(self.case, self.kin)
+            for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p"):
+                st[k] = np.repeat(np.interp(z, prof.z, prof[k])[:, None], nr, axis=1)
+            for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7"):
+                st[k] = np.repeat(np.interp(z, prof.z, prof[k])[:, None], nr, axis=1)
+            st["T"][-1, :] = self.T_in
+        else:
+            top = self.m1.top
+            lin = lambda a, b: np.repeat((a + (b - a) * z / self.geo.H)[:, None], nr, axis=1)  # noqa: E731
+            gi = self.gas_in
+            st.update(T=lin(top["T"], gi and self.T_in.mean()), t=lin(top["t"], 1900.0),
+                      fs=lin(0.0, 0.95), fl=lin(0.0, 1.0), x=lin(top["x"], gi["x"]),
+                      y=lin(top["y"], 0.0), w=lin(top["w"], gi["w"]), v=lin(top["v"], 0.0),
+                      p=lin(top["p"], top["p"] * 1.5))
+            for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7"):
+                st[k] = np.zeros((nz, nr))
+        st["rho_b"] = np.repeat(self.rho_b0_j[None, :], nz, axis=0)
+        # plug-flow estimate of the gas molar flux [Nm3/m2 hr]
+        F = self.gas_in["F"]
+        st["Nz"] = np.repeat((F / (math.pi * self.Rc ** 2))[:, None], nr, axis=1)
+        st["Nr"] = np.zeros((nz, nr))
+        st["melted"] = self._melt_fraction(st["t"])
+        return st
+
+    # ------------------------------------------------------------------ local physics
+    def _melt_fraction(self, t: np.ndarray) -> np.ndarray:
+        """Share of the ore that has melted (R1 -> R3). The paper switches at t_melt; on a
+        finite grid this is spread over +/- melt_window/2 so that the iteration settles.
+        Once melted, the ore stays melted further down the column."""
+        W = max(float(self.s.get("melt_window", 20.0)), 1e-6)
+        phi = np.clip((t - self.t_melt) / W + 0.5, 0.0, 1.0)
+        return np.maximum.accumulate(phi, axis=0)
+
+    def _rates(self, st: dict, t_shift: float = 0.0) -> dict:
+        """Rates R1..R6 in every cell from the current state (same logic as Furnace1D.rates)."""
+        nz, nr = self.nz, self.nr
+        kin, o = self.kin, self.opts
+        out = {k: np.zeros((nz, nr)) for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
+        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        G = rho * np.hypot(st["Nz"], st["Nr"])
+        tt = st["t"] + t_shift
+        phi = self._melt_fraction(tt)
+        r5_melt = bool(o.get("r5_in_melt"))
+        for i in range(nz):
+            for j in range(nr):
+                s = kn.LocalState(T=st["T"][i, j], t=tt[i, j], fs=st["fs"][i, j], fl=st["fl"][i, j],
+                                  x=st["x"][i, j], y=st["y"][i, j], w=st["w"][i, j], v=st["v"][i, j],
+                                  p=st["p"][i, j], rho=rho[i, j], G=G[i, j])
+                env = self.env[j]
+                ph = phi[i, j]
+                done = s.fs >= 1.0
+                R1 = R3 = R5 = 0.0
+                if not done:
+                    if ph < 1.0:
+                        R1 = (1.0 - ph) * kn.rate_R1(s, env, kin, o)
+                    if ph > 0.0:
+                        R3 = ph * kn.rate_R3(s, env, kin, o)
+                    f5 = 1.0 if r5_melt else (1.0 - ph)
+                    if f5 > 0.0:
+                        R5 = f5 * kn.rate_R5(s, env, kin, o)
+                R2 = kn.rate_R2(s, env, kin, o)
+                R4 = 0.0 if s.fl >= 1.0 else kn.rate_R4(s, env, kin, o)
+                R6 = kn.rate_R6(s, env, kin, o)
+                # (the CO2 / H2O closures are applied in the species march, see _species)
+                out["R1"][i, j], out["R3"][i, j] = R1, R3
+                out["R2"][i, j], out["R4"][i, j], out["R5"][i, j], out["R6"][i, j] = R2, R4, R5, R6
+        out["phi"] = phi
+        return out
+
+    def _limit_rates(self, R: dict):
+        """March down each column: reduction and calcination in a cell cannot exceed what
+        is left in the solids entering it. Returns fs, fl at the cell outlets."""
+        nz = self.nz
+        fs, fl = np.zeros((nz, self.nr)), np.zeros((nz, self.nr))
+        fs_in, fl_in = np.zeros(self.nr), np.zeros(self.nr)
+        capped = np.zeros((nz, self.nr), bool)
+        kO = 3.0 * self.Fs_j * self.cH0_j
+        kL = self.Fs_j * self.cL0_j
+        for i in range(nz):
+            V = self.V[i]
+            tot = R["R1"][i] + R["R3"][i] + R["R5"][i]
+            cap = kO * np.maximum(1.0 - fs_in, 0.0) / V
+            fac = np.where(tot > cap, cap / np.maximum(tot, 1e-30), 1.0)
+            capped[i] = tot > cap
+            for k in ("R1", "R3", "R5"):
+                R[k][i] = R[k][i] * fac
+            capL = kL * np.maximum(1.0 - fl_in, 0.0) / V
+            R["R4"][i] = np.minimum(R["R4"][i], capL)
+            fs_in = np.minimum(fs_in + V * (R["R1"][i] + R["R3"][i] + R["R5"][i]) / kO, 1.0)
+            fl_in = np.minimum(fl_in + V * R["R4"][i] / kL, 1.0)
+            fs[i], fl[i] = fs_in, fl_in
+        R["_capped"] = capped
+        return fs, fl
+
+    def _solid_conversion(self, R: dict):
+        fs = np.minimum(np.cumsum(self.V * (R["R1"] + R["R3"] + R["R5"]), axis=0)
+                        / (3.0 * self.Fs_j * self.cH0_j)[None, :], 1.0)
+        fl = np.minimum(np.cumsum(self.V * R["R4"], axis=0) / (self.Fs_j * self.cL0_j)[None, :], 1.0)
+        return fs, fl
+
+    def _heat_sources(self, R: dict, st: dict):
+        """q1 (to gas), q4 (to solid), q5 (solid mass lost) per m3 bed, as in Furnace1D.sources."""
+        h, f = self.kin["heats"], self.kin["heat_to_solid"]
+        fs, t = st["fs"], st["t"]
+        # Heat of R1/R5 by reduction stage (paper). A cell whose conversion crosses a stage limit
+        # gets the conversion-weighted mean of the stage heats (avoids a jump between iterations).
+        b1, b2 = self.kin["stages"]["hem_mag"], self.kin["stages"]["mag_wus"]
+        fa = np.vstack([np.zeros((1, fs.shape[1])), fs[:-1]])
+        fb = np.maximum(fs, fa + 1e-9)
+        span = fb - fa
+        w0 = np.clip(np.minimum(fb, b1) - fa, 0, None) / span
+        w1 = np.clip(np.minimum(fb, b2) - np.maximum(fa, b1), 0, None) / span
+        w2 = np.clip(fb - np.maximum(fa, b2), 0, None) / span
+        dH1 = w0 * h["R1_hem_to_mag"] + w1 * h["R1_mag_to_wus"] + w2 * h["R1_wus_to_fe"]
+        dH5 = w0 * h["R5_hem_to_mag"] + w1 * h["R5_mag_to_wus"] + w2 * h["R5_wus_to_fe"]
+        if self.opts.get("wustite_unstable_heat"):
+            low = (w0 < 1) & (t < 848.0)
+            dH1 = np.where(low, w0 * h["R1_hem_to_mag"] + (1 - w0) * (h["R1_mag_to_wus"] + 3 * h["R1_wus_to_fe"]) / 4, dH1)
+            dH5 = np.where(low, w0 * h["R5_hem_to_mag"] + (1 - w0) * (h["R5_mag_to_wus"] + 3 * h["R5_wus_to_fe"]) / 4, dH5)
+        terms = [(R["R1"], dH1, f["Ri"]), (R["R3"], h["R3"], f["Ri"]), (R["R2"], h["R2"], f["R2"]), (R["R4"], h["R4"], f["R4"]),
+                 (R["R5"], dH5, f["R5"]), (R["R6"], h["R6"], f["R6"]), (R["R7"], h["R7"], f["R7"])]
+        q1 = sum((1.0 - fk) * (-dH) * r for r, dH, fk in terms)
+        q4 = sum(fk * (-dH) * r for r, dH, fk in terms)
+        q5 = 16 * R["R1"] + 28 * R["R3"] + 12 * R["R2"] + 44 * R["R4"] + 16 * R["R5"] + 12 * R["R6"]
+        return q1, q4, q5
+
+    def _species_sources(self, R: dict):
+        """Molar production in the gas [kgmol/m3 hr] of CO, CO2, H2, H2O (N2: none)."""
+        S = dict(
+            x=-R["R1"] + R["R3"] + 2 * R["R2"] + R["R6"] - R["R7"],
+            y=R["R1"] - R["R2"] + R["R4"] + R["R7"],
+            w=-R["R5"] + R["R6"] + R["R7"],
+            v=R["R5"] - R["R6"] - R["R7"],
+        )
+        S["tot"] = S["x"] + S["y"] + S["w"] + S["v"]
+        return S
+
+    def _ergun(self, st: dict, rho: np.ndarray):
+        """Cell permeability K [kg/m2 hr per kgf/m3]: G = K |grad p| (Eq. 74 in vector form)."""
+        eps = self.void
+        dp = self.dp_j[None, :]
+        T, p = st["T"], st["p"]
+        rho_act = rho * (pr.T_STD / T) * (p / pr.P_STD)
+        mu = pr.viscosity(T)
+        a = 150.0 * (1 - eps) ** 2 * mu / (pr.GC * eps ** 3 * dp ** 2 * rho_act)
+        b = 1.75 * (1 - eps) / (pr.GC * eps ** 3 * dp * rho_act)
+        G = rho * np.hypot(st["Nz"], st["Nr"])
+        return 1.0 / (a + b * G)
+
+    # ------------------------------------------------------------------ transport solves
+    def _flow(self, st: dict, S_tot: np.ndarray):
+        """Pressure and molar gas flow. Total moles conserved per cell; Ergun in vector form.
+        Bottom: uniform pressure p_b (unknown) with the total inflow fixed; top: p = p_top."""
+        nz, nr, N = self.nz, self.nr, self.N
+        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        Km = (self._ergun(st, rho) / rho).ravel()          # molar permeability
+        hm = lambda a, b: 2 * a * b / (a + b)               # noqa: E731
+        rows, cols, vals = [], [], []
+        b = np.zeros(N + 1)
+
+        def add(i, j, v):
+            rows.append(i), cols.append(j), vals.append(v)
+
+        u, l = self.fv
+        Tv = hm(Km[u], Km[l]) * self.Ah[1:-1, :].ravel() / self.dz
+        rI, rO = self.fr
+        Tr = hm(Km[rI], Km[rO]) * self.Ar.ravel() / self.dr.ravel()
+        for (c1, c2, T) in ((u, l, Tv), (rI, rO, Tr)):
+            add(c1, c1, T), add(c2, c2, T), add(c1, c2, -T), add(c2, c1, -T)
+        top = self.idx[0]
+        Tt = Km[top] * self.Ah[0] / (0.5 * self.dz)
+        add(top, top, Tt)
+        b[top] += Tt * self.p_top
+        bot = self.idx[-1]
+        Tb = Km[bot] * self.Ah[-1] / (0.5 * self.dz)
+        add(bot, bot, Tb), add(bot, np.full(nr, N), -Tb)
+        add(np.full(nr, N), bot, -Tb), add(np.array([N]), np.array([N]), np.array([Tb.sum()]))
+        b[:N] += 22.4 * (self.V * S_tot).ravel()
+        b[N] = self.gas_in["F"]
+        A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(N + 1, N + 1))
+        sol = spla.spsolve(A, b)
+        p, pb = sol[:N], sol[N]
+        flows = dict(
+            v=Tv * (p[l] - p[u]),             # upward, lower -> upper cell
+            r=Tr * (p[rI] - p[rO]),           # outward, inner -> outer
+            top=Tt * (p[top] - self.p_top),   # out of the top
+            bot=Tb * (pb - p[bot]),           # in at the bottom
+        )
+        return p.reshape(nz, nr), pb, flows
+
+    def _upwind_matrix(self, flows: dict, w_cell: np.ndarray | None = None):
+        """Matrix of the steady upwind balance  sum_out N w phi_c - sum_in N w phi_up.
+        Returns (A, inflow weights at the bottom faces)."""
+        N = self.N
+        w = np.ones(N) if w_cell is None else w_cell
+        rows, cols, vals = [], [], []
+        diag = np.zeros(N)
+        u, l = self.fv
+        rI, rO = self.fr
+        for (src, dst, q) in ((l, u, flows["v"]), (rI, rO, flows["r"])):
+            pos = q > 0
+            # q > 0: src -> dst ; q < 0: dst -> src
+            a, bb, qq = np.where(pos, src, dst), np.where(pos, dst, src), np.abs(q)
+            np.add.at(diag, a, qq * w[a])
+            rows.append(bb), cols.append(a), vals.append(-qq * w[a])
+        top = self.idx[0]
+        np.add.at(diag, top, np.maximum(flows["top"], 0.0) * w[top])
+        bot = self.idx[-1]
+        np.add.at(diag, bot, np.maximum(-flows["bot"], 0.0) * w[bot])
+        rows.append(np.arange(N)), cols.append(np.arange(N)), vals.append(diag)
+        A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(N, N))
+        return A
+
+    def _upwind_order(self, flows: dict):
+        """Cells sorted so that every cell comes after the cells that feed it gas
+        (Kahn's algorithm on the flow graph). None if the flow has a loop."""
+        N = self.N
+        u, l = self.fv
+        rI, rO = self.fr
+        src, dst, q = [], [], []
+        for (a, b, f) in ((l, u, flows["v"]), (rI, rO, flows["r"])):
+            pos = f > 0
+            src.append(np.where(pos, a, b)), dst.append(np.where(pos, b, a)), q.append(np.abs(f))
+        src, dst, q = np.concatenate(src), np.concatenate(dst), np.concatenate(q)
+        keep = q > 0
+        src, dst, q = src[keep], dst[keep], q[keep]
+        indeg = np.bincount(dst, minlength=N)
+        order_d = np.argsort(src, kind="stable")
+        starts = np.searchsorted(src[order_d], np.arange(N + 1))
+        ready = list(np.nonzero(indeg == 0)[0][::-1])
+        order = []
+        indeg = indeg.copy()
+        while ready:
+            c = ready.pop()
+            order.append(c)
+            for e in order_d[starts[c]:starts[c + 1]]:
+                d = dst[e]
+                indeg[d] -= 1
+                if indeg[d] == 0:
+                    ready.append(d)
+        if len(order) < N:
+            return None, None
+        # incoming edges per cell
+        order_in = np.argsort(dst, kind="stable")
+        in_starts = np.searchsorted(dst[order_in], np.arange(N + 1))
+        return order, (src, q, order_in, in_starts)
+
+    def _species(self, flows: dict, R: dict, T: np.ndarray, t: np.ndarray):
+        """Gas composition, marching through the cells in flow order with molar flows, so that
+        every element is conserved exactly. In each cell:
+          * CO2 closure: above t_solution_loss (solid temperature) coke gasifies all CO2 in the
+            cell (R2 >= CO2 in + R1 + R4), as the 1D model does below the depth where CO2 runs out;
+          * H2O closure: likewise R6 >= H2O in + R5; CO2 and H2O never < 0;
+          * the water-gas shift is brought to equilibrium (Eqs. 62-65); its extent is R7.
+        The gas leaving a cell is shared between its outlet faces as in the flow solution.
+        R2, R6 (and, if CO or H2 would run out, R1, R5) are updated in R; R7 is returned."""
+        order, edges = self._upwind_order(flows)
+        if order is None:
+            raise RuntimeError("gas flow has a loop (downward flow somewhere); not supported")
+        src, q, order_in, in_starts = edges
+        N, nr = self.N, self.nr
+        Qout_flow = np.maximum(self._cell_outflow(flows).ravel(), 1e-30)
+        qin_bot = np.zeros(N)
+        qin_bot[self.idx[-1]] = np.maximum(flows["bot"], 0.0)
+        V22 = 22.4 * self.V.ravel()
+        Tf = T.ravel()
+        Wsl = max(float(self.s["sl_window"]), 1e-6)
+        psi_sl = np.clip((t.ravel() - float(self.s["t_solution_loss"])) / Wsl + 0.5, 0.0, 1.0)
+        r = {k: R[k].ravel().copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
+        keys = ("x", "y", "w", "v", "n")             # n = N2
+        comp = {k: np.zeros(N) for k in keys}
+        Nout = np.zeros(N)
+        R7 = np.zeros(N)
+        dR2dt, dR6dt = np.zeros(N), np.zeros(N)
+        tt = t.ravel()
+        tsl = float(self.s["t_solution_loss"])
+        mode = self.opts.get("shift_mode", "consistent")
+        gi = dict(self.gas_in)
+        gi["n"] = 1.0 - gi["x"] - gi["y"] - gi["w"] - gi["v"]
+        for c in order:
+            es = order_in[in_starts[c]:in_starts[c + 1]]
+            ups = src[es]
+            fl_in = q[es] / Qout_flow[ups] * Nout[ups]      # actual gas from each upstream cell
+            n = {k: qin_bot[c] * gi[k] + float(np.dot(fl_in, comp[k][ups])) for k in keys}
+            tot_in = sum(n.values())
+            V = V22[c]
+            R1, R2, R3, R4, R5, R6 = (r[k][c] for k in ("R1", "R2", "R3", "R4", "R5", "R6"))
+            # CO and H2 cannot run out (rare): limit the indirect reductions
+            co_av = n["x"] + V * (R3 + 2 * R2 + R6)
+            if V * R1 > co_av:
+                R1 = max(co_av, 0.0) / V
+            h2_av = n["w"] + V * R6
+            if V * R5 > h2_av:
+                R5 = max(h2_av, 0.0) / V
+            ps = psi_sl[c]
+            # CO2 closure (solution loss)
+            co2_av = max(n["y"] + V * (R1 + R4), 0.0) / V
+            if ps * co2_av > R2 and ps < 1.0 and abs(tt[c] - tsl) < 0.5 * Wsl:
+                dR2dt[c] = co2_av / Wsl
+            R2 = min(max(R2, ps * co2_av), co2_av)
+            # H2O closure (coke + steam)
+            h2o_av = max(n["v"] + V * R5, 0.0) / V
+            if ps * h2o_av > R6 and ps < 1.0 and abs(tt[c] - tsl) < 0.5 * Wsl:
+                dR6dt[c] = h2o_av / Wsl
+            R6 = min(max(R6, ps * h2o_av), h2o_av)
+            nx = n["x"] + V * (-R1 + R3 + 2 * R2 + R6)
+            ny = n["y"] + V * (R1 - R2 + R4)
+            nw = n["w"] + V * (-R5 + R6)
+            nv = n["v"] + V * (R5 - R6)
+            nn = n["n"]
+            Ftot = nx + ny + nw + nv + nn
+            x, y, w, v = (max(a, 0.0) / Ftot for a in (nx, ny, nw, nv))
+            xn, yn, wn, vn = kn.shift_equilibrium(x, y, w, v, Tf[c], self.kin, mode)
+            comp["x"][c], comp["y"][c], comp["w"][c], comp["v"][c] = xn, yn, wn, vn
+            comp["n"][c] = nn / Ftot
+            Nout[c] = Ftot
+            R7[c] = Ftot * (x - xn) / V
+            r["R1"][c], r["R2"][c], r["R5"][c], r["R6"][c] = R1, R2, R5, R6
+        for k in ("R1", "R2", "R5", "R6"):
+            R[k] = r[k].reshape(self.nz, nr)
+        out = {k: comp[k].reshape(self.nz, nr) for k in ("x", "y", "w", "v")}
+        h = self.kin["heats"]
+        self._dq4_closure = (-h["R2"] * dR2dt - h["R6"] * dR6dt).reshape(self.nz, nr)
+        return out, R7.reshape(self.nz, nr), Nout.reshape(self.nz, nr)
+
+    def _energy(self, st: dict, flows: dict, q1: np.ndarray, q4: np.ndarray, Mtop: np.ndarray, Mbot: np.ndarray,
+                dq4: np.ndarray | None = None):
+        """Gas T and solid t together (2N unknowns). Gas: upwind along the gas flow, wall loss on the
+        outer column, radial dispersion. Solid: upwind downward in each column."""
+        nz, nr, N = self.nz, self.nr, self.N
+        T, t = st["T"], st["t"]
+        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        C, _ = pr.gas_cp(T, st["x"], st["y"], st["w"], st["v"])
+        e = (rho * C).ravel()                                 # kcal/Nm3 K (h = e T)
+        Ag = self._upwind_matrix(flows, e)
+        # gas-solid heat transfer coefficient per m3 bed (Eq. 81)
+        G = rho * np.hypot(st["Nz"], st["Nr"])
+        mu = pr.viscosity(T)
+        dp = self.dp_j[None, :]
+        Re = dp * G / mu
+        kg = C * mu / self.Pr
+        hp = (2.0 + 0.60 * np.sqrt(np.maximum(Re, 0)) * self.Pr ** (1 / 3)) * kg / dp
+        ah = 6.0 * (1.0 - self.void) * hp / (self.m1.env["phi_ore"] * dp)
+        Vah = (self.V * ah).ravel()
+        # radial conduction (gas dispersion and burden)
+        kgas = (C * G * dp / self.s["Pe_r_heat"])
+        rI, rO = self.fr
+        kg_f = 0.5 * (kgas.ravel()[rI] + kgas.ravel()[rO])
+        cond_g = kg_f * self.Ar.ravel() / self.dr.ravel()
+        cond_s = self.s["k_solid_eff"] * self.Ar.ravel() / self.dr.ravel()
+        # solid enthalpy flow  M Cs(t) t, linearised with Cs at the old t
+        a_, b_ = self.Cs_ab
+        Cs = (a_ + b_ * t).ravel()
+        Mout = Mbot.ravel()
+        Min = Mtop.ravel()
+        rows, cols, vals = [], [], []
+        bvec = np.zeros(2 * N)
+
+        def add(i, j, v):
+            rows.append(np.asarray(i)), cols.append(np.asarray(j)), vals.append(np.asarray(v, float))
+
+        Ag = Ag.tocoo()
+        add(Ag.row, Ag.col, Ag.data)
+        ii = np.arange(N)
+        add(ii, ii, Vah), add(ii, ii + N, -Vah)
+        wall = self.idx[:, -1]
+        Uw = self.U * self.Awall
+        add(wall, wall, Uw)
+        bvec[wall] += Uw * self.Twe
+        bvec[:N] += -(self.V * q1).ravel()
+        bot = self.idx[-1]
+        bvec[bot] += np.maximum(flows["bot"], 0.0) * self.gas_in_e * self.T_in
+        for (c1, c2, g) in ((rI, rO, cond_g), (rI + N, rO + N, cond_s)):
+            add(c1, c1, g), add(c2, c2, g), add(c1, c2, -g), add(c2, c1, -g)
+        # solid: Mout Cs t_c - Min Cs_up t_up - V ah (T - t) = V q4
+        add(ii + N, ii + N, Mout * Cs + Vah)
+        add(ii + N, ii, -Vah)
+        up = ii[nr:]
+        add(up + N, up - nr + N, -Min[up] * Cs[up - nr])
+        topc = self.idx[0]
+        bvec[topc + N] += Min[topc] * (a_ + b_ * self.t0) * self.t0
+        bvec[N:] += (self.V * q4).ravel()
+        if dq4 is not None:
+            # implicit part of the reaction heat: q4(t) ~ q4 + dq4/dt (t - t_old); a positive slope
+            # (exothermic, speeding up with t) is capped so that the matrix stays diagonally dominant
+            D = np.minimum((self.V * dq4).ravel(), 0.5 * Mout * Cs)
+            add(ii + N, ii + N, -D)
+            bvec[N:] += -D * t.ravel()
+        A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(2 * N, 2 * N))
+        sol = spla.spsolve(A, bvec)
+        return sol[:N].reshape(nz, nr), sol[N:].reshape(nz, nr), ah
+
+    # ------------------------------------------------------------------ main loop
+    def solve(self, verbose: bool = False, callback=None) -> Field2D:
+        s = self.s
+        st = self.initial_state()
+        gi = self.gas_in
+        rho_in = pr.gas_density_std(gi["y"], gi["w"], gi["v"])
+        self._gas_in_rho = rho_in
+        hist = []
+        t_start = time.time()
+        om, omT = s["relax"], s["relax_T"]
+        R = {k: st[k].copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7")}
+        Rk = {k: st[k].copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
+        S_tot = self._species_sources(R)["tot"]
+        converged = False
+        for it in range(int(s["max_iter"])):
+            # 1) kinetic rates from the current state (under-relaxed)
+            Rn = self._rates(st)
+            Rn.pop("phi")
+            # sensitivity of the reaction heat to the solid temperature (used implicitly)
+            dlt = 2.0
+            Rp = self._rates(st, t_shift=dlt)
+            Rp.pop("phi")
+            Rn7, Rp7 = {**Rn, "R7": R["R7"]}, {**Rp, "R7": R["R7"]}
+            dq4 = (self._heat_sources(Rp7, dict(st, t=st["t"] + dlt))[1] - self._heat_sources(Rn7, st)[1]) / dlt
+            for k in Rn:
+                Rk[k] = (1 - om) * Rk[k] + om * Rn[k]
+            # 2) gas flow and pressure (moles produced: last iteration's rates)
+            p, pb, flows = self._flow(st, S_tot)
+            # 3) solids caps, then gas species march with closures and shift (gives R7)
+            R = {k: Rk[k].copy() for k in Rk}
+            self._limit_rates(R)
+            capped = R.pop("_capped")
+            comp, R["R7"], Nout = self._species(flows, R, st["T"], st["t"])
+            S_tot = self._species_sources(R)["tot"]
+            fs, fl = self._solid_conversion(R)
+            q1, q4, q5 = self._heat_sources(R, dict(st, fs=fs))
+            rho_bot = self.rho_b0_j[None, :] - np.cumsum(self.V * q5, axis=0) / self.Fs_j[None, :]
+            rho_top = np.vstack([self.rho_b0_j[None, :], rho_bot[:-1]])
+            # 5) energy (gas and solid together)
+            C_in, _ = pr.gas_cp(self.T_in, gi["x"], gi["y"], gi["w"], gi["v"])
+            self.gas_in_e = rho_in * C_in
+            st_e = dict(st)
+            st_e.update(comp)
+            Tn, tn, ah = self._energy(st_e, flows, q1, q4, rho_top * self.Fs_j[None, :], rho_bot * self.Fs_j[None, :],
+                                      np.where(capped, 0.0, dq4) + self._dq4_closure)
+            # 7) update state
+            dT = float(np.max(np.abs(Tn - st["T"])))
+            dt = float(np.max(np.abs(tn - st["t"])))
+            dfs = float(np.max(np.abs(fs - st["fs"])))
+            dx = float(max(np.max(np.abs(comp[k] - st[k])) for k in ("x", "y")))
+            if it >= int(s["damp_after"]):          # damp small limit cycles (switches at 848 K, fs stages)
+                om, omT = max(om * 0.985, 0.05), max(omT * 0.985, 0.1)
+            lim = float(s["max_step_T"])           # trust region: no cell moves more than this per iteration
+            st["T"] = st["T"] + np.clip(omT * (Tn - st["T"]), -lim, lim)
+            st["t"] = st["t"] + np.clip(omT * (tn - st["t"]), -lim, lim)
+            st["fs"], st["fl"], st["rho_b"], st["p"] = fs, fl, rho_bot, p
+            st.update(comp)
+            Nz, Nr = self._cell_flux(flows)
+            st["Nz"], st["Nr"] = Nz, Nr
+            st["melted"] = self._melt_fraction(st["t"])
+            hist.append(dict(it=it, dT=dT, dt=dt, dfs=dfs, dx=dx, T0=float(self._top_gas(st, flows)["T"])))
+            if verbose:
+                h = hist[-1]
+                print(f"it {it:3d}  dT {dT:8.2f}  dt {dt:8.2f}  dfs {dfs:.2e}  dx {dx:.2e}  T0 {h['T0']:.1f}")
+            if callback:
+                callback(it, hist[-1])
+            if it > 5 and max(dT, dt) < s["tol_T"] and max(dfs, dx) < s["tol_f"]:
+                converged = True
+                break
+        data = {k: st[k] for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "Nz", "Nr", "melted")}
+        data.update({k: R[k] for k in R})
+        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        data["G"] = rho * np.hypot(st["Nz"], st["Nr"])
+        data["q3"] = ah * (st["T"] - st["t"])
+        data["q4"] = q4
+        topgas = self._top_gas(st, flows, Nout)
+        meta = dict(name=self.case.get("name", ""), converged=converged, iterations=len(hist),
+                    history=hist, seconds=time.time() - t_start, p_bottom=pb, top_gas=topgas,
+                    gas_in=dict(gi, T=float(np.mean(self.T_in))), U=self.U, nr=self.nr, nz=self.nz,
+                    dz=self.dz, m_ore=self.m_ore.tolist(), dp_col=self.dp_j.tolist(),
+                    Fs_col=self.Fs_j.tolist(), volume_cells=float(self.V.sum()),
+                    volume_geometry=self.geo.volume(), H=self.geo.H, settings={k: v for k, v in self.s.items()})
+        return Field2D(data, self.zc.copy(), self.xi_c.copy(), self.Rc.copy(), self.af.copy(), meta)
+
+    def _cell_outflow(self, flows):
+        """Total molar outflow of each cell [Nm3/hr]."""
+        out = np.zeros(self.N)
+        u, l = self.fv
+        rI, rO = self.fr
+        for (src, dst, q) in ((l, u, flows["v"]), (rI, rO, flows["r"])):
+            np.add.at(out, np.where(q > 0, src, dst), np.abs(q))
+        np.add.at(out, self.idx[0], np.maximum(flows["top"], 0.0))
+        np.add.at(out, self.idx[-1], np.maximum(-flows["bot"], 0.0))
+        return out.reshape(self.nz, self.nr)
+
+    def _cell_flux(self, flows):
+        """Cell-centre molar flux components [Nm3/m2 hr]: Nz upward, Nr outward."""
+        nz, nr = self.nz, self.nr
+        qv = np.zeros((nz + 1, nr))
+        qv[1:-1] = flows["v"].reshape(nz - 1, nr)
+        qv[0] = flows["top"]
+        qv[-1] = flows["bot"]
+        Nz = 0.5 * (qv[:-1] / self.Ah[:-1] + qv[1:] / self.Ah[1:])
+        qr = np.zeros((nz, nr + 1))
+        if nr > 1:
+            qr[:, 1:-1] = flows["r"].reshape(nz, nr - 1)
+        Ar = np.zeros((nz, nr + 1))
+        Ar[:, 1:-1] = self.Ar
+        with np.errstate(invalid="ignore", divide="ignore"):
+            fr = np.where(Ar > 0, qr / np.where(Ar > 0, Ar, 1), 0.0)
+        Nr = 0.5 * (fr[:, :-1] + fr[:, 1:])
+        return Nz, Nr
+
+    def _top_gas(self, st, flows, Nout=None):
+        q = np.maximum(flows["top"], 0.0)
+        if Nout is not None:     # actual gas leaving (species march) shared as in the flow solution
+            Qf = np.maximum(self._cell_outflow(flows)[0], 1e-30)
+            q = q / Qf * Nout[0]
+        tot = q.sum()
+        out = {k: float(np.sum(q * st[k][0]) / tot) for k in ("T", "x", "y", "w", "v")}
+        out["F"] = float(tot)
+        return out
+
+
+_INIT_CACHE: dict = {}
+
+
+def simulate_1d_for_init(case: dict, kin: dict):
+    """1D shooting solution used as the starting guess of the 2D iteration."""
+    from .model1d import shoot_top_gas_temperature
+    key = repr((case, kin))
+    if key not in _INIT_CACHE:
+        _, prof, _ = shoot_top_gas_temperature(copy.deepcopy(case), kin, dz=0.05, tol=1e-4)
+        _INIT_CACHE.clear()
+        _INIT_CACHE[key] = prof
+    return _INIT_CACHE[key]
+
+
+def simulate2d(furnace: str = "A", overrides: dict | None = None,
+               kinetics_overrides: dict | None = None, settings: dict | None = None,
+               verbose: bool = False, callback=None) -> Field2D:
+    """Main entry point of the 2D model. ``settings`` override the ``model2d`` block of the furnace file."""
+    case, kin = load_case(furnace, overrides, kinetics_overrides)
+    return Furnace2D(case, kin, settings).solve(verbose=verbose, callback=callback)

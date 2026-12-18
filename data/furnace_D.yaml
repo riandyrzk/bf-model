@@ -2,13 +2,18 @@
 # Values marked `# ASSUMED` are not given in the paper and were chosen by us; edit freely.
 name: "B.F. (D)"
 
-geometry:                 # Fig. 5, metres
-  D0: 7.2                 # stock-line diameter
+geometry:                 # Fig. 5, metres. Sections from the top: throat, shaft, belly, bosh, (hearth)
+  D0: 7.2                 # throat (stock-line) diameter
   Db: 10.8                # belly diameter
   D1: 9.8                 # tuyere / hearth diameter
-  Ls: 19.15               # stock line -> top of belly
+  Ls: 19.15               # shaft height (bottom of throat -> top of belly)
   Lb: 2.7                 # belly height
   Lbosh: 3.34             # bosh height (belly -> tuyere level)
+  Lt: 0.0                 # throat height below the stock line (paper: none; shaft starts at the stock line)
+  Lt_above: 0.0           # throat above the stock line (volume only, outside the model)
+  Lh: 0.0                 # hearth height below the tuyeres (volume only, outside the model)
+  # Any other shape point by point (replaces the numbers above):
+  # profile: {z: [0.0, 2.0, 19.0, 21.7, 25.0], D: [7.2, 7.2, 10.8, 10.8, 9.8]}   # depth below stock line [m], diameter [m]
 
 top:                      # boundary values at the top of the bed (z = 0)
   T0: 575.0               # gas temperature [K], Table 6
@@ -32,6 +37,9 @@ operation:
   T_tuyere_gas: 2200.0    # mean gas temperature at tuyere level [K]: shooting target and wall U (Eq. 83); read from Fig. 7  # ASSUMED
   Twi: 301.0              # cooling water inlet [K] (28 C), Table 2
   Twe: 305.0              # cooling water exit [K] (32 C), Table 2
+  Fb_wet: 2962.0            # blast volume incl. moisture [Nm3/min], Table 2 ("Blast factors")
+  humidity: 35.5          # blast humidity [g/Nm3], Table 2 (used by the 2D model for the gas at tuyere level)
+  oil: 0              # oil injected [g/Nm3], Table 2 (not used; its hydrogen is in the top-gas H2)
   sum_latent: 18.32e6     # sum F_mi L_fi, heat of fusion of charge [kcal/hr], Table 2
 
 burden:
@@ -64,3 +72,56 @@ options:
   shift_mode: consistent  # "paper": Eq. (77) adjusts w only; "consistent": also adjusts CO, CO2, H2O
   latent_heat_plateau: false         # hold t at t_melt until sum_latent is absorbed (not in paper)
   r5_in_melt: false       # keep H2 reduction active above t_melt
+
+model2d:                  # 2D axisymmetric model (bfmodel/model2d.py); not used by the 1D model
+  nr: 8                   # radial columns (equal width in r/R)
+  dz: 0.2                 # row height [m]
+  bosh_gas: blast         # gas at tuyere level from the blast: O2 -> CO, moisture -> CO + H2, all H as H2
+  t_solution_loss: 1273.0 # [K] above this solid temperature coke gasifies all CO2 and H2O at once  # ASSUMED (1000 C)
+  Pe_r_heat: 10.0         # radial Peclet number of gas heat dispersion  # ASSUMED
+  k_solid_eff: 5.0        # effective radial conductivity of the burden [kcal/m hr K]  # ASSUMED
+  ore_profile:            # burden distribution: relative ore share vs r/R (1 everywhere = uniform, like 1D)
+    r:   [0.0, 1.0]
+    rel: [1.0, 1.0]
+  descent_profile:        # relative burden descent velocity vs r/R  # ASSUMED uniform
+    r:   [0.0, 1.0]
+    rel: [1.0, 1.0]
+  gas_T_profile:          # relative gas temperature at tuyere level vs r/R  # ASSUMED uniform
+    r:   [0.0, 1.0]
+    rel: [1.0, 1.0]
+
+mass_balance:             # overall material balance, Muchi (1967) Tables 1, 3, 4, 5 (no assumed values unless marked)
+  source: "Muchi, Trans. ISIJ 7 (1967) 223, Tables 1, 3, 4, 5"
+  inputs:                 # kg/hr unless noted (Table 3)
+    Fb: 2837.0            # dry blast [Nm3/min]: Table 2 (Table 3 prints 1413, which closes neither N2 nor the total; see README)
+    Vb: 35.5              # blast moisture [g H2O/Nm3]: Table 1 (Table 3 prints 15.3, which leaves half the top-gas H2 without a source; see README)
+    O2_blast: 0.21        # O2 in dry air [-] (standard air; the paper uses N2 = 0.79, Eq. 97)
+    coke: 69.4e3          # W_c, Table 3
+    ore: 195.5e3          # W_o (sinter + lump ore), Table 3
+    limestone: 12.7e3     # W_L [kg CaCO3/hr], Table 3
+    mn_ore: 4376.0        # W_MnH, Table 3
+    scrap: 0.0            # W_Fe, Table 3
+    oil: 0.0              # W_oil, Table 3
+    silica: 1311.0        # Table 1: 0.203 t/charge x 155 charges/day (not in Table 3)
+  ore_split:              # t per charge, Table 1  # ASSUMED split in Table 1 proportions
+    sinter: 26.284
+    lump_ore: 4.738
+    pellet: 0.0
+  outputs:
+    F0: 2.453e5           # top gas [Nm3/hr], Table 4 (calculated)
+    top_gas: {CO: 0.224, CO2: 0.198, N2: 0.548, H2: 0.027}            # dry vol fractions, Table 4 (calculated)
+    top_gas_observed: {CO: 0.236, CO2: 0.186, N2: 0.550, H2: 0.029}   # Table 4 (observed)
+    hot_metal: 124.3e3    # W_P, Table 4 (calculated; observed 124.8e3)
+    hot_metal_observed: 124.8e3
+    slag: 48.8e3          # W_S, Table 4 (calculated; observed 42.9e3)
+    slag_observed: 42.9e3
+    dust: 2059.0          # W_D, Table 3
+  compositions:           # mass fractions
+    ore: {TFe: 0.59005, FeO: 0.1025, SiO2: 0.06428, CaO: 0.05538, MgO: 0.01549, MnO: 0.0029, Al2O3: 0.01964, TiO2: 0.0012}  # Table 5
+    coke: {C: 0.8730, SiO2: 0.0525, CaO: 0.0035, MgO: 0.0019, MnO: 0.0010}   # Table 5
+    mn_ore: {TFe: 0.1493, SiO2: 0.2702, CaO: 0.0083, MgO: 0.00497, MnO: 0.3004, Al2O3: 0.04313}  # Table 5
+    limestone: {SiO2: 0.0282, CaO: 0.5318}      # Table 5 (CaO bound as CaCO3)
+    dust: {TFe: 0.3426, FeO: 0.0436, C: 0.2780, SiO2: 0.0779, CaO: 0.0306, MgO: 0.0093, MnO: 0.0108, Al2O3: 0.0201, TiO2: 0.0012}  # Table 5
+    oil: {C: 0.0, H: 0.0}
+    hot_metal: {Fe: 0.9346, C: 0.0478, Mn: 0.0100, Si: 0.0076, P: 0.00122, S: 0.00028}   # alpha, Table 3; P, S Table 1
+    slag: {CaO: 0.434, MgO: 0.0629, SiO2: 0.348, Al2O3: 0.144, S: 0.0077}   # Table 1
