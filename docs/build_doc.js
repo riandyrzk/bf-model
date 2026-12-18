@@ -418,6 +418,8 @@ c.push(table(["#", "Assumption", "Why"], [
   ["9", "Computed mode: no FeO in the slag; hot metal analysis and dust stay as in Tables 1, 3, 5 when inputs change", "One operating point in the paper; editable in the app"],
   ["10", "Computed mode: unanalysed part of the charge goes to the slag as 'not analysed'; H leaves as H₂ unless η_H2 > 0", "Mostly coke ash; Table 4 is a dry analysis"],
   ["11", "PCI has no default analysis; the user types it", "No PCI in the paper"],
+  ["12", "Dolomite default is pure CaMg(CO₃)₂ (CaO 30.4%, MgO 21.9%); flux CaO and MgO charged as carbonates", "The paper charges no dolomite; stoichiometry"],
+  ["13", "Target basicity: Si in hot metal stays at the Table 3 analysis when the flux changes", "No Si partition model yet (future work)"],
 ], [600, 5400, 3026]));
 
 // 7 2D model
@@ -450,6 +452,12 @@ c.push(table(["", "Hot metal calc / Table 4 [t/h]", "Slag [t/h]", "Top gas CO / 
   ["B.F. (A)", "145.8 / 145.8", "50.1 / 49.0", "0.237 / 0.186 (0.239 / 0.184)"],
   ["B.F. (D)", "123.6 / 124.3", "49.5 / 48.8", "0.222 / 0.200 (0.224 / 0.198)"],
 ], [1800, 2600, 1800, 2826]));
+c.push(P("Slag basicity is not a free setting: it follows from the CaO, MgO, SiO₂ and Al₂O₃ charged minus the Si that goes into the hot metal, and in practice is controlled with the flux rate. The app shows B2 = CaO/SiO₂, B3 = (CaO+MgO)/SiO₂ and B4 = (CaO+MgO)/(SiO₂+Al₂O₃), and solves the limestone or dolomite rate for a target B2 or B3."));
+c.push(table(["", "Table 1 slag B2 / B3 / B4", "Computed B2 / B3 / B4", "Limestone for Table 1 B2 (charged)"], [
+  ["B.F. (A)", "1.18 / 1.31 / 0.89", "1.24 / 1.40 / 1.02", "9.6 t/h (11.2)"],
+  ["B.F. (D)", "1.25 / 1.43 / 1.01", "1.05 / 1.24 / 1.00", "19.3 t/h (12.7)"],
+], [1500, 2500, 2500, 2526]));
+c.push(P("The computed basicity differs from the measured slag because the paper's analyses are incomplete (coke ash not fully analysed; for D the observed slag is 42.9 t/h against 48.8 t/h calculated). Typical values: B2 about 1.1 (Harvey, ISIJ Int. 60 (2020) 1159–1171); B2 1.10–1.15 with MgO ≥ 8% suitable for slag fluidity (Chang et al., ISIJ Int. 59 (2019) 39–45)."));
 c.push(...figure("mass_balance_A.png", "Figure 12. B.F. (A): overall mass balance (t/h), top gas and slag composition.", 6.3));
 c.push(...figure("mass_balance_D.png", "Figure 13. B.F. (D): overall mass balance (t/h), top gas and slag composition.", 6.3));
 
@@ -471,7 +479,8 @@ c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
   "**Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall-loss distribution, solution-loss temperature.",
   "**Decide the four assumptions in Section 6.4.**",
   "**Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H₂O** so that the minor elements and H close (needs plant data).",
-  "**Mass balance for Indonesian operation:** pellet is already a stream; a PCI stream (coal with its own analysis) still has to be added in place of oil; needs plant data.",
+  "**Si partition between slag and hot metal** as a function of basicity and temperature (now fixed), and a slag viscosity / liquidus check for the chosen basicity.",
+  "**Mass balance for Indonesian operation:** pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
 ].forEach(t => c.push(B(t)));
 
 // 8 reproduce

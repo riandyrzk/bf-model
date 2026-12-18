@@ -241,6 +241,27 @@ This closes at exactly 100 % for every element by construction. Check with the p
 | A | 145.8 / 145.8 | 50.1 / 49.0 | 0.237 / 0.186 / 0.520 vs 0.239 / 0.184 / 0.521 | 267,973 vs 268,900 |
 | D | 123.6 / 124.3 | 49.5 / 48.8 | 0.222 / 0.200 / 0.548 vs 0.224 / 0.198 / 0.548 | 245,611 vs 245,300 |
 
+**Slag basicity (basisitas)**
+
+Basicity is not a free setting: it follows from the CaO, MgO, SiO2 and Al2O3 that are charged
+(ore, coke ash, Mn ore, fluxes) minus the Si that goes into the hot metal. In practice it is
+controlled with the flux rate. The tab shows B2 = CaO/SiO2, B3 = (CaO+MgO)/SiO2 and
+B4 = (CaO+MgO)/(SiO2+Al2O3), and the panel *Target slag basicity* solves the limestone or dolomite
+rate that gives a chosen B2 or B3 (`solve_flux`, root search on the computed balance; the Si in the
+hot metal is taken into account through the fixed hot metal analysis).
+
+| | Table 1 slag (paper) B2 / B3 / B4 | Computed from inputs B2 / B3 / B4 | Limestone for the Table 1 B2 (charged, Table 3) |
+|---|---|---|---|
+| A | 1.18 / 1.31 / 0.89 | 1.24 / 1.40 / 1.02 | 9.6 t/h (11.2) |
+| D | 1.25 / 1.43 / 1.01 | 1.05 / 1.24 / 1.00 | 19.3 t/h (12.7) |
+
+The computed basicity differs from the measured slag because the paper's analyses are incomplete
+(the coke ash is not fully analysed; about 20 % of the computed slag is "not analysed"), and for D the
+observed slag (42.9 t/h) is also well below the calculated one (48.8 t/h). The ratio itself is exact for
+the analysed oxides. Typical ranges from the literature: B2 about 1.1 (Harvey, *ISIJ Int.* 60 (2020)
+1159-1171, uses 1.10 for European practice); B2 1.10-1.15 with MgO >= 8 % found suitable for slag
+fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
+
 **Values in Table 3 that were replaced (furnace D)**
 
 | Item | Table 3 prints | Used | Why |
@@ -265,6 +286,9 @@ This closes at exactly 100 % for every element by construction. Check with the p
 | 10 | Computed mode: the unanalysed part of the charge (coke ash not analysed, LOI, ...) goes to the slag as "not analysed" | it is mostly ash; keeps the total at 100 % |
 | 11 | Computed mode: H leaves as H2 unless eta_H2 > 0 | Table 4 is a dry analysis |
 | 12 | PCI has no default analysis: the user types it (plant data) | no PCI in the paper |
+| 13 | Dolomite default analysis is pure CaMg(CO3)2 (CaO 30.4 %, MgO 21.9 %); the paper charges no dolomite | stoichiometry; replace with plant analysis |
+| 14 | Flux CaO and MgO are charged as CaCO3 and MgCO3 | as for limestone (R4) |
+| 15 | Target basicity: Si in hot metal stays at the Table 3 analysis when the flux changes (no Si partition model) | the paper gives no Si partition; basicity affects Si in hot metal in reality |
 
 ## Future work (pekerjaan berikutnya)
 
@@ -280,7 +304,8 @@ The single list of what is still to be done; keep it current together with the a
 8. **Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
 9. **Decide the four assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
-11. **Mass balance for Indonesian operation**: pellet is already a stream (zero for A and D); a PCI stream (coal with its own analysis) still has to be added in place of oil; needs plant data.
+11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
+12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

@@ -69,3 +69,20 @@ def test_predicted_varied_inputs_close():
     for r in b.element_table():
         if r["element"] not in ("P", "S"):
             assert r["closure_pct"] == pytest.approx(100.0, abs=1e-6)
+
+
+def test_basicity_paper_slag():
+    from bfmodel.massbalance import basicity
+    case, _ = load_case("A")
+    b = basicity(case["mass_balance"]["compositions"]["slag"])
+    assert b["B2"] == pytest.approx(0.3954 / 0.3350)
+
+
+@pytest.mark.parametrize("index,flux,target", [("B2", "limestone", 1.15), ("B3", "dolomite", 1.6)])
+def test_solve_flux_hits_target(index, flux, target):
+    from bfmodel.massbalance import basicity, solve_flux
+    case, _ = load_case("D")
+    rate, b = solve_flux(case, target, index, flux)
+    assert rate > 0
+    assert basicity(b.slag_comp)[index] == pytest.approx(target, abs=1e-3)
+    assert b.closure == pytest.approx(1.0, abs=1e-9)

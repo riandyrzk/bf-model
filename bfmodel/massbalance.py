@@ -16,7 +16,7 @@ M = {"C": 12.011, "O": 15.999, "Fe": 55.845, "H": 1.008, "N": 14.007, "Si": 28.0
      "Mg": 24.305, "Mn": 54.938, "Al": 26.982, "Ti": 47.867, "P": 30.974, "S": 32.06}
 FORMULA = {"FeO": {"Fe": 1, "O": 1}, "Fe2O3": {"Fe": 2, "O": 3}, "SiO2": {"Si": 1, "O": 2},
            "CaO": {"Ca": 1, "O": 1}, "MgO": {"Mg": 1, "O": 1}, "MnO": {"Mn": 1, "O": 1},
-           "Al2O3": {"Al": 2, "O": 3}, "TiO2": {"Ti": 1, "O": 2}, "CaCO3": {"Ca": 1, "C": 1, "O": 3},
+           "Al2O3": {"Al": 2, "O": 3}, "TiO2": {"Ti": 1, "O": 2}, "CaCO3": {"Ca": 1, "C": 1, "O": 3}, "MgCO3": {"Mg": 1, "C": 1, "O": 3},
            "CO": {"C": 1, "O": 1}, "CO2": {"C": 1, "O": 2}, "N2": {"N": 2}, "H2": {"H": 2},
            "H2O": {"H": 2, "O": 1}, "O2": {"O": 2}}
 ELEMENTS = ["Fe", "C", "O", "N", "H", "Si", "Ca", "Mg", "Mn", "Al", "Ti", "P", "S"]
@@ -56,6 +56,55 @@ def oxide_elements(comp: dict) -> dict:
             continue
         spec += m
     return el, spec
+
+
+# stoichiometric dolomite CaMg(CO3)2 as CaO and MgO (default only; the paper charges no dolomite)
+DOLOMITE = {"CaO": 0.3041, "MgO": 0.2186}
+
+
+def carbonate_elements(comp: dict):
+    """Element masses per kg of a flux whose CaO and MgO are bound as CaCO3 and MgCO3."""
+    c = dict(comp)
+    el, an = oxide_elements({k: v for k, v in c.items() if k not in ("CaO", "MgO")})
+    for ox, carb, e in (("CaO", "CaCO3", "Ca"), ("MgO", "MgCO3", "Mg")):
+        m_carb = c.get(ox, 0.0) * frac(ox, e) / frac(carb, e)
+        for x in FORMULA[carb]:
+            el[x] += m_carb * frac(carb, x)
+        an += m_carb
+    return el, an
+
+
+def basicity(slag_comp: dict) -> dict:
+    """Slag basicity: B2 = CaO/SiO2, B3 = (CaO+MgO)/SiO2, B4 = (CaO+MgO)/(SiO2+Al2O3)."""
+    ca, mg, si, al = (slag_comp.get(k, 0.0) for k in ("CaO", "MgO", "SiO2", "Al2O3"))
+    nan = float("nan")
+    return {"B2": ca / si if si else nan, "B3": (ca + mg) / si if si else nan,
+            "B4": (ca + mg) / (si + al) if si + al else nan}
+
+
+def solve_flux(case: dict, target: float, index: str = "B2", flux: str = "limestone",
+               eta_H2: float = 0.0, max_rate: float = 2e5) -> tuple[float, "MassBalance"]:
+    """Flux rate [kg/hr] that gives the target slag basicity in the computed (predicted) balance.
+
+    The basicity rises monotonically with the flux rate, so a bracketed root search is used.
+    Raises ValueError if the target is below the basicity without flux or above the one at max_rate.
+    """
+    import copy
+    from scipy.optimize import brentq
+    c = copy.deepcopy(case)
+    inp = c["mass_balance"]["inputs"]
+
+    def b_at(rate):
+        inp[flux] = rate
+        return basicity(compute(c, predicted=True, eta_H2=eta_H2).slag_comp)[index]
+
+    lo, hi = b_at(0.0), b_at(max_rate)
+    if not lo <= target <= hi:
+        raise ValueError(f"{index} = {target:.2f} is out of reach with {flux} alone "
+                         f"({lo:.2f} at 0 to {hi:.2f} at {max_rate / 1e3:.0f} t/hr)")
+    rate = brentq(lambda r: b_at(r) - target, 0.0, max_rate, xtol=0.1)
+    inp[flux] = rate
+    return rate, compute(c, predicted=True, eta_H2=eta_H2)
 
 
 @dataclass
@@ -151,14 +200,13 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
     add("Coke", "in", inp["coke"], {e: inp["coke"] * f for e, f in c_el.items()}, "", c_an)
     m_el, m_an = oxide_elements(comp["mn_ore"])
     add("Mn ore", "in", inp["mn_ore"], {e: inp["mn_ore"] * f for e, f in m_el.items()}, "", m_an)
-    # limestone: CaO is bound as CaCO3
-    lc = dict(comp["limestone"])
-    cao = lc.pop("CaO", 0.0)
-    l_el, l_an = oxide_elements(lc)
-    caco3 = cao / frac("CaCO3", "Ca") * frac("CaO", "Ca")
-    for e in ("Ca", "C", "O"):
-        l_el[e] += caco3 * frac("CaCO3", e)
-    add("Limestone", "in", inp["limestone"], {e: inp["limestone"] * f for e, f in l_el.items()}, "", l_an + caco3)
+    # fluxes: CaO and MgO are bound as carbonates (CaCO3, MgCO3)
+    for key, label in (("limestone", "Limestone"), ("dolomite", "Dolomite")):
+        rate = inp.get(key, 0.0)
+        if rate <= 0:
+            continue
+        f_el, f_an = carbonate_elements(comp.get(key, DOLOMITE if key == "dolomite" else {}))
+        add(label, "in", rate, {e: rate * f for e, f in f_el.items()}, "", f_an)
     if inp.get("silica"):
         add("Silica", "in", inp["silica"], {"Si": inp["silica"] * frac("SiO2", "Si"), "O": inp["silica"] * frac("SiO2", "O")})
     add("Scrap (Fe)", "in", inp.get("scrap", 0.0), {"Fe": inp.get("scrap", 0.0)})
