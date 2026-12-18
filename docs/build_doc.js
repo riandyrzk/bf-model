@@ -480,6 +480,7 @@ c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
   "**Decide the four assumptions in Section 6.4.**",
   "**Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H₂O** so that the minor elements and H close (needs plant data).",
   "**Si partition between slag and hot metal** as a function of basicity and temperature (now fixed), and a slag viscosity / liquidus check for the chosen basicity.",
+  "**Close the basicity gap** (deferred by yann, 18 Dec): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature to replace the unanalysed part; check the D slag rate (observed 42.9 vs calculated 48.8 t/h).",
   "**Mass balance for Indonesian operation:** pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
 ].forEach(t => c.push(B(t)));
 
