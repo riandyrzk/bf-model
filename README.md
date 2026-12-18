@@ -15,6 +15,7 @@ pip install -r requirements.txt
 streamlit run app/streamlit_app.py      # interactive app in the browser
 python scripts/run_case.py A            # CSV + PNG in results/, prints validation
 python scripts/run_case_2d.py A         # 2D model: CSV per cell + maps in results/
+python scripts/run_mass_balance.py A     # mass balance: tables (CSV) + Sankey/pies (HTML) in results/
 python -m pytest -q tests               # checks
 ```
 
@@ -60,6 +61,9 @@ bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
 app/streamlit_app.py     interactive display (app/tab2d.py: the 2D tab)
 scripts/run_case_2d.py   2D run from the command line, CSV + PNG
+scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
+bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
+app/tabmass.py           app tab Mass balance
 scripts/run_case.py      command-line run, CSV + PNG
 tests/test_model.py      geometry, N2/H/C balances, shift equilibrium, paper agreement
 tests/test_model2d.py    2D: one column = 1D, conservation, paper agreement, radial effects
@@ -195,6 +199,48 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 3 | Operating data (blast, solids flow, burden) are not scaled when the geometry changes | list 3 |
 | 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
 
+## Mass balance (neraca massa), Dec 2026
+
+`bfmodel/massbalance.py` and the app tab **Mass balance** (Plotly Sankey + pies) build the overall
+material balance of each furnace in t/h from the paper's own data: Muchi (1967) Table 3 (inputs and
+W_P, W_S, W_D, alpha), Table 4 (top gas, hot metal, slag; calculated and observed), Table 5
+(compositions of ore, coke, Mn ore, limestone, dust) and Table 1 (slag analysis, P and S in hot
+metal, charge per day). All numbers are in the `mass_balance:` block of `data/furnace_*.yaml`, each
+with its table. Elements are balanced too (Fe, C, O, N, H and the minor ones), with 22.4 Nm3/kmol.
+Any gap is shown as its own node **Unaccounted (closure)**, so both sides read 100% and nothing is
+hidden or forced.
+
+| | B.F. (A) | B.F. (D) |
+|---|---|---|
+| Inputs / outputs [t/h], Table 4 calculated | 553.3 / 553.2 | 508.6 / 508.0 |
+| Total closure | 99.97% | 99.89% |
+| Closure with Table 4 observed outputs | 99.29% | 98.54% |
+| Fe / C / N / O / H closure | 100.3 / 100.3 / 100.5 / 102.1 / 99.9% | 100.7 / 100.0 / 100.0 / 101.4 / 88.1% |
+
+The minor elements (Si, Ca, Mg, Mn, Al, Ti) do not close (e.g. Al 153%, Ti 1%) because the paper
+does not analyse the coke ash fully and the slag analysis of Table 1 covers only CaO, MgO, SiO2,
+Al2O3 and S. They are shown in the element table for information; they carry little mass.
+
+**Values in Table 3 that were replaced (furnace D)**
+
+| Item | Table 3 prints | Used | Why |
+|---|---|---|---|
+| Dry blast Fb | 1413 Nm3/min | 2837 Nm3/min (Table 2) | 1413 closes neither N2 (top gas N2 x F0 needs about 2840) nor the total |
+| Blast moisture Vb | 15.3 g/Nm3 | 35.5 g/Nm3 (Tables 1, 2) | Table 1 and Table 2 both give 35.5; the 2D model uses the same value |
+| Silica | not listed | 1311 kg/h (Table 1: 0.203 t/charge x 155 charges/day) | it is charged (Table 1) |
+
+**7. Mass-balance assumptions** (part of the single assumptions list above)
+
+| # | Assumption | Why |
+|---|---|---|
+| 1 | Ore W_o is split into sinter / lump ore / pellet in the Table 1 charge proportions | Table 3 gives only the total |
+| 2 | All ore types carry the Table 5 ore analysis | the paper gives one ore analysis |
+| 3 | Dry air is 21% O2, 79% N2 | standard air; paper Eq. 97 uses 0.79 N2 |
+| 4 | Fe not present as FeO is taken as Fe2O3 (oxygen in the ore) | usual convention; TFe and FeO are given |
+| 5 | Limestone CaO is charged as CaCO3 | Table 5 gives CaO; R4 decomposes CaCO3 |
+| 6 | Top gas H2O is not in Table 4 (dry analysis); the H balance uses H2 only | paper gives dry gas; explains D H at 88% |
+| 7 | Charge moisture and coke volatiles are not included | not given in the paper |
+
 ## Future work (pekerjaan berikutnya)
 
 The single list of what is still to be done; keep it current together with the assumptions above.
@@ -208,6 +254,8 @@ The single list of what is still to be done; keep it current together with the a
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
 9. **Decide the four assumptions in list 6.**
+10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
+11. **Mass balance for Indonesian operation**: pellet is already a stream (zero for A and D); a PCI stream (coal with its own analysis) still has to be added in place of oil; needs plant data.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

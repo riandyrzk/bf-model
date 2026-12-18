@@ -69,6 +69,7 @@ def render(furnace, overrides, kin_over, paper_prof=None):
     except Exception as exc:  # noqa: BLE001
         st.error(f"2D model failed: {exc}")
         return
+    st.session_state["last2d"] = {"furnace": furnace, "top_gas": dict(f.meta["top_gas"])}
     m, tg = f.meta, f.meta["top_gas"]
     if not m["converged"]:
         st.warning(f"Not converged after {m['iterations']} iterations; results are approximate.")

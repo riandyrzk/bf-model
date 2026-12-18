@@ -89,3 +89,38 @@ model2d:                  # 2D axisymmetric model (bfmodel/model2d.py); not used
   gas_T_profile:          # relative gas temperature at tuyere level vs r/R  # ASSUMED uniform
     r:   [0.0, 1.0]
     rel: [1.0, 1.0]
+
+mass_balance:             # overall material balance, Muchi (1967) Tables 1, 3, 4, 5 (no assumed values unless marked)
+  source: "Muchi, Trans. ISIJ 7 (1967) 223, Tables 1, 3, 4, 5"
+  inputs:                 # kg/hr unless noted (Table 3)
+    Fb: 2942.0            # dry blast [Nm3/min], Table 3
+    Vb: 23.2              # blast moisture [g H2O / Nm3 blast], Table 3
+    O2_blast: 0.21        # O2 in dry air [-] (standard air; the paper uses N2 = 0.79, Eq. 97)
+    coke: 68.0e3          # W_c, Table 3
+    ore: 230.63e3         # W_o (sinter + lump ore + pellet), Table 3
+    limestone: 11.226e3   # W_L [kg CaCO3/hr], Table 3
+    mn_ore: 2927.0        # W_MnH, Table 3
+    scrap: 1456.0         # W_Fe [kg Fe/hr], Table 3
+    oil: 7615.0           # W_oil, Table 3
+  ore_split:              # t per charge, Table 1: splits W_o into sinter / lump ore / pellet  # ASSUMED split in Table 1 proportions
+    sinter: 21.00
+    lump_ore: 12.40
+    pellet: 0.20
+  outputs:
+    F0: 2.689e5           # top gas [Nm3/hr], Table 4 (calculated)
+    top_gas: {CO: 0.239, CO2: 0.184, N2: 0.521, H2: 0.056}            # dry vol fractions, Table 4 (calculated)
+    top_gas_observed: {CO: 0.236, CO2: 0.184, N2: 0.536, H2: 0.044}   # Table 4 (observed)
+    hot_metal: 145.8e3    # W_P, Table 4 (calculated; observed 145.6e3)
+    hot_metal_observed: 145.6e3
+    slag: 49.0e3          # W_S, Table 4 (calculated; observed 41.7e3)
+    slag_observed: 41.7e3
+    dust: 4222.0          # W_D, Table 3
+  compositions:           # mass fractions
+    ore: {TFe: 0.5911, FeO: 0.1122, SiO2: 0.0542, CaO: 0.0454, MgO: 0.0088, MnO: 0.0036, Al2O3: 0.0217, TiO2: 0.0056}  # Table 5
+    coke: {C: 0.8942, SiO2: 0.0399, CaO: 0.0066, MgO: 0.0025, MnO: 0.00065}   # Table 5
+    mn_ore: {TFe: 0.1701, SiO2: 0.1040, CaO: 0.0081, MgO: 0.0029, MnO: 0.3944, Al2O3: 0.0654}  # Table 5
+    limestone: {SiO2: 0.0143, CaO: 0.5457}      # Table 5 (CaO bound as CaCO3)
+    dust: {TFe: 0.3486, FeO: 0.0536, C: 0.2750, SiO2: 0.06672, CaO: 0.04529, MgO: 0.00875, MnO: 0.01732, Al2O3: 0.03489, TiO2: 0.00425}  # Table 5
+    oil: {C: 0.86, H: 0.118}                    # beta_C, beta_H, Table 3
+    hot_metal: {Fe: 0.9407, C: 0.0459, Mn: 0.0076, Si: 0.0058, P: 0.00184, S: 0.00038}   # alpha, Table 3; P, S Table 1
+    slag: {CaO: 0.3954, MgO: 0.0424, SiO2: 0.3350, Al2O3: 0.1590, S: 0.0098}   # Table 1

@@ -343,6 +343,7 @@ c.push(table(["Item", "Value used", "Type and how chosen"], [
   ["Ore particles N, furnace D", "6.0×10⁴ m⁻³", "Calibrated to the Fig. 7 gas temperature"],
   ["Fig. 2 test gas, refs. 23–24", "35% CO / 65% N₂", "Calibrated (validation only); not stated in the paper"],
   ["2D model only", "t_solution_loss 1273 K, plug-flow descent, radial dispersion, …", "Assumed, not calibrated; full list in Section 6.3"],
+  ["Mass balance, B.F. (D) Table 3", "F_b 2837 Nm³/min (Table 2), V_b 35.5 g/Nm³ (Tables 1–2), silica 1311 kg/h (Table 1)", "Table 3 prints F_b 1413 and V_b 15.3, which do not close N₂ and H; full list in Section 6.5"],
   ["Points from Figs. 1–3, 6–7", "validation/*.csv", "Read by eye (±0.5 m, ±3% of axis); CO below 16 m and the Fig. 6 pressure traced from curve pixels"],
 ], [2900, 2600, 3526]));
 c.push(gap());
@@ -398,11 +399,23 @@ c.push(table(["Item", "Value used", "Reason"], [
 
 c.push(H2("6.4 Awaiting yann's approval (added 18 Dec 2026)"));
 c.push(table(["#", "Assumption", "Where"], [
-  ["1", "2D: solution loss and coke + steam happen at once above solid t = 1273 K; kinetic R2 deferred (Section 8)", "6.3"],
+  ["1", "2D: solution loss and coke + steam happen at once above solid t = 1273 K; kinetic R2 deferred (Section 9)", "6.3"],
   ["2", "Hearth and throat above the stock line are not modelled; volume only", "6.1"],
   ["3", "Operating data are not scaled when the geometry changes", "6.1"],
   ["4", "Wall loss Eq. 83 for other shapes: D_b = largest diameter, D₁ = diameter at the tuyeres", "6.1"],
 ], [600, 6900, 1526]));
+
+c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
+c.push(table(["#", "Assumption", "Why"], [
+  ["1", "Ore W_o is split into sinter / lump ore / pellet in the Table 1 charge proportions", "Table 3 gives only the total"],
+  ["2", "All ore types carry the Table 5 ore analysis", "The paper gives one ore analysis"],
+  ["3", "Dry air is 21% O₂, 79% N₂", "Standard air; Eq. 97 uses 0.79 N₂"],
+  ["4", "Fe not present as FeO is taken as Fe₂O₃", "Usual convention; TFe and FeO are given"],
+  ["5", "Limestone CaO is charged as CaCO₃", "Table 5 gives CaO; R4 decomposes CaCO₃"],
+  ["6", "Top gas is the dry analysis of Table 4; the H balance uses H₂ only", "No H₂O given; explains H at 88% for D"],
+  ["7", "Charge moisture and coke volatiles are not included", "Not given in the paper"],
+  ["8", "B.F. (D): F_b 2837 (Table 2) instead of 1413, V_b 35.5 (Tables 1–2) instead of 15.3, silica 1311 kg/h added (Table 1)", "Table 3 values close neither N₂ nor H; silica is charged per Table 1"],
+], [600, 5400, 3026]));
 
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
@@ -419,13 +432,26 @@ c.push(...figure("maps_A_2d.png", "Figure 10. B.F. (A), 2D model: maps over the 
 c.push(...figure("profiles_D_2d.png", "Figure 11. B.F. (D), 2D model: cross-section means against the 1D model and Fig. 7, and radial profiles.", 6.3));
 c.push(P("Not modelled yet: shape and layer structure of the cohesive zone, deadman and raceway, ore and coke layers with different void, solid flow other than plug flow, radial gas inlet profile."));
 
-// 8 gaps
-c.push(H1("8. Known gaps and next steps"));
+// 8 mass balance
+c.push(H1("8. Overall mass balance"));
+c.push(P("bfmodel/massbalance.py builds the overall material balance in t/h from the paper's own data only: Table 3 (inputs, W_P, W_S, W_D, α), Table 4 (top gas, pig iron, slag; calculated and observed), Table 5 (analyses of ore, coke, Mn ore, limestone, dust) and Table 1 (slag analysis, P and S of the pig iron, charge per day). Each value in data/*.yaml names its table. Elements are balanced as well (22.4 Nm³/kmol). Any gap is drawn as its own node 'Unaccounted (closure)', so both sides read 100% and nothing is forced. The app tab 'Mass balance' shows the Sankey diagram and the top gas and slag pies; scripts/run_mass_balance.py writes the tables."));
+c.push(table(["", "B.F. (A)", "B.F. (D)"], [
+  ["Inputs / outputs [t/h] (Table 4 calculated)", "553.3 / 553.2", "508.6 / 508.0"],
+  ["Total closure", "99.97%", "99.89%"],
+  ["Closure with Table 4 observed outputs", "99.29%", "98.54%"],
+  ["Fe / C / N / O / H closure", "100.3 / 100.3 / 100.5 / 102.1 / 99.9%", "100.7 / 100.0 / 100.0 / 101.4 / 88.1%"],
+], [3326, 2850, 2850]));
+c.push(P("Minor elements (Si, Ca, Mg, Mn, Al, Ti) do not close (e.g. Al 153%, Ti 1%) because the coke ash is only partly analysed and the slag analysis of Table 1 covers only CaO, MgO, SiO₂, Al₂O₃ and S. They carry little mass and are listed for information. Assumptions: Section 6.5."));
+c.push(...figure("mass_balance_A.png", "Figure 12. B.F. (A): overall mass balance (t/h), top gas and slag composition.", 6.3));
+c.push(...figure("mass_balance_D.png", "Figure 13. B.F. (D): overall mass balance (t/h), top gas and slag composition.", 6.3));
+
+// 9 gaps
+c.push(H1("9. Known gaps and next steps"));
 c.push(B("**Temperature of B.F. D depends on an assumed value.** N for B.F. D is calibrated (6.0×10⁴), not given in the paper. With 7.62×10⁴ the lower shaft runs about 100–200 K cold. A k₂ larger than printed was also tested: it lowers CO in the shaft but cools the furnace and leaves CO₂ and unreduced FeO at the tuyeres, while k₂ as printed gives a tuyere gas (CO 0.35, H₂ 0.03 for D) close to what the blast gives (about CO 0.36, H₂ 0.034). So k₂ stays as printed."));
 c.push(B("**Limestone** now decomposes at about 19 m (A) and 17.7 m (D), close to the paper."));
 c.push(B("**Pressure drop depends on a calibrated value.** Eq. 74 and its constants match the paper. ε = 0.30 (one value for both furnaces) reproduces the tuyere pressure and the traced Fig. 6 pressure curve within 0.03 kg/cm². With 0.40 it was 2.1 kg/cm²."));
 c.push(B("**Solution-loss kinetics (R2) cannot be validated** from the paper and, as printed, are almost inactive; the closure carries the reaction."));
-c.push(H2("8.1 Future work (pekerjaan berikutnya)"));
+c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
 [
   "**Kinetic solution loss in 2D** (deferred by yann, 18 Dec): replace the 1273 K switch by R2/R6 kinetics; k₂ as printed is too slow, so a validated rate is needed.",
   "**Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.",
@@ -436,11 +462,14 @@ c.push(H2("8.1 Future work (pekerjaan berikutnya)"));
   "**Indonesian burden and furnace data:** ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
   "**Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall-loss distribution, solution-loss temperature.",
   "**Decide the four assumptions in Section 6.4.**",
+  "**Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H₂O** so that the minor elements and H close (needs plant data).",
+  "**Mass balance for Indonesian operation:** pellet is already a stream; a PCI stream (coal with its own analysis) still has to be added in place of oil; needs plant data.",
 ].forEach(t => c.push(B(t)));
 
 // 8 reproduce
-c.push(H1("9. How to reproduce"));
+c.push(H1("10. How to reproduce"));
 c.push(P("From the repository folder (see README.md):"));
+c.push(B("python scripts/run_mass_balance.py A (or D, --observed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
 c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validation tab and Reaction validation (R1–R7) tab."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
