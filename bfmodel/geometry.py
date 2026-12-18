@@ -154,19 +154,23 @@ def apply_angles(d: dict, shaft_angle: float | None = None, shaft_derive: str = 
     """Set the shaft and/or bosh angle (degrees from the horizontal, paper's omega_1, omega_2)
     and compute the dependent dimension.
 
-    shaft: tan(omega_1) = Ls / ((Db - D0) / 2); shaft_derive "Ls" (height) or "Db" (belly diameter).
+    shaft: tan(omega_1) = Ls / ((Db - D0) / 2); shaft_derive "D0" (throat diameter; method of
+           Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646: belly, bosh, hearth and shaft height
+           fixed, the shaft wall pivots about the belly), "Ls" (height) or "Db" (belly diameter).
     bosh:  tan(omega_2) = Lbosh / ((Db - D1) / 2); bosh_derive "Lbosh" (height) or "D1" (tuyere diameter).
     The shaft is applied first, so a derived Db is used by the bosh. Returns a new dict.
     """
     g = dict(d)
     if shaft_angle is not None:
         t = math.tan(math.radians(shaft_angle))
-        if shaft_derive == "Ls":
+        if shaft_derive == "D0":
+            g["D0"] = g["Db"] - 2 * g["Ls"] / t
+        elif shaft_derive == "Ls":
             g["Ls"] = t * (g["Db"] - g["D0"]) / 2
         elif shaft_derive == "Db":
             g["Db"] = g["D0"] + 2 * g["Ls"] / t
         else:
-            raise ValueError("shaft_derive must be 'Ls' or 'Db'")
+            raise ValueError("shaft_derive must be 'D0', 'Ls' or 'Db'")
     if bosh_angle is not None:
         t = math.tan(math.radians(bosh_angle))
         if bosh_derive == "Lbosh":

@@ -62,15 +62,20 @@ with st.sidebar.expander("Furnace geometry"):
         geo_over = {"profile": {"z": [float(v) for v in pts.iloc[:, 0]], "D": [float(v) for v in pts.iloc[:, 1]]}}
     else:
         g0 = ShaftGeometry.from_dict(geo0)
-        g_D0 = st.slider("Throat / stock-line diameter D0 [m]", 3.0, 15.0, float(geo0["D0"]), 0.05)
-        g_Lt = st.slider("Throat height below stock line [m]", 0.0, 5.0, float(geo0.get("Lt", 0.0)), 0.05)
-        sh_mode = st.radio("Shaft set by", ["height and diameters", "angle → shaft height",
-                                            "angle → belly diameter"], key="geo_sh_mode",
-                           help="Shaft angle ω1 from the horizontal: tan ω1 = Ls / ((Db − D0)/2). "
+        sh_mode = st.radio("Shaft set by", ["angle → throat diameter (Yu et al. 2022)", "height and diameters",
+                                            "angle → shaft height", "angle → belly diameter"], key="geo_sh_mode",
+                           help="Shaft angle ω1 from the horizontal: tan ω1 = Ls / ((Db − D0)/2). Yu, Li, Xu, Shen, "
+                                "Powder Technol. 407 (2022) 117646 vary the angle 77–83° with belly, bosh, hearth "
+                                "and shaft height fixed, so the throat diameter follows (first option). "
                                 "With an angle, the chosen dimension is computed (shown below).")
+        g_D0 = float(geo0["D0"]) if sh_mode.startswith("angle → throat") else \
+            st.slider("Throat / stock-line diameter D0 [m]", 3.0, 15.0, float(geo0["D0"]), 0.05)
+        g_Lt = st.slider("Throat height below stock line [m]", 0.0, 5.0, float(geo0.get("Lt", 0.0)), 0.05)
         sh_ang = None
         if sh_mode != "height and diameters":
-            sh_ang = st.slider("Shaft angle ω1 [°]", 70.0, 89.5, round(g0.omega1_deg, 1), 0.1)
+            sh_ang = st.slider("Shaft angle ω1 [°]", 70.0, 89.5, round(g0.omega1_deg, 1), 0.1,
+                               help="Range studied by Yu et al. (2022): 77–83° (modern 4300–5000 m3 BFs). "
+                                    "Muchi's furnaces: A 85.0°, D 84.6°.")
         g_Ls = float(geo0["Ls"]) if sh_mode == "angle → shaft height" else \
             st.slider("Shaft height [m]", 5.0, 30.0, float(geo0["Ls"]), 0.05)
         g_Db = float(geo0["Db"]) if sh_mode == "angle → belly diameter" else \
@@ -90,18 +95,25 @@ with st.sidebar.expander("Furnace geometry"):
         g_Lta = st.slider("Throat above stock line [m] (volume only)", 0.0, 5.0, float(geo0.get("Lt_above", 0.0)), 0.05)
         geo_over = {"D0": g_D0, "Lt": g_Lt, "Ls": g_Ls, "Db": g_Db, "Lb": g_Lb, "Lbosh": g_Lbo, "D1": g_D1,
                     "Lh": g_Lh, "Lt_above": g_Lta, "profile": None}
-        geo_over = apply_angles(geo_over, sh_ang, "Db" if sh_mode.endswith("diameter") else "Ls",
+        # the slider starts at the furnace's own angle (rounded to 0.1°): keep the exact dimensions until it moves
+        if sh_ang is not None and abs(sh_ang - round(g0.omega1_deg, 1)) < 1e-9:
+            sh_ang = None
+        if bo_ang is not None and abs(bo_ang - round(g0.omega2_deg, 1)) < 1e-9:
+            bo_ang = None
+        sh_der = "D0" if sh_mode.startswith("angle → throat") else "Db" if sh_mode.endswith("belly diameter") else "Ls"
+        geo_over = apply_angles(geo_over, sh_ang, sh_der,
                                 bo_ang, "D1" if bo_mode.endswith("diameter") else "Lbosh")
         derived = []
         if sh_ang is not None:
-            derived.append(f"shaft height {geo_over['Ls']:.2f} m" if sh_mode.endswith("height")
-                           else f"belly diameter {geo_over['Db']:.2f} m")
+            derived.append({"D0": f"throat diameter {geo_over['D0']:.2f} m",
+                            "Ls": f"shaft height {geo_over['Ls']:.2f} m",
+                            "Db": f"belly diameter {geo_over['Db']:.2f} m"}[sh_der])
         if bo_ang is not None:
             derived.append(f"bosh height {geo_over['Lbosh']:.2f} m" if bo_mode.endswith("height")
                            else f"tuyere diameter {geo_over['D1']:.2f} m")
         if derived:
             st.info("Computed from the angle: " + ", ".join(derived))
-        bad = [k for k in ("Ls", "Db", "Lbosh", "D1") if geo_over[k] <= 0]
+        bad = [k for k in ("D0", "Ls", "Db", "Lbosh", "D1") if geo_over[k] <= 0]
         if bad or geo_over["Db"] < max(geo_over["D0"], geo_over["D1"]) - 1e-9:
             st.error("This angle gives an impossible shape (belly narrower than throat or tuyeres, or a "
                      "negative height). Change the angle or the diameters.")
@@ -260,6 +272,21 @@ with geo_tab:
         st.metric("Inner volume incl. hearth and throat above stock line", f"{g.inner_volume():.0f} m3")
         if not g.custom:
             st.metric("Shaft angle / bosh angle", f"{g.omega1_deg:.1f}° / {g.omega2_deg:.1f}°")
+        if not g.custom:
+            from bfmodel.geometry import apply_angles as _aa
+            st.markdown("**Shaft-angle sweep** (method of Yu et al., Powder Technol. 407 (2022) 117646: "
+                        "77–83°, belly, bosh, hearth and shaft height fixed, throat diameter follows)")
+            base = {k: getattr(g, k) for k in ("D0", "Db", "D1", "Ls", "Lb", "Lbosh", "Lt", "Lt_above", "Lh")}
+            rows = []
+            for a in range(77, 84):
+                ga = ShaftGeometry.from_dict(_aa(base, float(a), "D0"))
+                rows.append({"shaft angle [°]": a, "throat D0 [m]": round(ga.D0, 2),
+                             "volume stock line–tuyeres [m3]": round(ga.volume()),
+                             "inner volume [m3]": round(ga.inner_volume())})
+            st.dataframe(pd.DataFrame(rows), hide_index=True)
+            st.caption("Yu et al. (Table 2) report 4307 m3 at 77° to 5046 m3 at 83° for their 4000–5000 m3 "
+                       "commercial BF; they keep productivity (t/m3/d) fixed, so production rises with volume. "
+                       "Here the operating data are not scaled (see the assumptions list).")
         st.info("Operating data (blast, solids flow, burden) are not scaled with the geometry. "
                 "For another furnace, change them too, or make a new data/furnace_<name>.yaml.")
 

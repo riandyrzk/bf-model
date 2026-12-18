@@ -116,8 +116,8 @@ def test_apply_angles_round_trip():
     case, _ = load_case("A")
     d = {k: case["geometry"][k] for k in ("D0", "Db", "D1", "Ls", "Lb", "Lbosh")}
     g = ShaftGeometry.from_dict(d)
-    for sd, bd in (("Ls", "Lbosh"), ("Db", "D1")):
-        e = apply_angles(d, g.omega1_deg, sd, g.omega2_deg, bd)
+    for sd, bd in (("Ls", "Lbosh"), ("Db", "D1"), ("D0", "D1")):
+        e = apply_angles(d, g.omega1_deg, sd, g.omega2_deg, bd)  # noqa: E501
         for k in d:
             assert e[k] == pytest.approx(d[k], rel=1e-9)
     e = apply_angles(d, 85.0, "Ls")

@@ -104,7 +104,7 @@ c.push(table(["Dimension", "B.F. (A)", "B.F. (D)"], [
   ["Stock line to tuyere H [m]", "24.7", "25.19"], ["Bed volume [m³]", "1482", "1760"],
 ], [4026, 2500, 2500]));
 c.push(gap());
-c.push(P("**Variable geometry.** The inner profile is built from sections, from the stock line down: throat (diameter D₀, height L_t below the stock line), shaft (cone D₀ → D_b, height L_s), belly (D_b, L_b), bosh (cone D_b → D₁, L_bosh) to the tuyere level, and the hearth (D₁, L_h) below. The paper's furnaces have no throat below the stock line (L_t = 0). Any other shape can be given point by point (depth, diameter; straight lines in between). Both the 1D and 2D models accept every shape; the hearth and the throat above the stock line count only in the inner volume. Geometry can be changed in the app (sidebar and Geometry tab), in the data file, or with --geo in the scripts. The shaft angle ω₁ (tan ω₁ = L_s / ((D_b − D₀)/2)) and the bosh angle ω₂ (tan ω₂ = L_bosh / ((D_b − D₁)/2)), measured from the horizontal as in the paper, can also be set directly; the app then computes either the height or the diameter of that section and shows which one."));
+c.push(P("**Variable geometry.** The inner profile is built from sections, from the stock line down: throat (diameter D₀, height L_t below the stock line), shaft (cone D₀ → D_b, height L_s), belly (D_b, L_b), bosh (cone D_b → D₁, L_bosh) to the tuyere level, and the hearth (D₁, L_h) below. The paper's furnaces have no throat below the stock line (L_t = 0). Any other shape can be given point by point (depth, diameter; straight lines in between). Both the 1D and 2D models accept every shape; the hearth and the throat above the stock line count only in the inner volume. Geometry can be changed in the app (sidebar and Geometry tab), in the data file, or with --geo in the scripts. The shaft angle ω₁ (tan ω₁ = L_s / ((D_b − D₀)/2)) and the bosh angle ω₂ (tan ω₂ = L_bosh / ((D_b − D₁)/2)), measured from the horizontal as in the paper, can also be set directly; the app then computes either the height or the diameter of that section and shows which one. By default the shaft angle is varied as in Yu, Li, Xu and Shen, Powder Technology 407 (2022) 117646: belly, bosh, hearth and shaft height fixed, the shaft wall pivots about the belly and the throat diameter follows (they study 77–83° on a 4300–5000 m³ commercial furnace). Muchi's furnaces are smaller (A 85.0°, D 84.6°); at 77° furnace A would get a 1.4 m throat, so the journal range fits a furnace of that size."));
 c.push(H2("2.3 State variables and balance equations"));
 c.push(P("Nine ordinary differential equations (Eqs. 66–74) are integrated along z for:"));
 c.push(table(["Symbol", "Meaning", "Equation"], [
@@ -403,6 +403,7 @@ c.push(table(["#", "Assumption", "Where"], [
   ["2", "Hearth and throat above the stock line are not modelled; volume only", "6.1"],
   ["3", "Operating data are not scaled when the geometry changes", "6.1"],
   ["4", "Wall loss Eq. 83 for other shapes: D_b = largest diameter, D₁ = diameter at the tuyeres", "6.1"],
+  ["5", "Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (Yu et al. keep productivity fixed)", "2.2"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -477,7 +478,7 @@ c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
   "**Ore and coke layers with different void fractions:** permeability drives the radial gas distribution in a real furnace.",
   "**Indonesian burden and furnace data:** ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
   "**Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall-loss distribution, solution-loss temperature.",
-  "**Decide the four assumptions in Section 6.4.**",
+  "**Decide the five assumptions in Section 6.4.**",
   "**Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H₂O** so that the minor elements and H close (needs plant data).",
   "**Si partition between slag and hot metal** as a function of basicity and temperature (now fixed), and a slag viscosity / liquidus check for the chosen basicity.",
   "**Close the basicity gap** (deferred by yann, 18 Dec): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature to replace the unanalysed part; check the D slag rate (observed 42.9 vs calculated 48.8 t/h).",

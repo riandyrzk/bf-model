@@ -89,7 +89,17 @@ python scripts/run_case_2d.py A --geo profile=0:6.7,1.5:6.7,20:10.6,22.5:10.6,26
 omega2 (tan omega2 = Lbosh / ((Db - D1)/2)), both from the horizontal as in the paper, can be set
 directly in the sidebar ("Shaft set by" / "Bosh set by"). With an angle, either the height or the
 diameter is computed (the app shows which value was computed); `bfmodel.geometry.apply_angles` does
-the same in code. The paper's furnaces: A 85.0 / 81.9 deg, D 84.6 / 81.5 deg.
+the same in code.
+
+The default way to vary the shaft angle follows **Yu, Li, Xu, Shen, "Effects of shaft angle on the
+performance of an ironmaking blast furnace: A CFD study", Powder Technology 407 (2022) 117646**:
+the angle is varied (they study 77-83 deg) while belly, bosh, hearth and shaft height stay fixed, so
+the shaft wall pivots about the belly and the **throat diameter follows** (their Fig. 1; inner volume
+4307 m3 at 77 deg to 5046 m3 at 83 deg, Table 2). The Geometry tab shows the same 77-83 deg sweep for
+the selected furnace. Their furnace is a 4300-5000 m3 commercial BF; Muchi's furnaces are much
+smaller, so at 77 deg furnace A would get a throat of only 1.4 m (6.7 m at its own 85.0 deg): use the
+journal range with a geometry of that size. Yu et al. keep the productivity (t/m3/d) fixed, so the
+production rises with the volume; here the operating data are not scaled (list 6, item 3). The paper's furnaces: A 85.0 / 81.9 deg, D 84.6 / 81.5 deg.
 
 The operating data (blast, solids flow, burden) are not scaled with the geometry: for another furnace,
 change them as well or make a new data file.
@@ -204,6 +214,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 2 | Hearth and throat above the stock line are not modelled; they count only in the inner volume | list 3 |
 | 3 | Operating data (blast, solids flow, burden) are not scaled when the geometry changes | list 3 |
 | 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
+| 5 | Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (they scale production with volume) | Furnace geometry |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -308,7 +319,7 @@ The single list of what is still to be done; keep it current together with the a
 6. **Ore and coke layers with different void fractions**: permeability is what drives the radial gas distribution in a real furnace.
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the four assumptions in list 6.**
+9. **Decide the five assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.
