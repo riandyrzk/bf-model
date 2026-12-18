@@ -3,6 +3,7 @@
     python scripts/run_case_2d.py A
     python scripts/run_case_2d.py D --nr 12 --dz 0.1
     python scripts/run_case_2d.py A --ore-profile 0,0.25,0.5,1 0.3,0.8,1.1,1.1   # less ore in the centre
+    python scripts/run_case_2d.py A --geo Lt=1.5 Ls=20 Db=10.5     # other geometry
 """
 from __future__ import annotations
 
@@ -22,6 +23,21 @@ from bfmodel.plot2d import plot_maps, plot_profiles  # noqa: E402
 from bfmodel.validation import compare  # noqa: E402
 
 
+def geometry_overrides(items):
+    """--geo D0=7.0 Lt=1.5 ...  or  --geo profile=0:6.7,1.5:6.7,20:10.6,22.5:10.6,26:9.2  (z:D pairs)"""
+    out = {}
+    for it in items or []:
+        k, v = it.split("=", 1)
+        if k == "profile":
+            pts = [p.split(":") for p in v.split(",")]
+            out["profile"] = {"z": [float(a) for a, _ in pts], "D": [float(b) for _, b in pts]}
+        else:
+            out[k] = float(v)
+    if out and "profile" not in out:
+        out["profile"] = None
+    return {"geometry": out} if out else None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("furnace", nargs="?", default="A")
@@ -31,6 +47,8 @@ def main():
                     help="r/R points and relative ore share, comma separated")
     ap.add_argument("--out", default=str(ROOT / "results"))
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--geo", nargs="*", metavar="KEY=VALUE",
+                    help="change the geometry: D0 Lt Ls Db Lb Lbosh D1 Lh Lt_above [m], or profile=z:D,z:D,...")
     a = ap.parse_args()
     settings = {}
     if a.nr:
@@ -42,8 +60,9 @@ def main():
                                    "rel": [float(v) for v in a.ore_profile[1].split(",")]}
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    f = simulate2d(a.furnace, settings=settings, verbose=not a.quiet)
-    p1 = simulate(a.furnace, dz=0.02, tol=1e-5)
+    ov = geometry_overrides(a.geo)
+    f = simulate2d(a.furnace, ov, settings=settings, verbose=not a.quiet)
+    p1 = simulate(a.furnace, ov, dz=0.02, tol=1e-5)
     tag = f"{a.furnace}_2d"
     f.to_csv(out / f"field_{tag}.csv")
     plot_maps(f, out / f"maps_{tag}.png")

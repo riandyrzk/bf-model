@@ -1,39 +1,102 @@
-"""Furnace geometry.
+"""Furnace geometry: an axisymmetric inner profile made of sections.
 
-The 1D model only needs the cross-section A_z(z) and the wall perimeter pi*D_z(z)
-(paper, Fig. 4 and the D_z relations under Eq. 77). The class keeps the profile
-as an explicit radius function so a 2D axisymmetric (r, z) mesh can be generated
-from the same object later (see ``radius`` / ``mesh_rz``).
+From top to bottom (depth z measured down from the stock line, as in the paper):
+
+    throat   cylinder, diameter D0, height Lt below the stock line (Lt_above above it, not modelled)
+    shaft    cone from D0 to the belly diameter Db, height Ls
+    belly    cylinder Db, height Lb
+    bosh     cone from Db to the tuyere / hearth diameter D1, height Lbosh  -> tuyere level
+    hearth   cylinder D1, height Lh below the tuyeres (outside the model domain; volume only)
+
+The paper (Fig. 5) has no throat below the stock line (Lt = 0), so the furnace files of
+B.F. A and D keep the original six numbers. Any other shape can be given point by point as
+``profile: {z: [...], D: [...]}`` (depth below stock line and inner diameter, straight lines
+in between; the last point is the tuyere level). The models only use ``diameter(z)``, ``H``,
+``Db`` (largest diameter) and ``D1`` (diameter at the tuyeres), so every shape works in both
+the 1D and the 2D model.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
+
+SECTION_KEYS = ("D0", "Db", "D1", "Ls", "Lb", "Lbosh")
+OPTIONAL_KEYS = {"Lt": 0.0, "Lt_above": 0.0, "Lh": 0.0}
 
 
 @dataclass
 class ShaftGeometry:
-    D0: float      # stock-line diameter [m]
+    D0: float      # throat / stock-line diameter [m]
     Db: float      # belly diameter [m]
-    D1: float      # tuyere-level diameter [m]
+    D1: float      # tuyere-level (hearth) diameter [m]
     Ls: float      # shaft height [m]
     Lb: float      # belly height [m]
     Lbosh: float   # bosh height [m]
+    Lt: float = 0.0        # throat height below the stock line [m]
+    Lt_above: float = 0.0  # throat above the stock line [m] (volume only)
+    Lh: float = 0.0        # hearth height below the tuyeres [m] (volume only)
+    zp: np.ndarray = field(default=None, repr=False)   # profile points: depth [m]
+    Dp: np.ndarray = field(default=None, repr=False)   # profile points: diameter [m]
+    custom: bool = False
+
+    def __post_init__(self):
+        if self.zp is None:
+            z = [0.0]
+            D = [self.D0]
+            if self.Lt > 0:
+                z.append(self.Lt), D.append(self.D0)
+            for L, Dn in ((self.Ls, self.Db), (self.Lb, self.Db), (self.Lbosh, self.D1)):
+                if L > 0:
+                    z.append(z[-1] + L), D.append(Dn)
+            self.zp, self.Dp = np.array(z, float), np.array(D, float)
+        self.check()
 
     @classmethod
     def from_dict(cls, d: dict) -> "ShaftGeometry":
-        return cls(**{k: float(d[k]) for k in ("D0", "Db", "D1", "Ls", "Lb", "Lbosh")})
+        prof = d.get("profile")
+        if prof:
+            zp = np.asarray(prof["z"], float)
+            Dp = np.asarray(prof["D"], float)
+            i_b = int(np.argmax(Dp))
+            return cls(D0=float(Dp[0]), Db=float(Dp[i_b]), D1=float(Dp[-1]),
+                       Ls=float(zp[i_b]), Lb=0.0, Lbosh=float(zp[-1] - zp[i_b]),
+                       Lt_above=float(d.get("Lt_above", 0.0)), Lh=float(d.get("Lh", 0.0)),
+                       zp=zp, Dp=Dp, custom=True)
+        kw = {k: float(d[k]) for k in SECTION_KEYS}
+        kw.update({k: float(d.get(k, v) or 0.0) for k, v in OPTIONAL_KEYS.items()})
+        return cls(**kw)
 
+    def check(self):
+        z, D = self.zp, self.Dp
+        if len(z) < 2 or np.any(np.diff(z) <= 0):
+            raise ValueError("geometry: depths must increase from the stock line to the tuyeres")
+        if np.any(D <= 0):
+            raise ValueError("geometry: diameters must be positive")
+
+    # ------------------------------------------------------------------ main quantities
     @property
     def H(self) -> float:
-        """Distance from stock line to tuyere level [m]."""
-        return self.Ls + self.Lb + self.Lbosh
+        """Distance from stock line to tuyere level [m] (the model domain)."""
+        return float(self.zp[-1])
 
     @property
     def Lsb(self) -> float:
-        return self.Ls + self.Lb
+        return self.Lt + self.Ls + self.Lb
+
+    def sections(self) -> list[dict]:
+        """Named sections with their depth range and diameters (for tables and plots)."""
+        if self.custom:
+            return [dict(name=f"segment {i + 1}", z_top=float(self.zp[i]), z_bot=float(self.zp[i + 1]),
+                         D_top=float(self.Dp[i]), D_bot=float(self.Dp[i + 1])) for i in range(len(self.zp) - 1)]
+        out, z = [], 0.0
+        for name, L, Dt, Db_ in (("throat", self.Lt, self.D0, self.D0), ("shaft", self.Ls, self.D0, self.Db),
+                                 ("belly", self.Lb, self.Db, self.Db), ("bosh", self.Lbosh, self.Db, self.D1)):
+            if L > 0:
+                out.append(dict(name=name, z_top=z, z_bot=z + L, D_top=Dt, D_bot=Db_))
+                z += L
+        return out
 
     # Shaft / bosh angles (paper: omega_1, omega_2), for reference against Fig. 5
     @property
@@ -46,12 +109,7 @@ class ShaftGeometry:
 
     def diameter(self, z: float) -> float:
         """Inner diameter D_z at depth z below the stock line."""
-        if z <= self.Ls:
-            return self.D0 + (self.Db - self.D0) * z / self.Ls
-        if z <= self.Lsb:
-            return self.Db
-        zz = min(z, self.H)
-        return self.Db + (self.D1 - self.Db) * (zz - self.Lsb) / self.Lbosh
+        return float(np.interp(z, self.zp, self.Dp))
 
     def radius(self, z: float) -> float:
         return 0.5 * self.diameter(z)
@@ -61,20 +119,31 @@ class ShaftGeometry:
 
     def wall_area(self, n: int = 2000) -> float:
         """Inner wall area from stock line to tuyere level (A_w in Eq. 83)."""
-        zs = np.linspace(0.0, self.H, n + 1)
-        D = np.array([self.diameter(z) for z in zs])
-        # lateral area of conical frusta
+        zs = np.union1d(np.linspace(0.0, self.H, n + 1), self.zp)
+        D = np.interp(zs, self.zp, self.Dp)
         dz = np.diff(zs)
         r1, r2 = D[:-1] / 2, D[1:] / 2
         return float(np.sum(math.pi * (r1 + r2) * np.sqrt(dz ** 2 + (r2 - r1) ** 2)))
 
     def volume(self, n: int = 2000) -> float:
-        zs = np.linspace(0.0, self.H, n + 1)
-        A = np.array([self.area(z) for z in zs])
+        """Volume from stock line to tuyere level (the model domain) [m3]."""
+        zs = np.union1d(np.linspace(0.0, self.H, n + 1), self.zp)
+        A = math.pi * np.interp(zs, self.zp, self.Dp) ** 2 / 4
         return float(np.trapezoid(A, zs))
 
+    def inner_volume(self) -> float:
+        """Inner volume including the throat above the stock line and the hearth [m3]."""
+        return (self.volume() + math.pi * self.D0 ** 2 / 4 * self.Lt_above
+                + math.pi * self.D1 ** 2 / 4 * self.Lh)
+
     def mesh_rz(self, nz: int = 100, nr: int = 20):
-        """(Future 2D use) return z (nz,), r (nz, nr) node coordinates."""
+        """Return z (nz,), r (nz, nr) node coordinates."""
         zs = np.linspace(0.0, self.H, nz)
         r = np.array([np.linspace(0.0, self.radius(z), nr) for z in zs])
         return zs, r
+
+    def outline(self):
+        """Full inner outline (z, r) from the top of the throat to the hearth bottom, for drawing."""
+        z = np.r_[-self.Lt_above, self.zp, self.H + self.Lh] if (self.Lt_above or self.Lh) else self.zp
+        D = np.r_[self.Dp[0], self.Dp, self.Dp[-1]] if (self.Lt_above or self.Lh) else self.Dp
+        return z, D / 2

@@ -65,6 +65,25 @@ tests/test_model.py      geometry, N2/H/C balances, shift equilibrium, paper agr
 tests/test_model2d.py    2D: one column = 1D, conservation, paper agreement, radial effects
 ```
 
+## Furnace geometry
+
+The inner profile is built from sections, from the stock line down: **throat** (`D0`, height `Lt`
+below the stock line), **shaft** (`Ls`, cone from `D0` to `Db`), **belly** (`Db`, `Lb`), **bosh**
+(`Lbosh`, cone from `Db` to `D1`) down to the tuyere level, and the **hearth** (`D1`, `Lh`) below.
+The models cover stock line to tuyere level; the hearth and the throat above the stock line
+(`Lt_above`) only count in the inner volume. Any other shape can be given point by point:
+`profile: {z: [...], D: [...]}` (depth below stock line, diameter; straight lines in between).
+Both the 1D and the 2D model take every shape. Change it in the app (sidebar *Furnace geometry*,
+drawing in the tab **Geometry**), in the YAML file, or on the command line:
+
+```bash
+python scripts/run_case.py A --geo Lt=1.5 Ls=20 Db=10.5
+python scripts/run_case_2d.py A --geo profile=0:6.7,1.5:6.7,20:10.6,22.5:10.6,26:9.2
+```
+
+The operating data (blast, solids flow, burden) are not scaled with the geometry: for another furnace,
+change them as well or make a new data file.
+
 To add a furnace, copy `data/furnace_A.yaml` to `data/furnace_<name>.yaml` and edit it;
 it appears in the app automatically.
 
@@ -126,6 +145,10 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Gas Prandtl number | 0.72 | For gas conductivity in Eq. 81 |
 | Coke and limestone particle numbers | from Table 1 volumes | N = 6(1-e)·vol. fraction/(pi d^3) |
 | Top H2O fraction v0 | shift equilibrium at T0 | Not in Table 4 |
+| Throat below the stock line (A, D) | none (`Lt = 0`) | Fig. 5 starts the shaft at the stock line |
+| Hearth, throat above the stock line | not modelled; volume only | The paper's model ends at the tuyere level |
+| Wall loss (Eq. 83) for other shapes | `Db` = largest diameter, `D1` = diameter at the tuyeres | Eq. 83 is written for the paper's shape |
+| Operating data when the geometry changes | not scaled | Blast, solids flow and burden are separate inputs |
 | Fig. 3 test gas; mineral densities (validation only) | no CO2; hematite 5240, calcite 2710 kg/m3 | Not stated |
 
 **3b. Assumptions of the 2D model only** (`model2d:` block in `data/furnace_*.yaml`; the 1D model does not use them)

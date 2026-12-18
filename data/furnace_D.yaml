@@ -2,13 +2,18 @@
 # Values marked `# ASSUMED` are not given in the paper and were chosen by us; edit freely.
 name: "B.F. (D)"
 
-geometry:                 # Fig. 5, metres
-  D0: 7.2                 # stock-line diameter
+geometry:                 # Fig. 5, metres. Sections from the top: throat, shaft, belly, bosh, (hearth)
+  D0: 7.2                 # throat (stock-line) diameter
   Db: 10.8                # belly diameter
   D1: 9.8                 # tuyere / hearth diameter
-  Ls: 19.15               # stock line -> top of belly
+  Ls: 19.15               # shaft height (bottom of throat -> top of belly)
   Lb: 2.7                 # belly height
   Lbosh: 3.34             # bosh height (belly -> tuyere level)
+  Lt: 0.0                 # throat height below the stock line (paper: none; shaft starts at the stock line)
+  Lt_above: 0.0           # throat above the stock line (volume only, outside the model)
+  Lh: 0.0                 # hearth height below the tuyeres (volume only, outside the model)
+  # Any other shape point by point (replaces the numbers above):
+  # profile: {z: [0.0, 2.0, 19.0, 21.7, 25.0], D: [7.2, 7.2, 10.8, 10.8, 9.8]}   # depth below stock line [m], diameter [m]
 
 top:                      # boundary values at the top of the bed (z = 0)
   T0: 575.0               # gas temperature [K], Table 6

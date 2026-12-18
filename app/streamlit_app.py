@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -44,6 +45,33 @@ with st.sidebar.expander("Operation", expanded=True):
     t0 = st.slider("Top solid t0 [K]", 300.0, 700.0, float(top["t0"]), 1.0)
     p0 = st.slider("Top pressure [kg/cm2 g]", 0.0, 2.0, float(top["p0_gauge"]), 0.01)
 
+geo0 = base["geometry"]
+with st.sidebar.expander("Furnace geometry"):
+    st.caption("Inner profile from the stock line down: throat, shaft, belly, bosh to the tuyeres; hearth below. "
+               "The model covers stock line to tuyere level. Defaults: paper's Fig. 5 (no throat).")
+    use_profile = st.checkbox("Free profile (points)", value="profile" in geo0,
+                              help="Give depth/diameter points instead of named sections.")
+    if use_profile:
+        prof0 = geo0.get("profile") or {"z": [0.0, geo0["Ls"], geo0["Ls"] + geo0["Lb"],
+                                              geo0["Ls"] + geo0["Lb"] + geo0["Lbosh"]],
+                                        "D": [geo0["D0"], geo0["Db"], geo0["Db"], geo0["D1"]]}
+        pts = st.data_editor(pd.DataFrame({"z below stock line [m]": prof0["z"], "diameter [m]": prof0["D"]}),
+                             num_rows="dynamic", key="geo_pts")
+        pts = pts.dropna().sort_values("z below stock line [m]")
+        geo_over = {"profile": {"z": [float(v) for v in pts.iloc[:, 0]], "D": [float(v) for v in pts.iloc[:, 1]]}}
+    else:
+        g_D0 = st.slider("Throat / stock-line diameter D0 [m]", 3.0, 15.0, float(geo0["D0"]), 0.05)
+        g_Lt = st.slider("Throat height below stock line [m]", 0.0, 5.0, float(geo0.get("Lt", 0.0)), 0.05)
+        g_Ls = st.slider("Shaft height [m]", 5.0, 30.0, float(geo0["Ls"]), 0.05)
+        g_Db = st.slider("Belly diameter Db [m]", 4.0, 20.0, float(geo0["Db"]), 0.05)
+        g_Lb = st.slider("Belly height [m]", 0.0, 6.0, float(geo0["Lb"]), 0.05)
+        g_Lbo = st.slider("Bosh height [m]", 0.5, 8.0, float(geo0["Lbosh"]), 0.05)
+        g_D1 = st.slider("Tuyere / hearth diameter D1 [m]", 3.0, 18.0, float(geo0["D1"]), 0.05)
+        g_Lh = st.slider("Hearth height below tuyeres [m] (volume only)", 0.0, 8.0, float(geo0.get("Lh", 0.0)), 0.05)
+        g_Lta = st.slider("Throat above stock line [m] (volume only)", 0.0, 5.0, float(geo0.get("Lt_above", 0.0)), 0.05)
+        geo_over = {"D0": g_D0, "Lt": g_Lt, "Ls": g_Ls, "Db": g_Db, "Lb": g_Lb, "Lbosh": g_Lbo, "D1": g_D1,
+                    "Lh": g_Lh, "Lt_above": g_Lta, "profile": None}
+
 with st.sidebar.expander("Top gas composition"):
     x0 = st.slider("CO  x0", 0.10, 0.40, float(top["x0"]), 0.001)
     y0 = st.slider("CO2 y0", 0.05, 0.30, float(top["y0"]), 0.001)
@@ -77,6 +105,7 @@ show_paper = st.sidebar.checkbox("Overlay points read from the paper's figure", 
 
 overrides = {
     "operation": {"Fb": Fb, "Fs": Fs, "T_tuyere_gas": T_tuy},
+    "geometry": geo_over,
     "top": {"T0": T0, "t0": t0, "p0_gauge": p0, "x0": x0, "y0": y0, "w0": w0},
     "assumed": {"void": void, "eps_p_ore": eps_p, "rho_coke": rho_c},
     "burden": {"dp": dp, "N_ore": N_ore},
@@ -149,7 +178,7 @@ def figure(panels, height=650):
     return fig
 
 
-fig_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view",
+fig_tab, geo_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view", "Geometry",
                 "Temperatures and conversion", "Gas composition", "Reaction rates",
                 "Pressure, density, flow", "Validation", "Reaction validation (R1-R7)", "Data",
                 "2D model (r, z)"])
@@ -163,6 +192,41 @@ with fig_tab:
     show = st.multiselect("Variables to show", list(names), default=figure6.DEFAULT_ON,
                           format_func=lambda k: names[k])
     st.plotly_chart(figure6.build(df, meta, paper, furnace, show), width="stretch", key="fig6")
+
+with geo_tab:
+    from bfmodel.geometry import ShaftGeometry
+    case_g, _ = load_case(furnace, overrides)
+    g = ShaftGeometry.from_dict(case_g["geometry"])
+    c1, c2 = st.columns([1, 1])
+    with c1:
+        zo, ro = g.outline()
+        fig_g = go.Figure()
+        fig_g.add_trace(go.Scatter(x=np.r_[ro, -ro[::-1], ro[0]], y=np.r_[zo, zo[::-1], zo[0]], fill="toself",
+                                   fillcolor="rgba(180,120,60,0.25)", line=dict(color="black"), name="inner profile"))
+        for sec in g.sections():
+            zm = 0.5 * (sec["z_top"] + sec["z_bot"])
+            fig_g.add_annotation(x=0, y=zm, text=sec["name"], showarrow=False)
+            fig_g.add_hline(y=sec["z_bot"], line_dash="dot", line_color="grey")
+        fig_g.add_hline(y=0, line_color="blue", annotation_text="stock line")
+        fig_g.add_hline(y=g.H, line_color="red", annotation_text="tuyere level")
+        if g.Lh:
+            fig_g.add_annotation(x=0, y=g.H + g.Lh / 2, text="hearth (not modelled)", showarrow=False)
+        fig_g.update_yaxes(autorange="reversed", title_text="depth below stock line [m]", scaleanchor="x")
+        fig_g.update_xaxes(title_text="r [m]")
+        fig_g.update_layout(height=700, showlegend=False, margin=dict(t=30))
+        st.plotly_chart(fig_g, width="stretch", key="geo_fig")
+    with c2:
+        st.markdown("**Sections** (set in the sidebar, *Furnace geometry*)")
+        st.dataframe(pd.DataFrame(g.sections()).rename(columns={
+            "z_top": "top z [m]", "z_bot": "bottom z [m]", "D_top": "D top [m]", "D_bot": "D bottom [m]"}),
+            hide_index=True)
+        st.metric("Stock line to tuyeres (model height)", f"{g.H:.2f} m")
+        st.metric("Volume stock line to tuyeres (model)", f"{g.volume():.0f} m3")
+        st.metric("Inner volume incl. hearth and throat above stock line", f"{g.inner_volume():.0f} m3")
+        if not g.custom:
+            st.metric("Shaft angle / bosh angle", f"{g.omega1_deg:.1f}° / {g.omega2_deg:.1f}°")
+        st.info("Operating data (blast, solids flow, burden) are not scaled with the geometry. "
+                "For another furnace, change them too, or make a new data/furnace_<name>.yaml.")
 
 with tabs[0]:
     st.plotly_chart(figure([

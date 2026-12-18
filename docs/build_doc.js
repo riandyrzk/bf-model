@@ -104,6 +104,7 @@ c.push(table(["Dimension", "B.F. (A)", "B.F. (D)"], [
   ["Stock line to tuyere H [m]", "24.7", "25.19"], ["Bed volume [m³]", "1482", "1760"],
 ], [4026, 2500, 2500]));
 c.push(gap());
+c.push(P("**Variable geometry.** The inner profile is built from sections, from the stock line down: throat (diameter D₀, height L_t below the stock line), shaft (cone D₀ → D_b, height L_s), belly (D_b, L_b), bosh (cone D_b → D₁, L_bosh) to the tuyere level, and the hearth (D₁, L_h) below. The paper's furnaces have no throat below the stock line (L_t = 0). Any other shape can be given point by point (depth, diameter; straight lines in between). Both the 1D and 2D models accept every shape; the hearth and the throat above the stock line count only in the inner volume. Geometry can be changed in the app (sidebar and Geometry tab), in the data file, or with --geo in the scripts."));
 c.push(H2("2.3 State variables and balance equations"));
 c.push(P("Nine ordinary differential equations (Eqs. 66–74) are integrated along z for:"));
 c.push(table(["Symbol", "Meaning", "Equation"], [
@@ -355,6 +356,10 @@ c.push(table(["Parameter", "Value used", "Reason"], [
   ["Gas Prandtl number", "0.72", "Needed for the gas conductivity in Eq. 81"],
   ["Tuyere-level gas temperature T_m", "2200 K", "Read from Figs. 6–7; used as shooting target and in Eq. 83"],
   ["Ore particles N, furnace D", "6.0×10⁴ m⁻³", "Paper gives N for A only. Calibrated to the Fig. 7 gas temperature (T error 15 K, T₀ 580 K vs paper 575 K); scaling A by ore volume and ore size gives 6.6×10⁴"],
+  ["Throat below the stock line (A, D)", "none (L_t = 0)", "Fig. 5 starts the shaft at the stock line"],
+  ["Hearth, throat above the stock line", "not modelled; volume only", "The paper's model ends at the tuyere level"],
+  ["Wall loss (Eq. 83) for other shapes", "D_b = largest diameter, D₁ = diameter at the tuyeres", "Eq. 83 is written for the paper's shape"],
+  ["Operating data when the geometry changes", "not scaled", "Blast, solids flow and burden are separate inputs"],
   ["Coke and limestone particle numbers", "from Table 1 volumes", "Not given; N = 6(1 − ε)·vol. fraction/(πd³)"],
   ["Top H₂O fraction v₀", "shift equilibrium at T₀", "Not in Table 4"],
   ["Test gas, Fig. 2 refs. 21–22 / 23–24", "100% CO / 35% CO", "Not stated in the paper (validation only)"],
@@ -421,7 +426,7 @@ c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validatio
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
 c.push(B("python scripts/run_case_2d.py A (or D) — 2D model: CSV per cell, maps and profiles in results/; in the app, tab 2D model (r, z)."));
-c.push(B("python -m pytest -q tests — 18 checks: geometry, N₂/H/C balances, shift equilibrium, agreement with the paper's figures, and the 2D model (one column = 1D, conservation, radial effects)."));
+c.push(B("python -m pytest -q tests — 21 checks: geometry (sections, free profile, other shapes), N₂/H/C balances, shift equilibrium, agreement with the paper's figures, and the 2D model (one column = 1D, conservation, radial effects)."));
 
 const doc = new Document({
   creator: "bf-model", title: "1D and 2D Blast Furnace Model after Muchi (1967)",

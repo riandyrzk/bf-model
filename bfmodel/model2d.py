@@ -197,8 +197,11 @@ class Furnace2D:
         Rf = np.array([g.radius(z) for z in zf])
         Rc = np.array([g.radius(z) for z in self.zc])
         self.Rf, self.Rc = Rf, Rc
-        # row volume by Simpson (exact for the linear radius of each section)
-        Vrow = math.pi * self.dz / 6.0 * (Rf[:-1] ** 2 + 4 * Rc ** 2 + Rf[1:] ** 2)
+        # row volume, exact for a piecewise-linear profile (section corners may fall inside a row)
+        zz = np.union1d(np.linspace(0.0, g.H, 8 * nz + 1), g.zp)
+        Rz = np.interp(zz, g.zp, g.Dp) / 2
+        cum = np.r_[0.0, np.cumsum(math.pi * np.diff(zz) / 3 * (Rz[:-1] ** 2 + Rz[:-1] * Rz[1:] + Rz[1:] ** 2))]
+        Vrow = np.diff(np.interp(zf, zz, cum))
         self.V = Vrow[:, None] * self.af[None, :]
         self.Ah = math.pi * Rf[:, None] ** 2 * self.af[None, :]          # (nz+1, nr) horizontal faces
         self.Ar = 2 * math.pi * self.xi_f[None, 1:-1] * Rc[:, None] * self.dz   # (nz, nr-1) radial faces
@@ -683,12 +686,13 @@ class Furnace2D:
         data["G"] = rho * np.hypot(st["Nz"], st["Nr"])
         data["q3"] = ah * (st["T"] - st["t"])
         data["q4"] = q4
-        topgas = self._top_gas(st, flows)
+        topgas = self._top_gas(st, flows, Nout)
         meta = dict(name=self.case.get("name", ""), converged=converged, iterations=len(hist),
                     history=hist, seconds=time.time() - t_start, p_bottom=pb, top_gas=topgas,
                     gas_in=dict(gi, T=float(np.mean(self.T_in))), U=self.U, nr=self.nr, nz=self.nz,
                     dz=self.dz, m_ore=self.m_ore.tolist(), dp_col=self.dp_j.tolist(),
-                    Fs_col=self.Fs_j.tolist(), settings={k: v for k, v in self.s.items()})
+                    Fs_col=self.Fs_j.tolist(), volume_cells=float(self.V.sum()),
+                    volume_geometry=self.geo.volume(), H=self.geo.H, settings={k: v for k, v in self.s.items()})
         return Field2D(data, self.zc.copy(), self.xi_c.copy(), self.Rc.copy(), self.af.copy(), meta)
 
     def _cell_outflow(self, flows):
@@ -720,8 +724,11 @@ class Furnace2D:
         Nr = 0.5 * (fr[:, :-1] + fr[:, 1:])
         return Nz, Nr
 
-    def _top_gas(self, st, flows):
+    def _top_gas(self, st, flows, Nout=None):
         q = np.maximum(flows["top"], 0.0)
+        if Nout is not None:     # actual gas leaving (species march) shared as in the flow solution
+            Qf = np.maximum(self._cell_outflow(flows)[0], 1e-30)
+            q = q / Qf * Nout[0]
         tot = q.sum()
         out = {k: float(np.sum(q * st[k][0]) / tot) for k in ("T", "x", "y", "w", "v")}
         out["F"] = float(tot)

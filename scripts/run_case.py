@@ -2,6 +2,7 @@
 
     python scripts/run_case.py A
     python scripts/run_case.py D --closure fixed_T0 --dz 0.02
+    python scripts/run_case.py A --geo Lt=1.5 Ls=20 Db=10.5     # other geometry
 """
 from __future__ import annotations
 
@@ -52,16 +53,33 @@ def plot(prof, furnace, path, ncols=6):
     fig.savefig(path, dpi=110)
 
 
+def geometry_overrides(items):
+    """--geo D0=7.0 Lt=1.5 ...  or  --geo profile=0:6.7,1.5:6.7,20:10.6,22.5:10.6,26:9.2  (z:D pairs)"""
+    out = {}
+    for it in items or []:
+        k, v = it.split("=", 1)
+        if k == "profile":
+            pts = [p.split(":") for p in v.split(",")]
+            out["profile"] = {"z": [float(a) for a, _ in pts], "D": [float(b) for _, b in pts]}
+        else:
+            out[k] = float(v)
+    if out and "profile" not in out:
+        out["profile"] = None
+    return {"geometry": out} if out else None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("furnace", nargs="?", default="A")
     ap.add_argument("--closure", default=None, choices=["shoot_T0", "fixed_T0"])
     ap.add_argument("--dz", type=float, default=None)
     ap.add_argument("--out", default=str(ROOT / "results"))
+    ap.add_argument("--geo", nargs="*", metavar="KEY=VALUE",
+                    help="change the geometry: D0 Lt Ls Db Lb Lbosh D1 Lh Lt_above [m], or profile=z:D,z:D,...")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    prof = simulate(a.furnace, closure=a.closure, dz=a.dz)
+    prof = simulate(a.furnace, geometry_overrides(a.geo), closure=a.closure, dz=a.dz)
     tag = f"{a.furnace}_{prof.meta['closure']}"
     prof.to_csv(out / f"profile_{tag}.csv")
     plot(prof, a.furnace, out / f"profile_{tag}.png")

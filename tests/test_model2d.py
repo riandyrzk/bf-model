@@ -72,3 +72,14 @@ def test_less_ore_in_centre_heats_centre():
     i = int(np.argmin(abs(f.z - 12.0)))
     assert f["T"][i, 0] > f["T"][i, 3] + 50
     assert f["fs"][i, 0] > f["fs"][i, 3]
+
+
+def test_2d_other_geometry():
+    """The 2D model on a furnace given point by point (throat, wider belly)."""
+    geo = {"profile": {"z": [0.0, 1.5, 20.0, 22.5, 26.0], "D": [6.7, 6.7, 10.6, 10.6, 9.2]}}
+    f = simulate2d("A", overrides={"geometry": geo}, settings=dict(nr=4, dz=0.25))
+    assert f.meta["converged"]
+    assert f.z[-1] == pytest.approx(26.0 - 0.125, abs=0.01)
+    assert f.R[0] == pytest.approx(3.35, abs=1e-6)
+    V = f.meta["volume_cells"]
+    assert V == pytest.approx(f.meta["volume_geometry"], rel=1e-6)
