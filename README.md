@@ -186,6 +186,29 @@ Points in `validation/*.csv` were read by eye (about +/-0.5 m and +/-3% of axis 
 16 m and the Fig. 6 pressure curve were traced from the curve pixels. An earlier hand reading of
 CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 
+**6. Awaiting yann's approval (added Dec 18, 2026)**
+
+| # | Assumption | Where |
+|---|---|---|
+| 1 | 2D: solution loss and coke + steam happen at once above solid t = 1273 K (`t_solution_loss`); the kinetic R2 route is deferred (see future work) | list 3b |
+| 2 | Hearth and throat above the stock line are not modelled; they count only in the inner volume | list 3 |
+| 3 | Operating data (blast, solids flow, burden) are not scaled when the geometry changes | list 3 |
+| 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
+
+## Future work (pekerjaan berikutnya)
+
+The single list of what is still to be done; keep it current together with the assumptions above.
+
+1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed is too slow, so a validated rate is needed).
+2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
+3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
+4. **Cohesive zone**: shape and layer structure (softening-melting of ore layers, coke slits).
+5. **Raceway / tuyere zone**: the paper's Eqs. 90-92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.
+6. **Ore and coke layers with different void fractions**: permeability is what drives the radial gas distribution in a real furnace.
+7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
+8. **Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
+9. **Decide the four assumptions in list 6.**
+
 ## 2D axisymmetric model (r, z), Dec 2026
 
 `bfmodel/model2d.py` (`simulate2d("A")`) uses the same rates (`kinetics.py`), heats, gas-solid heat

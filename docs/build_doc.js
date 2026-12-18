@@ -396,6 +396,14 @@ c.push(table(["Item", "Value used", "Reason"], [
   ["Numerics", "0.2 m × R/8 cells, first-order upwind, Picard iteration with under-relaxation", "Converges in about 250 iterations (10–20 s)"],
 ], [2300, 3700, 3026]));
 
+c.push(H2("6.4 Awaiting yann's approval (added 18 Dec 2026)"));
+c.push(table(["#", "Assumption", "Where"], [
+  ["1", "2D: solution loss and coke + steam happen at once above solid t = 1273 K; kinetic R2 deferred (Section 8)", "6.3"],
+  ["2", "Hearth and throat above the stock line are not modelled; volume only", "6.1"],
+  ["3", "Operating data are not scaled when the geometry changes", "6.1"],
+  ["4", "Wall loss Eq. 83 for other shapes: D_b = largest diameter, D₁ = diameter at the tuyeres", "6.1"],
+], [600, 6900, 1526]));
+
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
 c.push(P("bfmodel/model2d.py uses the same rates, heats of reaction, gas–solid heat transfer (Eq. 81) and Ergun law (Eq. 74) as the 1D model, on rows of 0.2 m and 8 radial columns. Gas flows up in r and z along the pressure field of the vector Ergun law and takes the more permeable path; species are marched cell by cell with molar flows, so N₂, C, H and O are conserved exactly, and the water-gas shift is held at equilibrium in each cell. Solids descend in plug flow (one stream tube per column) and the ore/coke ratio can vary with radius. Gas and solid energy are solved together, with the wall loss at the outer ring."));
@@ -417,7 +425,18 @@ c.push(B("**Temperature of B.F. D depends on an assumed value.** N for B.F. D is
 c.push(B("**Limestone** now decomposes at about 19 m (A) and 17.7 m (D), close to the paper."));
 c.push(B("**Pressure drop depends on a calibrated value.** Eq. 74 and its constants match the paper. ε = 0.30 (one value for both furnaces) reproduces the tuyere pressure and the traced Fig. 6 pressure curve within 0.03 kg/cm². With 0.40 it was 2.1 kg/cm²."));
 c.push(B("**Solution-loss kinetics (R2) cannot be validated** from the paper and, as printed, are almost inactive; the closure carries the reaction."));
-c.push(B("**Possible next steps:** implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K; in the 2D model, a cohesive zone with ore/coke layers of different void, a raceway gas inlet near the wall, and parameters for an Indonesian furnace and burden."));
+c.push(H2("8.1 Future work (pekerjaan berikutnya)"));
+[
+  "**Kinetic solution loss in 2D** (deferred by yann, 18 Dec): replace the 1273 K switch by R2/R6 kinetics; k₂ as printed is too slow, so a validated rate is needed.",
+  "**Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.",
+  "**Validate the wall heat loss for other shapes:** Eq. 83 was written for the paper's furnaces.",
+  "**Cohesive zone:** shape and layer structure (softening–melting of ore layers, coke slits).",
+  "**Raceway / tuyere zone:** the paper's Eqs. 90–92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.",
+  "**Ore and coke layers with different void fractions:** permeability drives the radial gas distribution in a real furnace.",
+  "**Indonesian burden and furnace data:** ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
+  "**Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall-loss distribution, solution-loss temperature.",
+  "**Decide the four assumptions in Section 6.4.**",
+].forEach(t => c.push(B(t)));
 
 // 8 reproduce
 c.push(H1("9. How to reproduce"));
