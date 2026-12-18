@@ -74,7 +74,7 @@ function figure(file, caption, widthIn = 6.2) {
 
 // ---------- content
 const c = [];
-c.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("1D Blast Furnace Model after Muchi (1967)")] }));
+c.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("1D and 2D Blast Furnace Model after Muchi (1967)")] }));
 c.push(P("**Reactions, assumptions and validation**", { alignment: AlignmentType.LEFT }));
 c.push(P("Prepared for yann · Model version: GitHub riandyrzk/bf-model, main branch · 8 December 2026"));
 c.push(P("Reference: I. Muchi, “Mathematical Model of Blast Furnace”, ~Transactions ISIJ~ 7 (1967) 223–237. Equation, table and figure numbers in this document refer to that paper unless stated otherwise."));
@@ -341,6 +341,7 @@ c.push(table(["Item", "Value used", "Type and how chosen"], [
   ["Bed void fraction ε (A and D)", "0.30", "Calibrated to the tuyere pressure of Figs. 6–7"],
   ["Ore particles N, furnace D", "6.0×10⁴ m⁻³", "Calibrated to the Fig. 7 gas temperature"],
   ["Fig. 2 test gas, refs. 23–24", "35% CO / 65% N₂", "Calibrated (validation only); not stated in the paper"],
+  ["2D model only", "t_solution_loss 1273 K, plug-flow descent, radial dispersion, …", "Assumed, not calibrated; full list in Section 6.3"],
   ["Points from Figs. 1–3, 6–7", "validation/*.csv", "Read by eye (±0.5 m, ±3% of axis); CO below 16 m and the Fig. 6 pressure traced from curve pixels"],
 ], [2900, 2600, 3526]));
 c.push(gap());
@@ -375,24 +376,55 @@ c.push(table(["Item", "What the model does", "Why"], [
   ["D_CO above 848 K", "T^1.78 instead of printed T²", "Likely misprint; T² puts the shaft 100–300 K too cold"],
 ], [2300, 3200, 3526]));
 
-// 7 gaps
-c.push(H1("7. Known gaps and next steps"));
+// 6.3 2D assumptions
+c.push(H2("6.3 Assumptions of the 2D model (model2d block; not used by the 1D model)"));
+c.push(table(["Item", "Value used", "Reason"], [
+  ["Gas at tuyere level", "From the blast: O₂ → CO, moisture → CO + H₂, all hydrogen ψ (as in 1D) as H₂; T = 2200 K; uniform pressure over the section", "Raceway not modelled. Humidity from Table 2 (A 22.5, D 35.5 g/Nm³)"],
+  ["Solution loss / steam closure", "Above t = 1273 K (1000 °C) coke gasifies all CO₂ and H₂O in the cell; switch spread over 20 K", "In 1D the closure starts where CO₂ runs out (t = 1220 K for A, 1323 K for D); 2D needs a local rule"],
+  ["Melting R1 → R3", "Spread over t_melt ± 10 K", "A sharp switch makes the iteration oscillate on a 0.2 m grid"],
+  ["Burden descent", "Plug flow along r/R = const, uniform velocity", "No solid-flow model yet"],
+  ["Radial burden distribution", "Ore share vs r/R (total kept); coke fills the rest; N, c_H0 ∝ ore share; N_c ∝ coke share; d_p from Sauter mean; limestone and ε uniform", "Simplest link between charging pattern and the paper's parameters"],
+  ["Wall heat loss", "U from Eq. 83 (as 1D) on the gas of the outer ring", "Heat leaves through the wall"],
+  ["Radial heat dispersion", "Gas Pe_r = 10; burden 5 kcal/(m h K)", "Typical packed-bed values"],
+  ["Gas flow", "Eq. 74 in vector form, moles conserved; small grid non-orthogonality ignored", "Gas chooses its path by permeability"],
+  ["Heat of R1/R5 in a cell crossing f_s = 0.111 or 0.333", "Conversion-weighted mean of the stage heats", "Avoids a jump between iterations"],
+  ["Numerics", "0.2 m × R/8 cells, first-order upwind, Picard iteration with under-relaxation", "Converges in about 250 iterations (10–20 s)"],
+], [2300, 3700, 3026]));
+
+// 7 2D model
+c.push(H1("7. 2D axisymmetric model (r, z)"));
+c.push(P("bfmodel/model2d.py uses the same rates, heats of reaction, gas–solid heat transfer (Eq. 81) and Ergun law (Eq. 74) as the 1D model, on rows of 0.2 m and 8 radial columns. Gas flows up in r and z along the pressure field of the vector Ergun law and takes the more permeable path; species are marched cell by cell with molar flows, so N₂, C, H and O are conserved exactly, and the water-gas shift is held at equilibrium in each cell. Solids descend in plug flow (one stream tube per column) and the ore/coke ratio can vary with radius. Gas and solid energy are solved together, with the wall loss at the outer ring."));
+c.push(P("Boundaries are placed where material enters: solids at the stock line, gas at tuyere level with the blast composition and 2200 K. There is no shooting on T₀: the top gas temperature and composition are results, which makes Table 4 a real check (the 1D model takes the top gas from Table 4)."));
+c.push(table(["Quantity (cross-section mean)", "B.F. (A) 2D / 1D / paper", "B.F. (D) 2D / 1D / paper"], [
+  ["Top gas T₀ [K]", "617 / 600 / 572", "601 / 578 / 575"],
+  ["Top CO / CO₂", "0.242 / 0.182 vs paper 0.239 / 0.184", "0.242 / 0.192 vs paper 0.224 / 0.198"],
+  ["Gas T, mean |error| vs figure", "53 K / 27 K", "48 K / 14 K"],
+  ["Pressure at tuyeres [kg/cm² abs]", "3.00 / 2.96 / 2.96", "2.83 / 2.76 / 2.83"],
+], [3326, 2850, 2850]));
+c.push(P("The centre runs about 100 K hotter than the 1D profile and the outer ring (wall loss) 200–300 K colder. With one radial column and the 1D tuyere gas as inlet the 2D model reproduces the 1D profiles (top gas within 25 K and 0.01). Less ore in the centre makes the centre hotter and better reduced."));
+c.push(...figure("maps_A_2d.png", "Figure 10. B.F. (A), 2D model: maps over the furnace section (mirrored about the axis).", 6.2));
+c.push(...figure("profiles_D_2d.png", "Figure 11. B.F. (D), 2D model: cross-section means against the 1D model and Fig. 7, and radial profiles.", 6.3));
+c.push(P("Not modelled yet: shape and layer structure of the cohesive zone, deadman and raceway, ore and coke layers with different void, solid flow other than plug flow, radial gas inlet profile."));
+
+// 8 gaps
+c.push(H1("8. Known gaps and next steps"));
 c.push(B("**Temperature of B.F. D depends on an assumed value.** N for B.F. D is calibrated (6.0×10⁴), not given in the paper. With 7.62×10⁴ the lower shaft runs about 100–200 K cold. A k₂ larger than printed was also tested: it lowers CO in the shaft but cools the furnace and leaves CO₂ and unreduced FeO at the tuyeres, while k₂ as printed gives a tuyere gas (CO 0.35, H₂ 0.03 for D) close to what the blast gives (about CO 0.36, H₂ 0.034). So k₂ stays as printed."));
 c.push(B("**Limestone** now decomposes at about 19 m (A) and 17.7 m (D), close to the paper."));
 c.push(B("**Pressure drop depends on a calibrated value.** Eq. 74 and its constants match the paper. ε = 0.30 (one value for both furnaces) reproduces the tuyere pressure and the traced Fig. 6 pressure curve within 0.03 kg/cm². With 0.40 it was 2.1 kg/cm²."));
 c.push(B("**Solution-loss kinetics (R2) cannot be validated** from the paper and, as printed, are almost inactive; the closure carries the reaction."));
-c.push(B("**Possible next steps:** implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K, and then extend to a 2D axisymmetric model using the existing local rate functions and the geometry's radius(z)."));
+c.push(B("**Possible next steps:** implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K; in the 2D model, a cohesive zone with ore/coke layers of different void, a raceway gas inlet near the wall, and parameters for an Indonesian furnace and burden."));
 
 // 8 reproduce
-c.push(H1("8. How to reproduce"));
+c.push(H1("9. How to reproduce"));
 c.push(P("From the repository folder (see README.md):"));
 c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validation tab and Reaction validation (R1–R7) tab."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
-c.push(B("python -m pytest -q tests — 13 checks: geometry, N₂/H/C balances, shift equilibrium, agreement with the paper's figures."));
+c.push(B("python scripts/run_case_2d.py A (or D) — 2D model: CSV per cell, maps and profiles in results/; in the app, tab 2D model (r, z)."));
+c.push(B("python -m pytest -q tests — 18 checks: geometry, N₂/H/C balances, shift equilibrium, agreement with the paper's figures, and the 2D model (one column = 1D, conservation, radial effects)."));
 
 const doc = new Document({
-  creator: "bf-model", title: "1D Blast Furnace Model after Muchi (1967)",
+  creator: "bf-model", title: "1D and 2D Blast Furnace Model after Muchi (1967)",
   styles: {
     default: { document: { run: { font: FONT, size: 22 } } },
     paragraphStyles: [

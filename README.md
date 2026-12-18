@@ -1,4 +1,4 @@
-# 1D blast furnace model (after Muchi, 1967)
+# 1D and 2D blast furnace model (after Muchi, 1967)
 
 A steady-state, one-dimensional model of the blast furnace from the stock line to the
 tuyere level, built from I. Muchi, *Mathematical Model of Blast Furnace*,
@@ -14,6 +14,7 @@ pip install -r requirements.txt
 
 streamlit run app/streamlit_app.py      # interactive app in the browser
 python scripts/run_case.py A            # CSV + PNG in results/, prints validation
+python scripts/run_case_2d.py A         # 2D model: CSV per cell + maps in results/
 python -m pytest -q tests               # checks
 ```
 
@@ -53,11 +54,15 @@ bfmodel/kinetics.py      local rates R1..R7 (cell-local, reusable in 2D/3D)
 bfmodel/properties.py    gas/solid properties (Eqs. 7, 74-81)
 bfmodel/geometry.py      furnace profile; has radius(z) and mesh_rz() for 2D
 bfmodel/model1d.py       1D balances, Runge-Kutta-Gill integrator, top-boundary closure
+bfmodel/model2d.py       2D axisymmetric (r, z) model: Ergun gas flow, species march, coupled energy
+bfmodel/plot2d.py        maps and profiles of a 2D result (matplotlib)
 bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
-app/streamlit_app.py     interactive display
+app/streamlit_app.py     interactive display (app/tab2d.py: the 2D tab)
+scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_case.py      command-line run, CSV + PNG
 tests/test_model.py      geometry, N2/H/C balances, shift equilibrium, paper agreement
+tests/test_model2d.py    2D: one column = 1D, conservation, paper agreement, radial effects
 ```
 
 To add a furnace, copy `data/furnace_A.yaml` to `data/furnace_<name>.yaml` and edit it;
@@ -123,6 +128,21 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Top H2O fraction v0 | shift equilibrium at T0 | Not in Table 4 |
 | Fig. 3 test gas; mineral densities (validation only) | no CO2; hematite 5240, calcite 2710 kg/m3 | Not stated |
 
+**3b. Assumptions of the 2D model only** (`model2d:` block in `data/furnace_*.yaml`; the 1D model does not use them)
+
+| Item | Value | Reason |
+|---|---|---|
+| Gas at tuyere level | from the blast: O2 -> CO, moisture -> CO + H2, all hydrogen (psi, as in 1D) as H2; T = T_m = 2200 K, uniform pressure over the section | Raceway not modelled. Moisture from Table 2 humidity (A 22.5, D 35.5 g/Nm3) |
+| Solution loss / steam closure | above t = 1273 K (1000 C) coke gasifies all CO2 and H2O in the cell; switch spread over 20 K | In 1D the closure zone starts where CO2 runs out (t = 1220 K A, 1323 K D); a 2D model needs a local rule |
+| Melting (R1 -> R3) | spread over t_melt +/- 10 K | Sharp switch makes the iteration oscillate on a 0.2 m grid |
+| Burden descent | plug flow along r/R = const, uniform velocity (`descent_profile`) | No solid-flow model yet |
+| Radial burden distribution | `ore_profile`: ore share vs r/R (total ore kept); coke fills the rest; N_ore, cH0 scale with ore share, N_coke with coke share; dp from the Sauter mean; limestone and void (0.30) uniform | Simplest link between charging pattern and the paper's parameters |
+| Wall heat loss | U from Eq. 83 (as 1D), applied to the gas of the outer ring only | Heat leaves through the wall |
+| Radial heat dispersion | gas: Pe_r = 10 (k = C G dp/10); burden: 5 kcal/m hr K | Typical packed-bed values |
+| Gas flow | Eq. 74 (Ergun) in vector form, total moles conserved; small grid non-orthogonality ignored | Gas chooses its path by permeability |
+| Heat of R1/R5 when a cell crosses fs = 0.111 or 0.333 | conversion-weighted mean of the stage heats | Avoids a jump between iterations |
+| Numerics | 0.2 m x R/8 cells, first-order upwind, Picard iteration with under-relaxation | Converges in ~250 iterations, 10-20 s |
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -143,13 +163,41 @@ Points in `validation/*.csv` were read by eye (about +/-0.5 m and +/-3% of axis 
 16 m and the Fig. 6 pressure curve were traced from the curve pixels. An earlier hand reading of
 CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 
-## Extending to 2D / 3D
+## 2D axisymmetric model (r, z), Dec 2026
 
-The physics is split from the transport: `kinetics.py` and `Furnace1D.sources()` give
-local rates and heat/mass sources for one state; `model1d.py` only does the 1D plug-flow
-integration. A 2D axisymmetric model can reuse the rates per cell and the geometry's
-`radius(z)` / `mesh_rz()`, adding radial gas distribution (e.g. Ergun vector form) and
-solid descent profiles.
+`bfmodel/model2d.py` (`simulate2d("A")`) uses the same rates (`kinetics.py`), heats, gas-solid heat
+transfer (Eq. 81) and Ergun law (Eq. 74) as the 1D model, on a grid of rows (dz = 0.2 m) and radial
+columns (8 columns of equal width in r/R). What is new:
+
+* **Gas** flows up in r and z. The pressure field follows Ergun in vector form with total moles
+  conserved, so gas takes the more permeable path. Species are marched cell by cell in flow order
+  with molar flows (N2, C, H, O conserved exactly), with the water-gas shift at equilibrium in each cell.
+* **Solids** descend in plug flow, one stream tube per column; the ore/coke ratio can vary with radius.
+* **Heat**: gas and solid energy solved together, wall loss at the outer ring, radial dispersion.
+* **Boundaries where the material enters**: solids at the stock line, gas at tuyere level (blast
+  composition, 2200 K). No shooting on T0: the top gas temperature and composition are results.
+* Solution: Picard iteration from the 1D solution, rates under-relaxed, reaction heat partly implicit.
+
+Settings are in the `model2d:` block of each furnace file (assumptions in list 3b above). Run it with
+`python scripts/run_case_2d.py A` (maps and profiles in `results/`) or in the app, tab **2D model (r, z)**.
+
+Results with the default data (radially uniform burden), cross-section means:
+
+| | B.F. (A) 2D | 1D | paper | B.F. (D) 2D | 1D | paper |
+|---|---|---|---|---|---|---|
+| Top gas T0 [K] | 617 | 600 | 572 | 601 | 578 | 575 |
+| Top CO / CO2 | 0.242 / 0.182 | (given) | 0.239 / 0.184 | 0.242 / 0.192 | (given) | 0.224 / 0.198 |
+| Gas T, mean abs. error vs figure | 53 K | 27 K | | 48 K | 14 K | |
+| Pressure at tuyeres [kg/cm2] | 3.00 | 2.96 | 2.96 | 2.83 | 2.76 | 2.83 |
+
+The 2D model predicts the top gas from the blast, which the 1D model takes from Table 4, so its
+agreement with Table 4 is a real check. The centre runs ~100 K hotter than the 1D profile and the outer
+ring (wall loss) 200-300 K colder. Checks (`tests/test_model2d.py`): one column fed with the 1D tuyere
+gas reproduces the 1D profiles (top gas within 25 K and 0.01; fs within 0.04); N2 and H conserved;
+less ore in the centre makes the centre hotter and better reduced.
+
+Not modelled yet: cohesive zone shape and its layer structure, deadman and raceway, ore/coke
+layers with different void, solid flow other than plug flow, radial gas inlet profile.
 
 ## Checking R1 (indirect reduction by CO) on its own
 

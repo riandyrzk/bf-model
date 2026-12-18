@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bfmodel import available_furnaces, load_case, simulate  # noqa: E402
 from bfmodel.validation import compare, load_paper_points  # noqa: E402
 
-st.set_page_config(page_title="Blast furnace 1D model (Muchi 1967)", layout="wide")
+st.set_page_config(page_title="Blast furnace 1D/2D model (Muchi 1967)", layout="wide")
 
 # ----------------------------------------------------------------------------- sidebar
 st.sidebar.title("Inputs")
@@ -151,7 +151,8 @@ def figure(panels, height=650):
 
 fig_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view",
                 "Temperatures and conversion", "Gas composition", "Reaction rates",
-                "Pressure, density, flow", "Validation", "Reaction validation (R1-R7)", "Data"])
+                "Pressure, density, flow", "Validation", "Reaction validation (R1-R7)", "Data",
+                "2D model (r, z)"])
 
 with fig_tab:
     import figure6
@@ -263,3 +264,7 @@ with tabs[5]:
 with tabs[6]:
     st.dataframe(df, hide_index=True, height=500)
     st.download_button("Download profile CSV", df.to_csv(index=False).encode(), f"profile_{furnace}.csv")
+
+with tabs[7]:
+    import tab2d
+    tab2d.render(furnace, overrides, kin_over, df)

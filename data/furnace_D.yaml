@@ -32,6 +32,9 @@ operation:
   T_tuyere_gas: 2200.0    # mean gas temperature at tuyere level [K]: shooting target and wall U (Eq. 83); read from Fig. 7  # ASSUMED
   Twi: 301.0              # cooling water inlet [K] (28 C), Table 2
   Twe: 305.0              # cooling water exit [K] (32 C), Table 2
+  Fb_wet: 2962.0            # blast volume incl. moisture [Nm3/min], Table 2 ("Blast factors")
+  humidity: 35.5          # blast humidity [g/Nm3], Table 2 (used by the 2D model for the gas at tuyere level)
+  oil: 0              # oil injected [g/Nm3], Table 2 (not used; its hydrogen is in the top-gas H2)
   sum_latent: 18.32e6     # sum F_mi L_fi, heat of fusion of charge [kcal/hr], Table 2
 
 burden:
@@ -64,3 +67,20 @@ options:
   shift_mode: consistent  # "paper": Eq. (77) adjusts w only; "consistent": also adjusts CO, CO2, H2O
   latent_heat_plateau: false         # hold t at t_melt until sum_latent is absorbed (not in paper)
   r5_in_melt: false       # keep H2 reduction active above t_melt
+
+model2d:                  # 2D axisymmetric model (bfmodel/model2d.py); not used by the 1D model
+  nr: 8                   # radial columns (equal width in r/R)
+  dz: 0.2                 # row height [m]
+  bosh_gas: blast         # gas at tuyere level from the blast: O2 -> CO, moisture -> CO + H2, all H as H2
+  t_solution_loss: 1273.0 # [K] above this solid temperature coke gasifies all CO2 and H2O at once  # ASSUMED (1000 C)
+  Pe_r_heat: 10.0         # radial Peclet number of gas heat dispersion  # ASSUMED
+  k_solid_eff: 5.0        # effective radial conductivity of the burden [kcal/m hr K]  # ASSUMED
+  ore_profile:            # burden distribution: relative ore share vs r/R (1 everywhere = uniform, like 1D)
+    r:   [0.0, 1.0]
+    rel: [1.0, 1.0]
+  descent_profile:        # relative burden descent velocity vs r/R  # ASSUMED uniform
+    r:   [0.0, 1.0]
+    rel: [1.0, 1.0]
+  gas_T_profile:          # relative gas temperature at tuyere level vs r/R  # ASSUMED uniform
+    r:   [0.0, 1.0]
+    rel: [1.0, 1.0]
