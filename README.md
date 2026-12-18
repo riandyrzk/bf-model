@@ -85,6 +85,12 @@ python scripts/run_case.py A --geo Lt=1.5 Ls=20 Db=10.5
 python scripts/run_case_2d.py A --geo profile=0:6.7,1.5:6.7,20:10.6,22.5:10.6,26:9.2
 ```
 
+**Shaft and bosh angles.** The shaft angle omega1 (tan omega1 = Ls / ((Db - D0)/2)) and the bosh angle
+omega2 (tan omega2 = Lbosh / ((Db - D1)/2)), both from the horizontal as in the paper, can be set
+directly in the sidebar ("Shaft set by" / "Bosh set by"). With an angle, either the height or the
+diameter is computed (the app shows which value was computed); `bfmodel.geometry.apply_angles` does
+the same in code. The paper's furnaces: A 85.0 / 81.9 deg, D 84.6 / 81.5 deg.
+
 The operating data (blast, solids flow, burden) are not scaled with the geometry: for another furnace,
 change them as well or make a new data file.
 

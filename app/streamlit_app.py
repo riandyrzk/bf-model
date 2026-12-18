@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfmodel import available_furnaces, load_case, simulate  # noqa: E402
 from bfmodel.validation import compare, load_paper_points  # noqa: E402
+from bfmodel.geometry import ShaftGeometry, apply_angles  # noqa: E402
 
 st.set_page_config(page_title="Blast furnace 1D/2D model (Muchi 1967)", layout="wide")
 
@@ -60,17 +61,51 @@ with st.sidebar.expander("Furnace geometry"):
         pts = pts.dropna().sort_values("z below stock line [m]")
         geo_over = {"profile": {"z": [float(v) for v in pts.iloc[:, 0]], "D": [float(v) for v in pts.iloc[:, 1]]}}
     else:
+        g0 = ShaftGeometry.from_dict(geo0)
         g_D0 = st.slider("Throat / stock-line diameter D0 [m]", 3.0, 15.0, float(geo0["D0"]), 0.05)
         g_Lt = st.slider("Throat height below stock line [m]", 0.0, 5.0, float(geo0.get("Lt", 0.0)), 0.05)
-        g_Ls = st.slider("Shaft height [m]", 5.0, 30.0, float(geo0["Ls"]), 0.05)
-        g_Db = st.slider("Belly diameter Db [m]", 4.0, 20.0, float(geo0["Db"]), 0.05)
+        sh_mode = st.radio("Shaft set by", ["height and diameters", "angle → shaft height",
+                                            "angle → belly diameter"], key="geo_sh_mode",
+                           help="Shaft angle ω1 from the horizontal: tan ω1 = Ls / ((Db − D0)/2). "
+                                "With an angle, the chosen dimension is computed (shown below).")
+        sh_ang = None
+        if sh_mode != "height and diameters":
+            sh_ang = st.slider("Shaft angle ω1 [°]", 70.0, 89.5, round(g0.omega1_deg, 1), 0.1)
+        g_Ls = float(geo0["Ls"]) if sh_mode == "angle → shaft height" else \
+            st.slider("Shaft height [m]", 5.0, 30.0, float(geo0["Ls"]), 0.05)
+        g_Db = float(geo0["Db"]) if sh_mode == "angle → belly diameter" else \
+            st.slider("Belly diameter Db [m]", 4.0, 20.0, float(geo0["Db"]), 0.05)
         g_Lb = st.slider("Belly height [m]", 0.0, 6.0, float(geo0["Lb"]), 0.05)
-        g_Lbo = st.slider("Bosh height [m]", 0.5, 8.0, float(geo0["Lbosh"]), 0.05)
-        g_D1 = st.slider("Tuyere / hearth diameter D1 [m]", 3.0, 18.0, float(geo0["D1"]), 0.05)
+        bo_mode = st.radio("Bosh set by", ["height and diameters", "angle → bosh height",
+                                           "angle → tuyere diameter"], key="geo_bo_mode",
+                           help="Bosh angle ω2 from the horizontal: tan ω2 = Lbosh / ((Db − D1)/2).")
+        bo_ang = None
+        if bo_mode != "height and diameters":
+            bo_ang = st.slider("Bosh angle ω2 [°]", 60.0, 89.5, round(g0.omega2_deg, 1), 0.1)
+        g_Lbo = float(geo0["Lbosh"]) if bo_mode == "angle → bosh height" else \
+            st.slider("Bosh height [m]", 0.5, 8.0, float(geo0["Lbosh"]), 0.05)
+        g_D1 = float(geo0["D1"]) if bo_mode == "angle → tuyere diameter" else \
+            st.slider("Tuyere / hearth diameter D1 [m]", 3.0, 18.0, float(geo0["D1"]), 0.05)
         g_Lh = st.slider("Hearth height below tuyeres [m] (volume only)", 0.0, 8.0, float(geo0.get("Lh", 0.0)), 0.05)
         g_Lta = st.slider("Throat above stock line [m] (volume only)", 0.0, 5.0, float(geo0.get("Lt_above", 0.0)), 0.05)
         geo_over = {"D0": g_D0, "Lt": g_Lt, "Ls": g_Ls, "Db": g_Db, "Lb": g_Lb, "Lbosh": g_Lbo, "D1": g_D1,
                     "Lh": g_Lh, "Lt_above": g_Lta, "profile": None}
+        geo_over = apply_angles(geo_over, sh_ang, "Db" if sh_mode.endswith("diameter") else "Ls",
+                                bo_ang, "D1" if bo_mode.endswith("diameter") else "Lbosh")
+        derived = []
+        if sh_ang is not None:
+            derived.append(f"shaft height {geo_over['Ls']:.2f} m" if sh_mode.endswith("height")
+                           else f"belly diameter {geo_over['Db']:.2f} m")
+        if bo_ang is not None:
+            derived.append(f"bosh height {geo_over['Lbosh']:.2f} m" if bo_mode.endswith("height")
+                           else f"tuyere diameter {geo_over['D1']:.2f} m")
+        if derived:
+            st.info("Computed from the angle: " + ", ".join(derived))
+        bad = [k for k in ("Ls", "Db", "Lbosh", "D1") if geo_over[k] <= 0]
+        if bad or geo_over["Db"] < max(geo_over["D0"], geo_over["D1"]) - 1e-9:
+            st.error("This angle gives an impossible shape (belly narrower than throat or tuyeres, or a "
+                     "negative height). Change the angle or the diameters.")
+            geo_over = {k: geo0[k] for k in geo_over if k in geo0} | {"profile": None}
 
 with st.sidebar.expander("Top gas composition"):
     x0 = st.slider("CO  x0", 0.10, 0.40, float(top["x0"]), 0.001)

@@ -147,3 +147,32 @@ class ShaftGeometry:
         z = np.r_[-self.Lt_above, self.zp, self.H + self.Lh] if (self.Lt_above or self.Lh) else self.zp
         D = np.r_[self.Dp[0], self.Dp, self.Dp[-1]] if (self.Lt_above or self.Lh) else self.Dp
         return z, D / 2
+
+
+def apply_angles(d: dict, shaft_angle: float | None = None, shaft_derive: str = "Ls",
+                 bosh_angle: float | None = None, bosh_derive: str = "Lbosh") -> dict:
+    """Set the shaft and/or bosh angle (degrees from the horizontal, paper's omega_1, omega_2)
+    and compute the dependent dimension.
+
+    shaft: tan(omega_1) = Ls / ((Db - D0) / 2); shaft_derive "Ls" (height) or "Db" (belly diameter).
+    bosh:  tan(omega_2) = Lbosh / ((Db - D1) / 2); bosh_derive "Lbosh" (height) or "D1" (tuyere diameter).
+    The shaft is applied first, so a derived Db is used by the bosh. Returns a new dict.
+    """
+    g = dict(d)
+    if shaft_angle is not None:
+        t = math.tan(math.radians(shaft_angle))
+        if shaft_derive == "Ls":
+            g["Ls"] = t * (g["Db"] - g["D0"]) / 2
+        elif shaft_derive == "Db":
+            g["Db"] = g["D0"] + 2 * g["Ls"] / t
+        else:
+            raise ValueError("shaft_derive must be 'Ls' or 'Db'")
+    if bosh_angle is not None:
+        t = math.tan(math.radians(bosh_angle))
+        if bosh_derive == "Lbosh":
+            g["Lbosh"] = t * (g["Db"] - g["D1"]) / 2
+        elif bosh_derive == "D1":
+            g["D1"] = g["Db"] - 2 * g["Lbosh"] / t
+        else:
+            raise ValueError("bosh_derive must be 'Lbosh' or 'D1'")
+    return g

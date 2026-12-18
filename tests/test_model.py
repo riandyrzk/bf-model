@@ -108,3 +108,17 @@ def test_other_geometry_runs():
     assert p.meta["status"] == "ok"
     assert p.meta["H"] == pytest.approx(1.5 + 20.0 + 2.5 + 3.5)
     assert p["T"][-1] == pytest.approx(2200.0, abs=40.0)
+
+
+def test_apply_angles_round_trip():
+    """Setting the paper's own shaft/bosh angles gives back the same dimensions."""
+    from bfmodel.geometry import ShaftGeometry, apply_angles
+    case, _ = load_case("A")
+    d = {k: case["geometry"][k] for k in ("D0", "Db", "D1", "Ls", "Lb", "Lbosh")}
+    g = ShaftGeometry.from_dict(d)
+    for sd, bd in (("Ls", "Lbosh"), ("Db", "D1")):
+        e = apply_angles(d, g.omega1_deg, sd, g.omega2_deg, bd)
+        for k in d:
+            assert e[k] == pytest.approx(d[k], rel=1e-9)
+    e = apply_angles(d, 85.0, "Ls")
+    assert ShaftGeometry.from_dict(e).omega1_deg == pytest.approx(85.0)
