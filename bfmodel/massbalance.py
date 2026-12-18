@@ -110,11 +110,16 @@ class MassBalance:
         return rows
 
 
-def compute(case: dict, top_gas: dict | None = None, observed: bool = False) -> MassBalance:
+def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
+            predicted: bool = False, eta_H2: float = 0.0) -> MassBalance:
     """Mass balance from the ``mass_balance`` block of a furnace case.
 
     top_gas: optional {"F": Nm3/hr, "x", "y", "w", "v"} from a model run (replaces Table 4).
     observed: use the observed top gas, hot metal and slag of Table 4 instead of the calculated ones.
+    predicted: compute hot metal, slag and top gas from the inputs by element balances
+        (see ``_predict_outputs``) instead of taking them from Table 4. Use this when inputs are varied.
+    eta_H2: share of the hydrogen that leaves the top as H2O (predicted mode only; 0 = all as H2,
+        which matches the dry top-gas analysis of Table 4).
     """
     mb = case["mass_balance"]
     inp, out, comp = mb["inputs"], mb["outputs"], mb["compositions"]
@@ -133,13 +138,15 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False) -> 
     h2o = inp["Vb"] * Fb / 1e3
     add("Blast moisture", "in", h2o, {"H": h2o * frac("H2O", "H"), "O": h2o * frac("H2O", "O")},
         f"{inp['Vb']} g/Nm3")
-    ore_el, ore_an = oxide_elements(comp["ore"])
     split = mb.get("ore_split") or {"ore": 1.0}
     tot_split = sum(split.values())
     labels = {"sinter": "Sinter", "lump_ore": "Lump ore", "pellet": "Pellet"}
     for k, v in split.items():
-        m = inp["ore"] * v / tot_split
-        add(labels.get(k, k), "in", m, {e: m * f for e, f in ore_el.items()}, "same analysis as ore (Table 5)", ore_an)
+        m = inp["ore"] * v / tot_split if tot_split > 0 else 0.0
+        own = k in comp                     # own analysis given (e.g. Indonesian pellet); else the ore of Table 5
+        o_el, o_an = oxide_elements(comp[k] if own else comp["ore"])
+        add(labels.get(k, k), "in", m, {e: m * f for e, f in o_el.items()},
+            "own analysis" if own else "same analysis as ore (Table 5)", o_an)
     c_el, c_an = oxide_elements(comp["coke"])
     add("Coke", "in", inp["coke"], {e: inp["coke"] * f for e, f in c_el.items()}, "", c_an)
     m_el, m_an = oxide_elements(comp["mn_ore"])
@@ -158,6 +165,13 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False) -> 
     oil = inp.get("oil", 0.0)
     add("Injected oil", "in", oil, {"C": oil * comp["oil"]["C"], "H": oil * comp["oil"]["H"]}, "",
         comp["oil"]["C"] + comp["oil"]["H"])
+    pci = inp.get("pci", 0.0)
+    if pci > 0:
+        p_el, p_an = oxide_elements(comp.get("pci", {}))
+        add("PCI (coal)", "in", pci, {e: pci * f for e, f in p_el.items()}, "analysis from the user / plant", p_an)
+
+    if predicted:
+        return _predict_outputs(S, mb, eta_H2)
 
     # ---------------- outputs
     if top_gas is not None:
@@ -216,3 +230,77 @@ def sankey_data(b: MassBalance):
     if gap < 0:
         src.append(fz), tgt.append(len(nodes) - 1), val.append(-gap / 1e3)
     return nodes, src, tgt, val
+
+
+def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBalance:
+    """Outputs from the inputs by element balances (used when the inputs are varied).
+
+    Fixed by the data file (Table 3, Table 1, Table 5): dust rate and analysis, hot metal analysis.
+      hot metal  = (Fe in - Fe in dust) / Fe fraction of the hot metal (no FeO in slag)
+      slag       = CaO, MgO, Al2O3, TiO2 from Ca, Mg, Al, Ti in - dust;
+                   SiO2 and MnO from Si, Mn in - hot metal - dust;
+                   plus the unanalysed part of the solid charge (coke ash, LOI, ...), shown as "not analysed"
+      top gas    = C in - hot metal - dust; all N and H; O in - slag - dust.
+                   CO/CO2 follow from the C and O balances; H2O = eta_H2 * H.
+    The total then closes by construction; a negative stream (inputs that cannot make the hot
+    metal analysis) is reported in meta["warnings"].
+    """
+    out, comp = mb["outputs"], mb["compositions"]
+    ins = [s for s in S if s.kind == "in"]
+    tot = {e: sum(s.elements.get(e, 0.0) for s in ins) for e in ELEMENTS}
+    unan = sum(s.mass - sum(s.elements.values()) for s in ins)   # mass of the solids not covered by analyses
+    warn = []
+    d_el, _ = oxide_elements(comp["dust"])
+    dust = out["dust"]
+    dust_el = {e: dust * f for e, f in d_el.items()}
+    rest = {e: tot[e] - dust_el.get(e, 0.0) for e in ELEMENTS}
+    unan -= dust - sum(dust_el.values())     # the dust also carries part of the unanalysed mass
+
+    hmc = comp["hot_metal"]
+    hm = max(rest["Fe"], 0.0) / hmc["Fe"]
+    hm_el = {e: hm * f for e, f in hmc.items() if e in ELEMENTS}
+    hm = sum(hm_el.values())                 # the printed analysis sums to 1.002, keep the mass consistent
+    # P and S are not analysed in the charge: they come from its unanalysed part
+    unan -= sum(max(hm_el.get(e, 0.0) - rest[e], 0.0) for e in ("P", "S"))
+    for e in ELEMENTS:
+        rest[e] -= hm_el.get(e, 0.0)
+
+    ox = {"CaO": "Ca", "MgO": "Mg", "SiO2": "Si", "Al2O3": "Al", "MnO": "Mn", "TiO2": "Ti"}
+    slag_ox = {}
+    for sp, e in ox.items():
+        if rest[e] < -1e-6 * max(tot[e], 1.0):
+            warn.append(f"{e}: the hot metal analysis needs {-rest[e]:.0f} kg/hr more {e} than is charged")
+        slag_ox[sp] = max(rest[e], 0.0) / frac(sp, e)
+    slag_el = {e: 0.0 for e in ELEMENTS}
+    for sp, m in slag_ox.items():
+        for e in FORMULA[sp]:
+            slag_el[e] += m * frac(sp, e)
+    slag = sum(slag_ox.values()) + max(unan, 0.0)
+    slag_comp = {k: v / slag for k, v in slag_ox.items() if v > 0} if slag > 0 else {}
+
+    nC = (rest["C"]) / M["C"]
+    nO = (rest["O"] - slag_el["O"]) / M["O"]
+    nH2 = rest["H"] / (2 * M["H"])
+    nN2 = rest["N"] / (2 * M["N"])
+    nH2O = eta_H2 * nH2
+    nCO2 = nO - nC - nH2O
+    nCO = nC - nCO2
+    if nCO2 < 0 or nCO < 0:
+        warn.append("top gas: the O and C balances give a negative CO or CO2 (check the inputs)")
+    n = {"CO": nCO, "CO2": nCO2, "N2": nN2, "H2": nH2 - nH2O, "H2O": nH2O}
+    gm = sum(v * mw(k) for k, v in n.items())
+    gel = {e: 0.0 for e in ELEMENTS}
+    for sp, v in n.items():
+        for e, k in FORMULA[sp].items():
+            gel[e] += v * k * M[e]
+    ndry = nCO + nCO2 + nN2 + n["H2"]
+    g = {k: n[k] / ndry for k in ("CO", "CO2", "N2", "H2")}
+    F0 = ndry * VM
+
+    outs = [Stream("Top gas", "out", gm, gel, f"computed from the inputs ({F0:.0f} Nm3/hr dry)"),
+            Stream("Hot metal", "out", hm, hm_el, "computed: Fe balance, analysis of Table 3"),
+            Stream("Slag", "out", slag, slag_el, "computed: oxide balance + unanalysed part of the charge"),
+            Stream("Dust", "out", dust, dust_el, "Table 3 (fixed)")]
+    return MassBalance(ins + outs, mb.get("source", ""), g, slag_comp,
+                       meta=dict(F0=F0, observed=False, model_top_gas=False, predicted=True, warnings=warn,
+                                 top_gas_wet_H2O=nH2O * VM, slag_not_analysed=max(unan, 0.0)))

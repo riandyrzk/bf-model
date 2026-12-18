@@ -2,6 +2,7 @@
 
     python scripts/run_mass_balance.py A            # tables (CSV) and Sankey + pies (HTML) in results/
     python scripts/run_mass_balance.py D --observed # Table 4 observed outputs
+    python scripts/run_mass_balance.py A --computed # outputs computed from the inputs (edit the yaml to vary)
 """
 from __future__ import annotations
 
@@ -23,12 +24,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("furnace", choices=["A", "D"])
     ap.add_argument("--observed", action="store_true", help="use Table 4 observed outputs")
+    ap.add_argument("--computed", action="store_true",
+                    help="compute hot metal, slag and top gas from the inputs (element balances)")
     a = ap.parse_args()
     case, _ = load_case(a.furnace)
-    b = compute(case, observed=a.observed)
+    b = compute(case, observed=a.observed, predicted=a.computed)
     out = ROOT / "results"
     out.mkdir(exist_ok=True)
-    tag = f"{a.furnace}{'_observed' if a.observed else ''}"
+    tag = f"{a.furnace}{'_observed' if a.observed else ''}{'_computed' if a.computed else ''}"
     pd.DataFrame(b.table()).to_csv(out / f"mass_balance_{tag}.csv", index=False)
     pd.DataFrame(b.element_table()).to_csv(out / f"mass_balance_elements_{tag}.csv", index=False)
     print(f"B.F. ({a.furnace}): inputs {b.total_in / 1e3:.1f} t/hr, outputs {b.total_out / 1e3:.1f} t/hr, "

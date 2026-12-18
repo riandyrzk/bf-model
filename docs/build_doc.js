@@ -415,6 +415,9 @@ c.push(table(["#", "Assumption", "Why"], [
   ["6", "Top gas is the dry analysis of Table 4; the H balance uses H₂ only", "No H₂O given; explains H at 88% for D"],
   ["7", "Charge moisture and coke volatiles are not included", "Not given in the paper"],
   ["8", "B.F. (D): F_b 2837 (Table 2) instead of 1413, V_b 35.5 (Tables 1–2) instead of 15.3, silica 1311 kg/h added (Table 1)", "Table 3 values close neither N₂ nor H; silica is charged per Table 1"],
+  ["9", "Computed mode: no FeO in the slag; hot metal analysis and dust stay as in Tables 1, 3, 5 when inputs change", "One operating point in the paper; editable in the app"],
+  ["10", "Computed mode: unanalysed part of the charge goes to the slag as 'not analysed'; H leaves as H₂ unless η_H2 > 0", "Mostly coke ash; Table 4 is a dry analysis"],
+  ["11", "PCI has no default analysis; the user types it", "No PCI in the paper"],
 ], [600, 5400, 3026]));
 
 // 7 2D model
@@ -442,6 +445,11 @@ c.push(table(["", "B.F. (A)", "B.F. (D)"], [
   ["Fe / C / N / O / H closure", "100.3 / 100.3 / 100.5 / 102.1 / 99.9%", "100.7 / 100.0 / 100.0 / 101.4 / 88.1%"],
 ], [3326, 2850, 2850]));
 c.push(P("Minor elements (Si, Ca, Mg, Mn, Al, Ti) do not close (e.g. Al 153%, Ti 1%) because the coke ash is only partly analysed and the slag analysis of Table 1 covers only CaO, MgO, SiO₂, Al₂O₃ and S. They carry little mass and are listed for information. Assumptions: Section 6.5."));
+c.push(P("Varying the inputs: in the app panel 'Vary the inputs' (or the data file) the blast rate, O₂ and moisture, coke, ore burden and its mix (sinter / lump ore / pellet, each with its own analysis), limestone, Mn ore, silica, scrap, oil, PCI (coal analysis typed by the user) and the hot metal analysis can be changed. In the mode 'Computed from the inputs' the hot metal follows from the Fe balance, the slag from the oxide balances (plus the unanalysed part of the charge) and the top gas from the C, O, N and H balances, so every element closes at 100%. With the paper's inputs this reproduces Table 4 without fitting:"));
+c.push(table(["", "Hot metal calc / Table 4 [t/h]", "Slag [t/h]", "Top gas CO / CO₂ (Table 4)"], [
+  ["B.F. (A)", "145.8 / 145.8", "50.1 / 49.0", "0.237 / 0.186 (0.239 / 0.184)"],
+  ["B.F. (D)", "123.6 / 124.3", "49.5 / 48.8", "0.222 / 0.200 (0.224 / 0.198)"],
+], [1800, 2600, 1800, 2826]));
 c.push(...figure("mass_balance_A.png", "Figure 12. B.F. (A): overall mass balance (t/h), top gas and slag composition.", 6.3));
 c.push(...figure("mass_balance_D.png", "Figure 13. B.F. (D): overall mass balance (t/h), top gas and slag composition.", 6.3));
 
@@ -469,7 +477,7 @@ c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
 // 8 reproduce
 c.push(H1("10. How to reproduce"));
 c.push(P("From the repository folder (see README.md):"));
-c.push(B("python scripts/run_mass_balance.py A (or D, --observed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
+c.push(B("python scripts/run_mass_balance.py A (or D, --observed, --computed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
 c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validation tab and Reaction validation (R1–R7) tab."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));

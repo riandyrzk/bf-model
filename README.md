@@ -221,6 +221,26 @@ The minor elements (Si, Ca, Mg, Mn, Al, Ti) do not close (e.g. Al 153%, Ti 1%) b
 does not analyse the coke ash fully and the slag analysis of Table 1 covers only CaO, MgO, SiO2,
 Al2O3 and S. They are shown in the element table for information; they carry little mass.
 
+**Varying the inputs (computed outputs)**
+
+In the app (tab Mass balance, panel *Vary the inputs*) or in the `mass_balance:` block you can change
+the blast (rate, O2, moisture), coke, ore burden and its mix (sinter / lump ore / pellet, each with its
+own analysis), limestone, Mn ore, silica, scrap, oil, **PCI** (coal analysis typed by the user) and the
+hot metal analysis. Choose **Computed from the inputs**: the outputs then follow from element balances
+(`compute(..., predicted=True)`, `scripts/run_mass_balance.py A --computed`):
+
+- hot metal = (Fe in - Fe in dust) / Fe fraction of the hot metal analysis;
+- slag = CaO, MgO, Al2O3, TiO2 from Ca, Mg, Al, Ti in (minus dust); SiO2 and MnO after the Si and Mn of the hot metal; plus the unanalysed part of the charge;
+- top gas = remaining C, O and all N, H; CO and CO2 from the C and O balances; H2O = eta_H2 x H (default 0).
+
+This closes at exactly 100 % for every element by construction. Check with the paper's inputs
+(no fitting):
+
+| | Hot metal [t/h] calc / Table 4 | Slag [t/h] | Top gas CO / CO2 / N2 | F0 [Nm3/h] |
+|---|---|---|---|---|
+| A | 145.8 / 145.8 | 50.1 / 49.0 | 0.237 / 0.186 / 0.520 vs 0.239 / 0.184 / 0.521 | 267,973 vs 268,900 |
+| D | 123.6 / 124.3 | 49.5 / 48.8 | 0.222 / 0.200 / 0.548 vs 0.224 / 0.198 / 0.548 | 245,611 vs 245,300 |
+
 **Values in Table 3 that were replaced (furnace D)**
 
 | Item | Table 3 prints | Used | Why |
@@ -240,6 +260,11 @@ Al2O3 and S. They are shown in the element table for information; they carry lit
 | 5 | Limestone CaO is charged as CaCO3 | Table 5 gives CaO; R4 decomposes CaCO3 |
 | 6 | Top gas H2O is not in Table 4 (dry analysis); the H balance uses H2 only | paper gives dry gas; explains D H at 88% |
 | 7 | Charge moisture and coke volatiles are not included | not given in the paper |
+| 8 | Computed mode: no FeO in the slag (all Fe not in dust goes to the hot metal) | Table 1 slag analysis has no FeO |
+| 9 | Computed mode: hot metal analysis and dust (rate, analysis) stay as in Tables 1, 3, 5 when inputs change | the paper gives one operating point; change them in the panel if you have data |
+| 10 | Computed mode: the unanalysed part of the charge (coke ash not analysed, LOI, ...) goes to the slag as "not analysed" | it is mostly ash; keeps the total at 100 % |
+| 11 | Computed mode: H leaves as H2 unless eta_H2 > 0 | Table 4 is a dry analysis |
+| 12 | PCI has no default analysis: the user types it (plant data) | no PCI in the paper |
 
 ## Future work (pekerjaan berikutnya)
 
