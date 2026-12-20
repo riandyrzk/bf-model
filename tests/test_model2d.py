@@ -98,3 +98,16 @@ def test_zones_split_and_order():
     top, bot = boundary_depth(f, 1473.0), boundary_depth(f, 1673.0)
     ok = np.isfinite(top) & np.isfinite(bot)
     assert ok.any() and np.all(top[ok] <= bot[ok])
+
+
+def test_raceway_inlet_annulus():
+    """With a raceway, gas enters only through the outer annulus; moles are still conserved."""
+    from bfmodel.model2d import Furnace2D
+    from bfmodel import load_case
+    case, kin = load_case("A")
+    fz = Furnace2D(case, kin, {"raceway_depth": 1.35})
+    R1 = fz.Rf[-1]
+    assert fz.w_in[0] == 0.0 and fz.w_in[-1] == 1.0
+    assert np.sum(fz.af * fz.w_in) == pytest.approx(1 - (1 - 1.35 / R1) ** 2)
+    f = simulate2d("A", settings={"raceway_depth": 1.35})
+    assert f.meta["converged"]

@@ -56,6 +56,9 @@ DEFAULTS_2D = dict(
     Pe_r_heat=10.0,       # radial Peclet number for gas heat dispersion   # ASSUMED
     k_solid_eff=5.0,      # effective radial conductivity of the burden [kcal/m hr K]  # ASSUMED
     ore_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},     # relative ore share vs r/R (1 = uniform)
+    raceway_depth=None,   # m: gas enters only through the annulus R1 - depth .. R1 at tuyere level (raceway);
+                          # None = whole cross-section (as in Muchi's 1D model). Measured depth: 1.35 m
+                          # (1.05-1.65 m), Wei & Chen, ISIJ Int. 55 (2015) 586 (Baosteel No. 3 BF)
     descent_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},  # relative burden descent velocity vs r/R
     gas_T_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},    # relative gas T at tuyere level vs r/R
 )
@@ -137,6 +140,9 @@ class Furnace2D:
         phiC = bu["vol_frac_coke"]
         phiO = 1.0 - phiC - phiL
         m = _profile(s["ore_profile"], self.xi_c)
+        # a column with no ore at all (central coke) would divide by zero in the conversion;
+        # keep 1 % of the mean ore share there (numerical floor, recorded in the README)
+        m = np.maximum(m, 0.01)
         m = m / np.sum(self.af * m)                     # keep the total ore charged
         phiC_j = 1.0 - phiL - phiO * m
         if np.any(phiC_j <= 0.02):
@@ -204,6 +210,14 @@ class Furnace2D:
         Vrow = np.diff(np.interp(zf, zz, cum))
         self.V = Vrow[:, None] * self.af[None, :]
         self.Ah = math.pi * Rf[:, None] ** 2 * self.af[None, :]          # (nz+1, nr) horizontal faces
+        # gas inlet at tuyere level: share of each bottom face inside the raceway annulus
+        depth = self.s.get("raceway_depth")
+        if depth is None or depth <= 0 or depth >= Rf[-1]:
+            self.w_in = np.ones(nr)
+        else:
+            x0 = (1.0 - depth / Rf[-1]) ** 2                              # (r/R)^2 at the raceway tip
+            lo, hi = self.xi_f[:-1] ** 2, self.xi_f[1:] ** 2
+            self.w_in = np.clip((hi - np.maximum(lo, x0)) / (hi - lo), 0.0, 1.0)
         self.Ar = 2 * math.pi * self.xi_f[None, 1:-1] * Rc[:, None] * self.dz   # (nz, nr-1) radial faces
         self.dr = (self.xi_c[1:] - self.xi_c[:-1])[None, :] * Rc[:, None]     # (nz, nr-1)
         self.Awall = math.pi * 2 * Rc * self.dz                              # as in 1D: pi D dz
@@ -393,7 +407,7 @@ class Furnace2D:
         add(top, top, Tt)
         b[top] += Tt * self.p_top
         bot = self.idx[-1]
-        Tb = Km[bot] * self.Ah[-1] / (0.5 * self.dz)
+        Tb = Km[bot] * self.Ah[-1] * self.w_in / (0.5 * self.dz)
         add(bot, bot, Tb), add(bot, np.full(nr, N), -Tb)
         add(np.full(nr, N), bot, -Tb), add(np.array([N]), np.array([N]), np.array([Tb.sum()]))
         b[:N] += 22.4 * (self.V * S_tot).ravel()

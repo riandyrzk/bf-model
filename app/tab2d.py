@@ -150,12 +150,21 @@ def render(furnace, overrides, kin_over, paper_prof=None):
     o_c = c[0].slider("Ore share at centre", 0.2, 1.5, 1.0, 0.05)
     o_m = c[1].slider("Ore share at r/R = 0.5", 0.2, 1.5, 1.0, 0.05)
     o_w = c[2].slider("Ore share at wall", 0.2, 1.5, 1.0, 0.05)
+    c = st.columns(2)
+    use_rw = c[0].checkbox("Raceway: gas enters only near the wall at tuyere level", value=False,
+                           help="Off = gas enters over the whole cross-section (Muchi's model, used for the "
+                                "validation). On = gas enters through the annulus of the raceway depth.")
+    rw = c[1].slider("Raceway depth [m]", 0.5, 2.5, 1.35, 0.05, disabled=not use_rw,
+                     help="1.35 m measured (1.05-1.65 m) with a blowpipe antenna at Baosteel No. 3 BF: "
+                          "Wei & Chen, ISIJ Int. 55 (2015) 586-591. Model values 1.66-1.69 m for a 2500 m3 BF: "
+                          "Tang et al., ISIJ Int. 62 (2022) 477-486.")
     if not st.toggle("Compute the 2D model (about 10-30 s; recomputed when a slider changes)", value=False,
                      key="run2d"):
         st.info("Switch on to compute. Results are cached, so returning to a setting is instant.")
         return
     settings = dict(nr=nr, dz=dz, t_solution_loss=tsl, k_solid_eff=kse,
-                    ore_profile={"r": [0.0, 0.5, 1.0], "rel": [o_c, o_m, o_w]})
+                    ore_profile={"r": [0.0, 0.5, 1.0], "rel": [o_c, o_m, o_w]},
+                    raceway_depth=rw if use_rw else None)
     try:
         f = run2d(furnace, json.dumps(overrides, sort_keys=True), json.dumps(kin_over, sort_keys=True),
                   json.dumps(settings, sort_keys=True))
