@@ -19,7 +19,8 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 
 from bfmodel import simulate, simulate2d  # noqa: E402
-from bfmodel.plot2d import plot_maps, plot_profiles  # noqa: E402
+from bfmodel.plot2d import plot_maps, plot_profiles, plot_zones  # noqa: E402
+from bfmodel.zones2d import zones  # noqa: E402
 from bfmodel.validation import compare  # noqa: E402
 
 
@@ -67,11 +68,15 @@ def main():
     f.to_csv(out / f"field_{tag}.csv")
     plot_maps(f, out / f"maps_{tag}.png")
     plot_profiles(f, a.furnace, p1, out / f"profiles_{tag}.png")
+    plot_zones(f, out / f"zones_{tag}.png")
     m, tg = f.meta, f.meta["top_gas"]
     print(f"{m['name']}: {'converged' if m['converged'] else 'NOT converged'} in {m['iterations']} iterations "
           f"({m['seconds']:.0f} s), {m['nz']} x {m['nr']} cells")
     print(f"  top gas: T0 {tg['T']:.0f} K, CO {tg['x']:.3f}, CO2 {tg['y']:.3f}, H2 {tg['w']:.3f}, "
           f"F0 {tg['F']:.0f} Nm3/hr;  pressure at tuyeres {m['p_bottom'] * 1e-4:.2f} kg/cm2 abs")
+    zz = zones(f)
+    print(f"  degree of direct reduction rd {zz['rd']:.2f}; volume shares: "
+          + ", ".join(f"{k} {100 * v:.0f}%" for k, v in zz["volume_share"].items()))
     print("  cross-section mean vs paper (1D in brackets):")
     e1 = {r["variable"]: r["mae"] for r in compare(p1, a.furnace)}
     for r in compare(f.mean_profile(), a.furnace):

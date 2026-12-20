@@ -99,3 +99,49 @@ def plot_profiles(field, furnace, prof1d=None, path=None):
     if path:
         fig.savefig(path, dpi=110)
     return fig
+
+
+def plot_zones(field, path=None, t_soft=None, t_melt=None, title=None):
+    """Zones (indirect / direct reduction, cohesive, dripping) and the two reduction rates."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+    from matplotlib.patches import Patch
+    from .zones2d import T_SOFT, ZONE_NAMES, boundary_depth, zones
+    zz = zones(field, t_soft=t_soft or T_SOFT, t_melt=t_melt or field.meta.get("t_melt", 1673.0))
+    X, Z = cell_edges(field)
+    colors = ["#9ecae1", "#fdae6b", "#d7301f", "#67000d"]
+    cmap, norm = ListedColormap(colors), BoundaryNorm([-0.5, 0.5, 1.5, 2.5, 3.5], 4)
+    vmax = float(np.percentile(np.r_[zz["indirect"].ravel(), zz["direct"].ravel()], 99)) or 1.0
+    fig, axes = plt.subplots(1, 3, figsize=(12, 6.6))
+    panels = [(zz["code"], "Zones", dict(cmap=cmap, norm=norm)),
+              (zz["indirect"], "Indirect reduction (gas)\n[kgmol O/m3 hr]", dict(cmap="YlOrRd", vmin=0, vmax=vmax)),
+              (zz["direct"], "Direct reduction (carbon)\n[kgmol O/m3 hr]", dict(cmap="YlOrRd", vmin=0, vmax=vmax))]
+    r_col = field.xi[None, :] * field.R[:, None]
+    lines = [(zz["t_soft"], "--"), (zz["t_melt"], "-"), (zz["t_sl"], ":")]
+    for ax, (v, ttl, kw) in zip(axes, panels):
+        for sign in (1, -1):
+            pm = ax.pcolormesh(sign * X, Z, v, shading="flat", **kw)
+        for temp, ls in lines:
+            zb = boundary_depth(field, temp)
+            rb = np.array([np.interp(z, field.z, r_col[:, j]) if np.isfinite(z) else np.nan for j, z in enumerate(zb)])
+            ax.plot(np.r_[-rb[::-1], rb], np.r_[zb[::-1], zb], "k" + ls, lw=1.6)
+        ax.plot(X[:, -1], Z[:, -1], "k-", lw=1)
+        ax.plot(-X[:, -1], Z[:, -1], "k-", lw=1)
+        ax.set_title(ttl, fontsize=9)
+        ax.set_aspect("equal")
+        ax.invert_yaxis()
+        ax.set_xlabel("r [m]")
+        if ax is not axes[0]:
+            fig.colorbar(pm, ax=ax, shrink=0.7)
+    axes[0].set_ylabel("depth below stock line z [m]")
+    handles = [Patch(color=c, label=n) for c, n in zip(colors, ZONE_NAMES)]
+    handles += [plt.Line2D([], [], color="k", ls=ls, label=lab) for (_, ls), lab in zip(lines, [
+        f"cohesive zone top ({zz['t_soft']:.0f} K)", f"cohesive zone bottom ({zz['t_melt']:.0f} K)",
+        f"solution loss starts ({zz['t_sl']:.0f} K)"])]
+    fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=8, frameon=False)
+    fig.suptitle(title or f"{field.meta['name']} 2D zones  |  degree of direct reduction rd = {zz['rd']:.2f}",
+                 fontsize=10)
+    fig.tight_layout(rect=(0, 0.08, 1, 0.96))
+    if path:
+        fig.savefig(path, dpi=110)
+    return fig

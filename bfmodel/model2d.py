@@ -686,13 +686,14 @@ class Furnace2D:
         data["G"] = rho * np.hypot(st["Nz"], st["Nr"])
         data["q3"] = ah * (st["T"] - st["t"])
         data["q4"] = q4
+        data["V"] = self.V.copy()          # cell volume [m3]
         topgas = self._top_gas(st, flows, Nout)
         meta = dict(name=self.case.get("name", ""), converged=converged, iterations=len(hist),
                     history=hist, seconds=time.time() - t_start, p_bottom=pb, top_gas=topgas,
                     gas_in=dict(gi, T=float(np.mean(self.T_in))), U=self.U, nr=self.nr, nz=self.nz,
                     dz=self.dz, m_ore=self.m_ore.tolist(), dp_col=self.dp_j.tolist(),
                     Fs_col=self.Fs_j.tolist(), volume_cells=float(self.V.sum()),
-                    volume_geometry=self.geo.volume(), H=self.geo.H, settings={k: v for k, v in self.s.items()})
+                    volume_geometry=self.geo.volume(), H=self.geo.H, t_melt=float(self.t_melt), settings={k: v for k, v in self.s.items()})
         return Field2D(data, self.zc.copy(), self.xi_c.copy(), self.Rc.copy(), self.af.copy(), meta)
 
     def _cell_outflow(self, flows):

@@ -11,6 +11,7 @@ from plotly.subplots import make_subplots
 
 from bfmodel import load_case, simulate2d
 from bfmodel.validation import compare
+from bfmodel.zones2d import T_SOFT, ZONE_NAMES, boundary_depth, zones
 
 MAPS = [("T", "Gas T [K]", "Inferno", 1.0), ("t", "Solid t [K]", "Inferno", 1.0),
         ("fs", "Reduction f_s", "Viridis", 1.0), ("x", "CO x", "Cividis", 1.0),
@@ -25,15 +26,87 @@ def run2d(furnace, overrides_repr, kin_repr, settings_repr):
 
 
 def regular_grid(f, key, scale, n=121):
-    """Values on a regular (x, z) grid in metres over the whole section, NaN outside the furnace."""
+    """Values on a regular (x, z) grid in metres over the whole section, NaN outside the furnace.
+    key: a field name or an (nz, nr) array."""
+    arr = f[key] if isinstance(key, str) else key
     Rmax = float(np.max(f.R))
     xs = np.linspace(-Rmax, Rmax, n)
     vals = np.full((len(f.z), n), np.nan)
     for i, R in enumerate(f.R):
         xi = np.abs(xs) / R
         inside = xi <= 1.0
-        vals[i, inside] = np.interp(xi[inside], f.xi, f[key][i] * scale)
+        vals[i, inside] = np.interp(xi[inside], f.xi, arr[i] * scale)
     return xs, vals
+
+
+ZONE_COLORS = ["#9ecae1", "#fdae6b", "#d7301f", "#67000d"]
+
+
+def zones_section(f):
+    """Cohesive zone, direct and indirect reduction zones of a 2D solution."""
+    st.markdown("### Zones: indirect reduction, direct reduction, cohesive zone")
+    t_melt = float(f.meta.get("t_melt", 1673.0))
+    c = st.columns(2)
+    t_soft = c[0].slider("Softening start (top of cohesive zone) [K]", 1300.0, 1600.0, T_SOFT, 5.0,
+                         help="1473 K: Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646 (cohesive zone = "
+                              "solid 1473-1673 K).")
+    t_melt = c[1].slider("Melting (bottom of cohesive zone) [K]", 1500.0, 1800.0, t_melt, 5.0,
+                         help="1673 K: Muchi (1967) melting point, also Yu et al. (2022). The model's own switch "
+                              "R1 -> R3 stays at the sidebar melting temperature.")
+    zz = zones(f, t_soft=t_soft, t_melt=t_melt)
+    m = st.columns(5)
+    m[0].metric("Degree of direct reduction rd", f"{zz['rd']:.2f}",
+                help="Share of the ore oxygen removed by carbon (R3, and R1/R5 whose CO2/H2O is regasified "
+                     "by coke via R2/R6) over all oxygen removed.")
+    for col, (name, v) in zip(m[1:], zz["volume_share"].items()):
+        col.metric(name.replace("Lumpy zone: ", "Lumpy: "), f"{100 * v:.0f} % of volume")
+
+    # maps: zone classes from the interpolated solid temperature, rates, with the cohesive-zone boundaries
+    xs, tt = regular_grid(f, "t", 1.0)
+    code = np.where(np.isnan(tt), np.nan,
+                    np.select([tt < zz["t_sl"], tt < t_soft, tt < t_melt], [0, 1, 2], 3).astype(float))
+    _, ind = regular_grid(f, zz["indirect"], 1.0)
+    _, dr = regular_grid(f, zz["direct"], 1.0)
+    fig = make_subplots(rows=1, cols=3, shared_yaxes=True, horizontal_spacing=0.06,
+                        subplot_titles=["Zones", "Indirect reduction (gas) [kgmol O/m3 hr]",
+                                        "Direct reduction (carbon) [kgmol O/m3 hr]"])
+    cs = []
+    for k, col in enumerate(ZONE_COLORS):
+        cs += [[k / 4, col], [(k + 1) / 4, col]]
+    fig.add_trace(go.Heatmap(x=xs, y=f.z, z=code, zmin=-0.5, zmax=3.5, colorscale=cs, showscale=False,
+                             customdata=np.vectorize(lambda v: "" if np.isnan(v) else ZONE_NAMES[int(v)])(code),
+                             hovertemplate="r %{x:.2f} m<br>z %{y:.2f} m<br>%{customdata}<extra></extra>"), 1, 1)
+    vmax = float(np.nanpercentile(np.r_[ind[~np.isnan(ind)], dr[~np.isnan(dr)]], 99)) or None
+    for j, v in ((2, ind), (3, dr)):
+        fig.add_trace(go.Heatmap(x=xs, y=f.z, z=v, zmin=0, zmax=vmax, colorscale="YlOrRd",
+                                 showscale=(j == 3), colorbar=dict(thickness=10, len=0.9),
+                                 hovertemplate="r %{x:.2f} m<br>z %{y:.2f} m<br>%{z:.3g}<extra></extra>"), 1, j)
+    r_col = f.xi[None, :] * f.R[:, None]
+    for temp, name, dash in ((t_soft, f"cohesive zone top ({t_soft:.0f} K)", "dash"),
+                             (t_melt, f"cohesive zone bottom ({t_melt:.0f} K)", "solid"),
+                             (zz["t_sl"], f"solution loss starts ({zz['t_sl']:.0f} K)", "dot")):
+        zb = boundary_depth(f, temp)
+        rb = np.array([np.interp(z, f.z, r_col[:, j]) if np.isfinite(z) else np.nan for j, z in enumerate(zb)])
+        xline, yline = np.r_[-rb[::-1], rb], np.r_[zb[::-1], zb]
+        for j in (1, 2, 3):
+            fig.add_trace(go.Scatter(x=xline, y=yline, mode="lines", name=name, legendgroup=name,
+                                     showlegend=(j == 1), line=dict(color="black", width=2, dash=dash)), 1, j)
+    for k, nm in enumerate(ZONE_NAMES):
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=nm,
+                                 marker=dict(size=12, color=ZONE_COLORS[k], symbol="square")), 1, 1)
+    for j in (1, 2, 3):
+        fig.add_trace(go.Scatter(x=np.r_[f.R, -f.R[::-1]], y=np.r_[f.z, f.z[::-1]], mode="lines",
+                                 line=dict(color="grey", width=1), showlegend=False, hoverinfo="skip"), 1, j)
+        fig.update_xaxes(title_text="r [m]", row=1, col=j)
+    fig.update_yaxes(autorange="reversed", title_text="z below stock line [m]", row=1, col=1)
+    fig.update_layout(height=720, margin=dict(t=50, l=60, r=20), legend=dict(orientation="h", y=-0.12))
+    st.plotly_chart(fig, width="stretch", key="zones2d")
+    st.caption("Zones follow the solid temperature: indirect reduction by CO/H2 below the solution-loss start "
+               "(CO2 survives); direct reduction above it (coke regasifies the CO2/H2O, net FeO + C -> Fe + CO) "
+               "and by molten FeO + coke (R3) in the dripping zone; cohesive zone between softening and melting "
+               "(Yu et al. 2022: 1473-1673 K). The model has no softening physics: the cohesive zone is shown "
+               "from temperature only (no layer structure or extra pressure drop). Its shape follows the burden "
+               "distribution: less ore at the centre gives the inverted-V shape.")
 
 
 def render(furnace, overrides, kin_over, paper_prof=None):
@@ -100,6 +173,8 @@ def render(furnace, overrides, kin_over, paper_prof=None):
         fig.update_yaxes(autorange="reversed", title_text="z below stock line [m]", row=1, col=1)
         fig.update_layout(height=700, margin=dict(t=50, l=60, r=20))
         st.plotly_chart(fig, width="stretch", key="maps2d")
+
+    zones_section(f)
 
     c1, c2 = st.columns(2)
     with c1:
