@@ -184,7 +184,8 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Radial heat dispersion | gas: Pe_r = 10 (k = C G dp/10); burden: 5 kcal/m hr K | Typical packed-bed values |
 | Gas flow | Eq. 74 (Ergun) in vector form, total moles conserved; small grid non-orthogonality ignored | Gas chooses its path by permeability |
 | Heat of R1/R5 when a cell crosses fs = 0.111 or 0.333 | conversion-weighted mean of the stage heats | Avoids a jump between iterations |
-| Numerics | 0.2 m x R/8 cells, first-order upwind, Picard iteration with under-relaxation | Converges in ~250 iterations, 10-20 s |
+| Numerics | 0.2 m x R/8 cells, first-order upwind, Picard iteration with under-relaxation | Converges in ~250 iterations, about 6 s (was 15 s before the numpy version, Dec 20; same result to round-off) |
+| Warm start (app option, on by default) | the iteration starts from the previous converged 2D result of the same furnace and grid, continuing with the relaxation factors it ended with | Moving one slider: 7-170 iterations (0.2-4 s) instead of ~270. Converges to the same solution within the iteration tolerance (tol_T 1 K, tol_f 5e-4 per iteration): top gas within 0.1 K and 0.0001 in CO, single cells within about 4 K. Scripts, tests and the validation always start from the 1D solution |
 | Cohesive zone (display) | solid t between 1473 K and 1673 K; three layers by the normalised shrinkage Sh*: softening (<= 0.5), softening + melting (0.5-0.7), molten (0.7-1.0) | Dong, Yu, Chew et al., Metall. Mater. Trans. B 41 (2010) 330-349 ("the CZ was defined to start and finish within the temperature range 1473-1673 K"; shrinkage states 0.5 / 0.7); same window in Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646; 1673 K = Muchi's melting point. Shown from temperature only: no softening physics or extra pressure drop |
 | Raceway (option, off by default) | gas enters at tuyere level only through the annulus R1 - d_R .. R1, d_R = 1.35 m; same composition and 2200 K | d_R measured 1.35 m (1.05-1.65 m) with a blowpipe antenna at Baosteel No. 3 BF: Wei & Chen, ISIJ Int. 55 (2015) 586-591; model values 1.66-1.69 m for a 2500 m3 BF: Tang et al., ISIJ Int. 62 (2022) 477-486. Raceway shape, flame temperature (Muchi Eq. 91) and deadman are not modelled |
 | Ore and coke layers (option `layered_voids`, off by default) | layer voids from Dong, Yu, Chew, Zulli, Metall. Mater. Trans. B 41 (2010) 330, Table V: ore 0.403(100 d_ore)^0.14 = 0.45, coke 0.153 log10(d_coke) + 0.724 = 0.53 (A); layers in series for vertical flow, in parallel for radial flow | Only the radial distribution comes from the layers: factors are normalised by the uniform burden, so the calibrated void 0.30 and the A/D validation stay. log taken as log10 (ln gives an impossible 0.25 for coke) |
@@ -347,6 +348,12 @@ columns (8 columns of equal width in r/R). What is new:
 * **Boundaries where the material enters**: solids at the stock line, gas at tuyere level (blast
   composition, 2200 K). No shooting on T0: the top gas temperature and composition are results.
 * Solution: Picard iteration from the 1D solution, rates under-relaxed, reaction heat partly implicit.
+* Speed (Dec 20): rates of all cells at once with numpy (`bfmodel/kinetics_vec.py`, same equations
+  as `kinetics.py`), and the species march done level by level (all cells whose upstream cells are
+  done, together). Same result as the cell-by-cell code to round-off (`tests/test_speed2d.py`, which
+  keeps the old loops `_rates_loop` / `_species_loop` as reference). Time for A: 15 s -> about 6 s
+  (+2 s the first time for the 1D start, which is then cached). The app can also start from the
+  previous 2D result (warm start, see list 3b): about 1 s after a small slider change.
 
 Settings are in the `model2d:` block of each furnace file (assumptions in list 3b above). Run it with
 `python scripts/run_case_2d.py A` (maps and profiles in `results/`) or in the app, tab **2D model (r, z)**.

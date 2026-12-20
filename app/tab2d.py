@@ -19,9 +19,13 @@ MAPS = [("T", "Gas T [K]", "Inferno", 1.0), ("t", "Solid t [K]", "Inferno", 1.0)
         ("p", "Pressure [kg/cm2]", "Plasma", 1e-4), ("melted", "Melted share", "Greys", 1.0)]
 
 
-@st.cache_data(show_spinner="Solving the 2D model (about 10-30 s)...")
-def run2d(furnace, overrides_repr, kin_repr, settings_repr):
-    f = simulate2d(furnace, json.loads(overrides_repr), json.loads(kin_repr), json.loads(settings_repr))
+@st.cache_data(show_spinner="Solving the 2D model (about 2-10 s)...")
+def run2d(furnace, overrides_repr, kin_repr, settings_repr, _init=None):
+    """_init: earlier result to start from (warm start; not part of the cache key)."""
+    args = (furnace, json.loads(overrides_repr), json.loads(kin_repr), json.loads(settings_repr))
+    f = simulate2d(*args, init=_init)
+    if _init is not None and not f.meta["converged"]:
+        f = simulate2d(*args)                       # warm start failed: start again from the 1D solution
     return f
 
 
@@ -158,7 +162,7 @@ def render(furnace, overrides, kin_over, paper_prof=None):
                      help="1.35 m measured (1.05-1.65 m) with a blowpipe antenna at Baosteel No. 3 BF: "
                           "Wei & Chen, ISIJ Int. 55 (2015) 586-591. Model values 1.66-1.69 m for a 2500 m3 BF: "
                           "Tang et al., ISIJ Int. 62 (2022) 477-486.")
-    if not st.toggle("Compute the 2D model (about 10-30 s; recomputed when a slider changes)", value=False,
+    if not st.toggle("Compute the 2D model (about 2-10 s; recomputed when a slider changes)", value=False,
                      key="run2d"):
         st.info("Switch on to compute. Results are cached, so returning to a setting is instant.")
         return
@@ -173,17 +177,28 @@ def render(furnace, overrides, kin_over, paper_prof=None):
                         help="Ore layers in the cohesive zone lose void (to 20 %) and size (to 40 %) as in "
                              "Dong et al. (2010); molten ore leaves coke only. Strong feedback: may not converge "
                              "and raises the tuyere pressure well above the paper's (5.2 vs 2.96 kg/cm2 for A).")
+    warm = st.checkbox("Warm start: begin from the previous 2D result (faster when moving a slider)", value=True,
+                       help="Starts the iteration from the last 2D result of this furnace on the same grid "
+                            "instead of from the 1D solution. It converges to the same solution within the "
+                            "iteration tolerance: top gas within about 0.1 K, single cells within a few K. "
+                            "Switch off for the reference result (always from the 1D solution).")
     settings = dict(nr=nr, dz=dz, t_solution_loss=tsl, k_solid_eff=kse,
                     layered_voids=lay, cz_softening=bool(lay and czs),
                     ore_profile={"r": [0.0, 0.5, 1.0], "rel": [o_c, o_m, o_w]},
                     raceway_depth=rw if use_rw else None)
     try:
+        prev = st.session_state.get("last2d_field") if warm else None
+        if prev is not None and (prev.meta.get("name") != case.get("name") or prev["T"].shape[1] != nr
+                                 or abs(prev.meta.get("dz", 0) - dz) > 0.05 * dz):
+            prev = None
         f = run2d(furnace, json.dumps(overrides, sort_keys=True), json.dumps(kin_over, sort_keys=True),
-                  json.dumps(settings, sort_keys=True))
+                  json.dumps(dict(settings, warm=bool(warm)), sort_keys=True), _init=prev)
     except Exception as exc:  # noqa: BLE001
         st.error(f"2D model failed: {exc}")
         return
     st.session_state["last2d"] = {"furnace": furnace, "top_gas": dict(f.meta["top_gas"])}
+    if f.meta["converged"]:
+        st.session_state["last2d_field"] = f
     m, tg = f.meta, f.meta["top_gas"]
     if not m["converged"]:
         st.warning(f"Not converged after {m['iterations']} iterations; results are approximate.")
@@ -193,7 +208,8 @@ def render(furnace, overrides, kin_over, paper_prof=None):
     c[2].metric("Top gas flow", f"{tg['F'] / 1e3:.0f}k Nm3/hr")
     c[3].metric("Pressure at tuyeres", f"{m['p_bottom'] * 1e-4:.2f} kg/cm2")
     c[4].metric("Mean f_s at tuyeres", f"{f.mean('fs')[-1]:.3f}")
-    c[5].metric("Iterations / time", f"{m['iterations']} / {m['seconds']:.0f} s")
+    c[5].metric("Iterations / time", f"{m['iterations']} / {m['seconds']:.1f} s",
+                help="Warm start" if m.get("warm_start") else "Started from the 1D solution")
 
     pick = st.multiselect("Maps", [k for k, *_ in MAPS], default=["T", "fs", "y", "G"],
                           format_func=lambda k: dict((a, b) for a, b, *_ in MAPS)[k])

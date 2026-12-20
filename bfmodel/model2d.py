@@ -33,6 +33,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
 from . import kinetics as kn
+from . import kinetics_vec as kv
 from . import properties as pr
 from .config import load_case
 from .geometry import ShaftGeometry
@@ -270,7 +271,46 @@ class Furnace2D:
         phi = np.clip((t - self.t_melt) / W + 0.5, 0.0, 1.0)
         return np.maximum.accumulate(phi, axis=0)
 
+    def _env_arrays(self) -> dict:
+        """Per-column env values as (1, nr) arrays (scalars stay scalars), for kinetics_vec."""
+        if getattr(self, "_env_arr", None) is None:
+            ea = {}
+            for k, v0 in self.env[0].items():
+                if isinstance(v0, (int, float, np.floating)):
+                    col = np.array([float(e[k]) for e in self.env])
+                    ea[k] = col[None, :] if np.any(col != col[0]) else float(v0)
+                else:
+                    ea[k] = v0
+            self._env_arr = ea
+        return self._env_arr
+
     def _rates(self, st: dict, t_shift: float = 0.0) -> dict:
+        """Rates R1..R6 in every cell from the current state (same logic as Furnace1D.rates).
+        All cells at once with numpy (kinetics_vec); tests check it equals kinetics.py."""
+        kin, o = self.kin, self.opts
+        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        G = rho * np.hypot(st["Nz"], st["Nr"])
+        tt = st["t"] + t_shift
+        phi = self._melt_fraction(tt)
+        r5_melt = bool(o.get("r5_in_melt"))
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            raw = kv.rates(st["T"], tt, st["fs"], st["fl"], st["x"], st["y"], st["w"], st["v"],
+                           st["p"], rho, G, self._env_arrays(), kin, o)
+        done = st["fs"] >= 1.0
+        f5 = np.ones_like(phi) if r5_melt else (1.0 - phi)
+        out = {
+            "R1": np.where(done | (phi >= 1.0), 0.0, (1.0 - phi) * raw["R1"]),
+            "R3": np.where(done | (phi <= 0.0), 0.0, phi * raw["R3"]),
+            "R5": np.where(done | (f5 <= 0.0), 0.0, f5 * raw["R5"]),
+            "R2": raw["R2"],
+            "R4": np.where(st["fl"] >= 1.0, 0.0, raw["R4"]),
+            "R6": raw["R6"],
+        }
+        # (the CO2 / H2O closures are applied in the species march, see _species)
+        out["phi"] = phi
+        return out
+
+    def _rates_loop(self, st: dict, t_shift: float = 0.0) -> dict:
         """Rates R1..R6 in every cell from the current state (same logic as Furnace1D.rates)."""
         nz, nr = self.nz, self.nr
         kin, o = self.kin, self.opts
@@ -542,11 +582,14 @@ class Furnace2D:
         ready = list(np.nonzero(indeg == 0)[0][::-1])
         order = []
         indeg = indeg.copy()
+        level = np.zeros(N, dtype=int)          # longest path from an inlet: cells of one level are independent
         while ready:
             c = ready.pop()
             order.append(c)
             for e in order_d[starts[c]:starts[c + 1]]:
                 d = dst[e]
+                if level[c] + 1 > level[d]:
+                    level[d] = level[c] + 1
                 indeg[d] -= 1
                 if indeg[d] == 0:
                     ready.append(d)
@@ -555,9 +598,103 @@ class Furnace2D:
         # incoming edges per cell
         order_in = np.argsort(dst, kind="stable")
         in_starts = np.searchsorted(dst[order_in], np.arange(N + 1))
+        self._levels = level
         return order, (src, q, order_in, in_starts)
 
     def _species(self, flows: dict, R: dict, T: np.ndarray, t: np.ndarray):
+        """Gas composition, marching through the cells in flow order with molar flows, so that
+        every element is conserved exactly. In each cell:
+          * CO2 closure: above t_solution_loss (solid temperature) coke gasifies all CO2 in the
+            cell (R2 >= CO2 in + R1 + R4), as the 1D model does below the depth where CO2 runs out;
+          * H2O closure: likewise R6 >= H2O in + R5; CO2 and H2O never < 0;
+          * the water-gas shift is brought to equilibrium (Eqs. 62-65); its extent is R7.
+        The gas leaving a cell is shared between its outlet faces as in the flow solution.
+        R2, R6 (and, if CO or H2 would run out, R1, R5) are updated in R; R7 is returned.
+
+        Same arithmetic as _species_loop (cell by cell), but all cells of one "level" (cells
+        whose upstream cells are all done) are computed together with numpy."""
+        order, edges = self._upwind_order(flows)
+        if order is None:
+            raise RuntimeError("gas flow has a loop (downward flow somewhere); not supported")
+        src, q, order_in, in_starts = edges
+        N, nr = self.N, self.nr
+        level = self._levels
+        Qout_flow = np.maximum(self._cell_outflow(flows).ravel(), 1e-30)
+        qin_bot = np.zeros(N)
+        qin_bot[self.idx[-1]] = np.maximum(flows["bot"], 0.0)
+        V22 = 22.4 * self.V.ravel()
+        Tf = T.ravel()
+        tt = t.ravel()
+        Wsl = max(float(self.s["sl_window"]), 1e-6)
+        tsl = float(self.s["t_solution_loss"])
+        psi_sl = np.clip((tt - tsl) / Wsl + 0.5, 0.0, 1.0)
+        near = np.abs(tt - tsl) < 0.5 * Wsl
+        r = {k: R[k].ravel().copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
+        keys = ("x", "y", "w", "v", "n")             # n = N2
+        comp = {k: np.zeros(N) for k in keys}
+        Nout = np.zeros(N)
+        R7 = np.zeros(N)
+        dR2dt, dR6dt = np.zeros(N), np.zeros(N)
+        mode = self.opts.get("shift_mode", "consistent")
+        gi = dict(self.gas_in)
+        gi["n"] = 1.0 - gi["x"] - gi["y"] - gi["w"] - gi["v"]
+        # upstream cells of each cell, padded to the largest in-degree (weight 0 = no edge)
+        deg = np.diff(in_starts)
+        K = max(int(deg.max()), 1)
+        ups = np.zeros((N, K), dtype=int)
+        qq = np.zeros((N, K))
+        for k in range(K):
+            has = deg > k
+            e = order_in[in_starts[:-1][has] + k]
+            ups[has, k] = src[e]
+            qq[has, k] = q[e]
+        by_level = np.argsort(level, kind="stable")
+        lstart = np.searchsorted(level[by_level], np.arange(level.max() + 2))
+        for L in range(level.max() + 1):
+            c = by_level[lstart[L]:lstart[L + 1]]
+            u = ups[c]
+            fl_in = qq[c] / Qout_flow[u] * Nout[u]       # actual gas from each upstream cell
+            n = {k: qin_bot[c] * gi[k] + np.sum(fl_in * comp[k][u], axis=1) for k in keys}
+            V = V22[c]
+            R1, R2, R3, R4, R5, R6 = (r[k][c] for k in ("R1", "R2", "R3", "R4", "R5", "R6"))
+            # CO and H2 cannot run out (rare): limit the indirect reductions
+            co_av = n["x"] + V * (R3 + 2 * R2 + R6)
+            R1 = np.where(V * R1 > co_av, np.maximum(co_av, 0.0) / V, R1)
+            h2_av = n["w"] + V * R6
+            R5 = np.where(V * R5 > h2_av, np.maximum(h2_av, 0.0) / V, R5)
+            ps = psi_sl[c]
+            sw = (ps < 1.0) & near[c]
+            # CO2 closure (solution loss)
+            co2_av = np.maximum(n["y"] + V * (R1 + R4), 0.0) / V
+            m = (ps * co2_av > R2) & sw
+            dR2dt[c[m]] = co2_av[m] / Wsl
+            R2 = np.minimum(np.maximum(R2, ps * co2_av), co2_av)
+            # H2O closure (coke + steam)
+            h2o_av = np.maximum(n["v"] + V * R5, 0.0) / V
+            m = (ps * h2o_av > R6) & sw
+            dR6dt[c[m]] = h2o_av[m] / Wsl
+            R6 = np.minimum(np.maximum(R6, ps * h2o_av), h2o_av)
+            nx = n["x"] + V * (-R1 + R3 + 2 * R2 + R6)
+            ny = n["y"] + V * (R1 - R2 + R4)
+            nw = n["w"] + V * (-R5 + R6)
+            nv = n["v"] + V * (R5 - R6)
+            nn = n["n"]
+            Ftot = nx + ny + nw + nv + nn
+            x, y, w, v = (np.maximum(a, 0.0) / Ftot for a in (nx, ny, nw, nv))
+            xn, yn, wn, vn = kv.shift_equilibrium(x, y, w, v, Tf[c], self.kin, mode)
+            comp["x"][c], comp["y"][c], comp["w"][c], comp["v"][c] = xn, yn, wn, vn
+            comp["n"][c] = nn / Ftot
+            Nout[c] = Ftot
+            R7[c] = Ftot * (x - xn) / V
+            r["R1"][c], r["R2"][c], r["R5"][c], r["R6"][c] = R1, R2, R5, R6
+        for k in ("R1", "R2", "R5", "R6"):
+            R[k] = r[k].reshape(self.nz, nr)
+        out = {k: comp[k].reshape(self.nz, nr) for k in ("x", "y", "w", "v")}
+        h = self.kin["heats"]
+        self._dq4_closure = (-h["R2"] * dR2dt - h["R6"] * dR6dt).reshape(self.nz, nr)
+        return out, R7.reshape(self.nz, nr), Nout.reshape(self.nz, nr)
+
+    def _species_loop(self, flows: dict, R: dict, T: np.ndarray, t: np.ndarray):
         """Gas composition, marching through the cells in flow order with molar flows, so that
         every element is conserved exactly. In each cell:
           * CO2 closure: above t_solution_loss (solid temperature) coke gasifies all CO2 in the
@@ -703,15 +840,38 @@ class Furnace2D:
         return sol[:N].reshape(nz, nr), sol[N:].reshape(nz, nr), ah
 
     # ------------------------------------------------------------------ main loop
-    def solve(self, verbose: bool = False, callback=None) -> Field2D:
+    def warm_state(self, prev: "Field2D") -> dict | None:
+        """Starting state from an earlier 2D result (warm start). Used only if the grid is the
+        same (same nz x nr); returns None otherwise and the 1D start is used."""
+        if prev is None:
+            return None
+        d = prev.data
+        if d["T"].shape != (self.nz, self.nr):
+            return None
+        st = {k: np.array(d[k], dtype=float, copy=True)
+              for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "Nz", "Nr",
+                        "R1", "R2", "R3", "R4", "R5", "R6", "R7")}
+        st["melted"] = self._melt_fraction(st["t"])
+        return st
+
+    def solve(self, verbose: bool = False, callback=None, init: "Field2D | None" = None) -> Field2D:
+        """Picard iteration. ``init``: an earlier 2D result to start from (warm start, e.g. after a
+        small change of a slider); it converges to the same solution within tol_T / tol_f."""
         s = self.s
-        st = self.initial_state()
+        st = self.warm_state(init)
+        warm = st is not None
+        if not warm:
+            st = self.initial_state()
         gi = self.gas_in
         rho_in = pr.gas_density_std(gi["y"], gi["w"], gi["v"])
         self._gas_in_rho = rho_in
         hist = []
         t_start = time.time()
         om, omT = s["relax"], s["relax_T"]
+        if warm and "relax_end" in init.meta:
+            # the iteration is kept stable by relaxation that shrinks after damp_after iterations;
+            # a warm start continues with the factors the earlier run ended with
+            om, omT = init.meta["relax_end"]
         R = {k: st[k].copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7")}
         Rk = {k: st[k].copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
         S_tot = self._species_sources(R)["tot"]
@@ -752,7 +912,7 @@ class Furnace2D:
             dt = float(np.max(np.abs(tn - st["t"])))
             dfs = float(np.max(np.abs(fs - st["fs"])))
             dx = float(max(np.max(np.abs(comp[k] - st[k])) for k in ("x", "y")))
-            if it >= int(s["damp_after"]):          # damp small limit cycles (switches at 848 K, fs stages)
+            if it >= int(s["damp_after"]) or warm:          # damp small limit cycles (switches at 848 K, fs stages)
                 om, omT = max(om * 0.985, 0.05), max(omT * 0.985, 0.1)
             lim = float(s["max_step_T"])           # trust region: no cell moves more than this per iteration
             st["T"] = st["T"] + np.clip(omT * (Tn - st["T"]), -lim, lim)
@@ -784,7 +944,8 @@ class Furnace2D:
                     gas_in=dict(gi, T=float(np.mean(self.T_in))), U=self.U, nr=self.nr, nz=self.nz,
                     dz=self.dz, m_ore=self.m_ore.tolist(), dp_col=self.dp_j.tolist(),
                     Fs_col=self.Fs_j.tolist(), volume_cells=float(self.V.sum()),
-                    volume_geometry=self.geo.volume(), H=self.geo.H, t_melt=float(self.t_melt), settings={k: v for k, v in self.s.items()})
+                    volume_geometry=self.geo.volume(), H=self.geo.H, t_melt=float(self.t_melt), warm_start=warm, relax_end=(om, omT),
+                    settings={k: v for k, v in self.s.items()})
         return Field2D(data, self.zc.copy(), self.xi_c.copy(), self.Rc.copy(), self.af.copy(), meta)
 
     def _cell_outflow(self, flows):
@@ -836,14 +997,16 @@ def simulate_1d_for_init(case: dict, kin: dict):
     key = repr((case, kin))
     if key not in _INIT_CACHE:
         _, prof, _ = shoot_top_gas_temperature(copy.deepcopy(case), kin, dz=0.05, tol=1e-4)
-        _INIT_CACHE.clear()
+        if len(_INIT_CACHE) >= 16:                  # keep the last few cases (e.g. both furnaces)
+            _INIT_CACHE.pop(next(iter(_INIT_CACHE)))
         _INIT_CACHE[key] = prof
     return _INIT_CACHE[key]
 
 
 def simulate2d(furnace: str = "A", overrides: dict | None = None,
                kinetics_overrides: dict | None = None, settings: dict | None = None,
-               verbose: bool = False, callback=None) -> Field2D:
-    """Main entry point of the 2D model. ``settings`` override the ``model2d`` block of the furnace file."""
+               verbose: bool = False, callback=None, init: Field2D | None = None) -> Field2D:
+    """Main entry point of the 2D model. ``settings`` override the ``model2d`` block of the furnace file.
+    ``init``: an earlier result on the same grid to start from (warm start)."""
     case, kin = load_case(furnace, overrides, kinetics_overrides)
-    return Furnace2D(case, kin, settings).solve(verbose=verbose, callback=callback)
+    return Furnace2D(case, kin, settings).solve(verbose=verbose, callback=callback, init=init)
