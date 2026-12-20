@@ -111,3 +111,16 @@ def test_raceway_inlet_annulus():
     assert np.sum(fz.af * fz.w_in) == pytest.approx(1 - (1 - 1.35 / R1) ** 2)
     f = simulate2d("A", settings={"raceway_depth": 1.35})
     assert f.meta["converged"]
+
+
+def test_layered_voids_keep_uniform_and_open_centre():
+    """Layer voids (Dong et al. 2010) leave a uniform burden unchanged and make a coke-rich centre more permeable."""
+    from bfmodel.model2d import Furnace2D
+    from bfmodel import load_case
+    case, kin = load_case("A")
+    fu = Furnace2D(case, kin, {"layered_voids": True})
+    assert np.allclose(fu.fa_z, 1.0) and np.allclose(fu.fb_z, 1.0)
+    assert 0.40 < fu.eps_layers["ore"] < fu.eps_layers["coke"] < 0.60
+    fc = Furnace2D(case, kin, {"layered_voids": True, "ore_profile": {"r": [0, 0.5, 1], "rel": [0.4, 1.1, 1.1]}})
+    assert fc.fa_z[0] < 1.0 < fc.fa_z[-1] + 1e-9
+    assert np.all(fc.fa_r < fc.fa_z)          # layers are easier to cross sideways (parallel)

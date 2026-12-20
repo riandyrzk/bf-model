@@ -162,7 +162,19 @@ def render(furnace, overrides, kin_over, paper_prof=None):
                      key="run2d"):
         st.info("Switch on to compute. Results are cached, so returning to a setting is instant.")
         return
+    c = st.columns(2)
+    lay = c[0].checkbox("Ore and coke layers with their own void (Dong et al. 2010)", value=False,
+                        help="Ore layer void 0.403(100 d_ore)^0.14, coke layer 0.153 log10(d_coke) + 0.724 "
+                             "(Dong, Yu, Chew, Zulli, Metall. Mater. Trans. B 41 (2010) 330, Table V). Layers in "
+                             "series for vertical flow, in parallel for radial flow. With a uniform burden the "
+                             "result is unchanged (calibrated void 0.30 kept); it matters when the ore share "
+                             "changes with radius.")
+    czs = c[1].checkbox("Cohesive-zone softening (experimental)", value=False, disabled=not lay,
+                        help="Ore layers in the cohesive zone lose void (to 20 %) and size (to 40 %) as in "
+                             "Dong et al. (2010); molten ore leaves coke only. Strong feedback: may not converge "
+                             "and raises the tuyere pressure well above the paper's (5.2 vs 2.96 kg/cm2 for A).")
     settings = dict(nr=nr, dz=dz, t_solution_loss=tsl, k_solid_eff=kse,
+                    layered_voids=lay, cz_softening=bool(lay and czs),
                     ore_profile={"r": [0.0, 0.5, 1.0], "rel": [o_c, o_m, o_w]},
                     raceway_depth=rw if use_rw else None)
     try:
