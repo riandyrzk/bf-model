@@ -106,11 +106,11 @@ def plot_zones(field, path=None, t_soft=None, t_melt=None, title=None):
     import matplotlib.pyplot as plt
     from matplotlib.colors import BoundaryNorm, ListedColormap
     from matplotlib.patches import Patch
-    from .zones2d import T_SOFT, ZONE_NAMES, boundary_depth, zones
+    from .zones2d import T_SOFT, ZONE_COLORS, ZONE_NAMES, boundary_depth, zones
     zz = zones(field, t_soft=t_soft or T_SOFT, t_melt=t_melt or field.meta.get("t_melt", 1673.0))
     X, Z = cell_edges(field)
-    colors = ["#9ecae1", "#fdae6b", "#d7301f", "#67000d"]
-    cmap, norm = ListedColormap(colors), BoundaryNorm([-0.5, 0.5, 1.5, 2.5, 3.5], 4)
+    colors = ZONE_COLORS
+    cmap, norm = ListedColormap(colors), BoundaryNorm(np.arange(len(colors) + 1) - 0.5, len(colors))
     vmax = float(np.percentile(np.r_[zz["indirect"].ravel(), zz["direct"].ravel()], 99)) or 1.0
     fig, axes = plt.subplots(1, 3, figsize=(12, 6.6))
     panels = [(zz["code"], "Zones", dict(cmap=cmap, norm=norm)),
@@ -138,10 +138,10 @@ def plot_zones(field, path=None, t_soft=None, t_melt=None, title=None):
     handles += [plt.Line2D([], [], color="k", ls=ls, label=lab) for (_, ls), lab in zip(lines, [
         f"cohesive zone top ({zz['t_soft']:.0f} K)", f"cohesive zone bottom ({zz['t_melt']:.0f} K)",
         f"solution loss starts ({zz['t_sl']:.0f} K)"])]
-    fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=8, frameon=False)
+    fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=8, frameon=False)
     fig.suptitle(title or f"{field.meta['name']} 2D zones  |  degree of direct reduction rd = {zz['rd']:.2f}",
                  fontsize=10)
-    fig.tight_layout(rect=(0, 0.08, 1, 0.96))
+    fig.tight_layout(rect=(0, 0.12, 1, 0.96))
     if path:
         fig.savefig(path, dpi=110)
     return fig
