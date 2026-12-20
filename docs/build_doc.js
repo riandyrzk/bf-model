@@ -395,6 +395,9 @@ c.push(table(["Item", "Value used", "Reason"], [
   ["Gas flow", "Eq. 74 in vector form, moles conserved; small grid non-orthogonality ignored", "Gas chooses its path by permeability"],
   ["Heat of R1/R5 in a cell crossing f_s = 0.111 or 0.333", "Conversion-weighted mean of the stage heats", "Avoids a jump between iterations"],
   ["Numerics", "0.2 m × R/8 cells, first-order upwind, Picard iteration with under-relaxation", "Converges in about 250 iterations (10–20 s)"],
+  ["Cohesive zone (display)", "Solid t between 1473 K (softening) and 1673 K (melting)", "Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646; 1673 K = Muchi's melting point. Temperature only: no softening physics or extra pressure drop"],
+  ["Indirect / direct reduction zones", "Indirect below the solution-loss start (1273 K); direct above it and in the dripping zone (R3)", "Follows the model's reactions"],
+  ["Split of reduction per cell", "direct = R3 + min(R1 + R5, max(R2 + R6 − R4, 0)); indirect = rest of R1 + R5; rd = direct / all", "CO₂/H₂O from reduction regasified by coke = FeO + C → Fe + CO; limestone CO₂ is not ore oxygen"],
 ], [2300, 3700, 3026]));
 
 c.push(H2("6.4 Awaiting yann's approval (added 18 Dec 2026)"));
@@ -436,6 +439,9 @@ c.push(table(["Quantity (cross-section mean)", "B.F. (A) 2D / 1D / paper", "B.F.
 c.push(P("The centre runs about 100 K hotter than the 1D profile and the outer ring (wall loss) 200–300 K colder. With one radial column and the 1D tuyere gas as inlet the 2D model reproduces the 1D profiles (top gas within 25 K and 0.01). Less ore in the centre makes the centre hotter and better reduced."));
 c.push(...figure("maps_A_2d.png", "Figure 10. B.F. (A), 2D model: maps over the furnace section (mirrored about the axis).", 6.2));
 c.push(...figure("profiles_D_2d.png", "Figure 11. B.F. (D), 2D model: cross-section means against the 1D model and Fig. 7, and radial profiles.", 6.3));
+c.push(H2("7.1 Zones: cohesive zone, direct and indirect reduction"));
+c.push(P("bfmodel/zones2d.py classifies every cell by its solid temperature: lumpy zone with indirect reduction (below the solution-loss start, 1273 K), lumpy zone with direct reduction (coke regasifies CO₂/H₂O), cohesive zone between 1473 K and 1673 K (Yu et al., Powder Technol. 407 (2022) 117646), and dripping zone. The ore oxygen removal is split into indirect (gas) and direct (carbon) reduction, which gives the degree of direct reduction rd. For B.F. (A) rd = 0.40. With a uniform burden the cohesive zone is nearly flat (21.8–24 m); with less ore at the centre (0.4 / 1.1 / 1.1) it becomes the inverted V of a real furnace, apex at 13 m (Figure 12). The cohesive zone is a display only: softening, layer structure and its pressure drop are not modelled."));
+c.push(...figure("zones_A_2d_centre_coke.png", "Figure 12. B.F. (A), 2D model with less ore at the centre: zones, indirect and direct reduction rates; dashed and solid lines = cohesive zone top (1473 K) and bottom (1673 K), dotted = solution-loss start.", 6.4));
 c.push(P("Not modelled yet: shape and layer structure of the cohesive zone, deadman and raceway, ore and coke layers with different void, solid flow other than plug flow, radial gas inlet profile."));
 
 // 8 mass balance
@@ -459,8 +465,8 @@ c.push(table(["", "Table 1 slag B2 / B3 / B4", "Computed B2 / B3 / B4", "Limesto
   ["B.F. (D)", "1.25 / 1.43 / 1.01", "1.05 / 1.24 / 1.00", "19.3 t/h (12.7)"],
 ], [1500, 2500, 2500, 2526]));
 c.push(P("The computed basicity differs from the measured slag because the paper's analyses are incomplete (coke ash not fully analysed; for D the observed slag is 42.9 t/h against 48.8 t/h calculated). Typical values: B2 about 1.1 (Harvey, ISIJ Int. 60 (2020) 1159–1171); B2 1.10–1.15 with MgO ≥ 8% suitable for slag fluidity (Chang et al., ISIJ Int. 59 (2019) 39–45)."));
-c.push(...figure("mass_balance_A.png", "Figure 12. B.F. (A): overall mass balance (t/h), top gas and slag composition.", 6.3));
-c.push(...figure("mass_balance_D.png", "Figure 13. B.F. (D): overall mass balance (t/h), top gas and slag composition.", 6.3));
+c.push(...figure("mass_balance_A.png", "Figure 13. B.F. (A): overall mass balance (t/h), top gas and slag composition.", 6.3));
+c.push(...figure("mass_balance_D.png", "Figure 14. B.F. (D): overall mass balance (t/h), top gas and slag composition.", 6.3));
 
 // 9 gaps
 c.push(H1("9. Known gaps and next steps"));
@@ -473,7 +479,7 @@ c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
   "**Kinetic solution loss in 2D** (deferred by yann, 18 Dec): replace the 1273 K switch by R2/R6 kinetics; k₂ as printed is too slow, so a validated rate is needed.",
   "**Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.",
   "**Validate the wall heat loss for other shapes:** Eq. 83 was written for the paper's furnaces.",
-  "**Cohesive zone:** shape and layer structure (softening–melting of ore layers, coke slits).",
+  "**Cohesive zone physics:** now displayed (1473–1673 K, Yu et al. 2022) but without its own physics: softening–melting of ore layers, coke slits, extra pressure drop.",
   "**Raceway / tuyere zone:** the paper's Eqs. 90–92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.",
   "**Ore and coke layers with different void fractions:** permeability drives the radial gas distribution in a real furnace.",
   "**Indonesian burden and furnace data:** ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",

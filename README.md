@@ -185,6 +185,9 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Gas flow | Eq. 74 (Ergun) in vector form, total moles conserved; small grid non-orthogonality ignored | Gas chooses its path by permeability |
 | Heat of R1/R5 when a cell crosses fs = 0.111 or 0.333 | conversion-weighted mean of the stage heats | Avoids a jump between iterations |
 | Numerics | 0.2 m x R/8 cells, first-order upwind, Picard iteration with under-relaxation | Converges in ~250 iterations, 10-20 s |
+| Cohesive zone (display) | solid t between 1473 K (softening) and 1673 K (melting) | Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646 label the CZ by 1473-1673 K; 1673 K = Muchi's melting point. Shown from temperature only: no softening physics, layer structure or extra pressure drop |
+| Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions |
+| Split of reduction per cell | direct = R3 + min(R1 + R5, max(R2 + R6 - R4, 0)); indirect = the rest of R1 + R5; rd = direct / all over the furnace | CO2/H2O from ore reduction regasified by coke = FeO + C -> Fe + CO overall; limestone CO2 (R4) is not ore oxygen |
 
 **4. Additions and interpretations of the paper's equations**
 
@@ -314,7 +317,7 @@ The single list of what is still to be done; keep it current together with the a
 1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed is too slow, so a validated rate is needed).
 2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
-4. **Cohesive zone**: shape and layer structure (softening-melting of ore layers, coke slits).
+4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) but has no own physics yet: softening-melting of ore layers, coke slits, extra pressure drop.
 5. **Raceway / tuyere zone**: the paper's Eqs. 90-92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.
 6. **Ore and coke layers with different void fractions**: permeability is what drives the radial gas distribution in a real furnace.
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
@@ -360,6 +363,24 @@ less ore in the centre makes the centre hotter and better reduced.
 
 Not modelled yet: cohesive zone shape and its layer structure, deadman and raceway, ore/coke
 layers with different void, solid flow other than plug flow, radial gas inlet profile.
+
+### Zones: cohesive zone, direct and indirect reduction (Dec 2026)
+
+`bfmodel/zones2d.py` classifies every 2D cell by its solid temperature and splits the ore oxygen
+removal into indirect (gas) and direct (carbon) reduction. The app (tab **2D model**, section *Zones*)
+draws the zone map with the cohesive-zone boundaries (1473 K top, 1673 K bottom, after Yu et al.
+2022) and the two reduction-rate maps, and gives the degree of direct reduction rd;
+`scripts/run_case_2d.py` writes `results/zones_<furnace>_2d.png`.
+
+| B.F. (A), default data | uniform burden | less ore at the centre (0.4 / 1.1 / 1.1) |
+|---|---|---|
+| Degree of direct reduction rd | 0.40 | 0.40 |
+| Volume: lumpy indirect / lumpy direct / cohesive / dripping | 77 / 11 / 8 / 4 % | 75 / 11 / 9 / 6 % |
+| Cohesive-zone shape | nearly flat, 21.8-24 m, dips at the wall | inverted V, apex at 13 m |
+
+With a uniform burden the cohesive zone is flat; charging less ore (more coke) at the centre gives
+the inverted-V shape that is typical of a real furnace. The cohesive zone is a display only: its
+softening, layer structure and pressure drop are not in the model (future work 4).
 
 ## Checking R1 (indirect reduction by CO) on its own
 

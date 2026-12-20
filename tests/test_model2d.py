@@ -83,3 +83,18 @@ def test_2d_other_geometry():
     assert f.R[0] == pytest.approx(3.35, abs=1e-6)
     V = f.meta["volume_cells"]
     assert V == pytest.approx(f.meta["volume_geometry"], rel=1e-6)
+
+
+def test_zones_split_and_order():
+    """Indirect + direct = all ore oxygen removed; zones ordered top-down along each column."""
+    from bfmodel.zones2d import boundary_depth, reduction_split, zones
+    f = simulate2d("A")
+    ind, dr = reduction_split(f)
+    assert np.all(ind >= -1e-12) and np.all(dr >= -1e-12)
+    assert np.allclose(ind + dr, f["R1"] + f["R3"] + f["R5"])
+    zz = zones(f)
+    assert 0.0 < zz["rd"] < 1.0
+    assert sum(zz["volume_share"].values()) == pytest.approx(1.0)
+    top, bot = boundary_depth(f, 1473.0), boundary_depth(f, 1673.0)
+    ok = np.isfinite(top) & np.isfinite(bot)
+    assert ok.any() and np.all(top[ok] <= bot[ok])
