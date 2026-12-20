@@ -56,6 +56,12 @@ DEFAULTS_2D = dict(
     Pe_r_heat=10.0,       # radial Peclet number for gas heat dispersion   # ASSUMED
     k_solid_eff=5.0,      # effective radial conductivity of the burden [kcal/m hr K]  # ASSUMED
     ore_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},     # relative ore share vs r/R (1 = uniform)
+    layered_voids=False,  # True: ore and coke layers with their own void and size (Dong et al. 2010, Table V)
+    cz_softening=False,   # True (with layered_voids): ore layers lose void/size in the cohesive zone (Dong 2010);
+                          # EXPERIMENTAL: strong feedback, may not converge, raises the pressure drop
+    raceway_depth=None,   # m: gas enters only through the annulus R1 - depth .. R1 at tuyere level (raceway);
+                          # None = whole cross-section (as in Muchi's 1D model). Measured depth: 1.35 m
+                          # (1.05-1.65 m), Wei & Chen, ISIJ Int. 55 (2015) 586 (Baosteel No. 3 BF)
     descent_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},  # relative burden descent velocity vs r/R
     gas_T_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},    # relative gas T at tuyere level vs r/R
 )
@@ -137,6 +143,9 @@ class Furnace2D:
         phiC = bu["vol_frac_coke"]
         phiO = 1.0 - phiC - phiL
         m = _profile(s["ore_profile"], self.xi_c)
+        # a column with no ore at all (central coke) would divide by zero in the conversion;
+        # keep 1 % of the mean ore share there (numerical floor, recorded in the README)
+        m = np.maximum(m, 0.01)
         m = m / np.sum(self.af * m)                     # keep the total ore charged
         phiC_j = 1.0 - phiL - phiO * m
         if np.any(phiC_j <= 0.02):
@@ -147,6 +156,7 @@ class Furnace2D:
         rho_coke_bulk = (1 - void) * asu["rho_coke"] * phiC
         rho_b0_j = rho_coke_bulk * phiC_j / phiC + (op["rho_b0"] - rho_coke_bulk) * m
         self.m_ore, self.dp_j, self.phiC_j = m, dp_j, phiC_j
+        self._layer_factors(d_ore, bu["dc"], phiO * m, phiC_j, phiL, phiO, phiC, void, bu["dp"])
         self.env = []
         for j in range(nr):
             e = dict(self.m1.env)
@@ -204,6 +214,14 @@ class Furnace2D:
         Vrow = np.diff(np.interp(zf, zz, cum))
         self.V = Vrow[:, None] * self.af[None, :]
         self.Ah = math.pi * Rf[:, None] ** 2 * self.af[None, :]          # (nz+1, nr) horizontal faces
+        # gas inlet at tuyere level: share of each bottom face inside the raceway annulus
+        depth = self.s.get("raceway_depth")
+        if depth is None or depth <= 0 or depth >= Rf[-1]:
+            self.w_in = np.ones(nr)
+        else:
+            x0 = (1.0 - depth / Rf[-1]) ** 2                              # (r/R)^2 at the raceway tip
+            lo, hi = self.xi_f[:-1] ** 2, self.xi_f[1:] ** 2
+            self.w_in = np.clip((hi - np.maximum(lo, x0)) / (hi - lo), 0.0, 1.0)
         self.Ar = 2 * math.pi * self.xi_f[None, 1:-1] * Rc[:, None] * self.dz   # (nz, nr-1) radial faces
         self.dr = (self.xi_c[1:] - self.xi_c[:-1])[None, :] * Rc[:, None]     # (nz, nr-1)
         self.Awall = math.pi * 2 * Rc * self.dz                              # as in 1D: pi D dz
@@ -356,8 +374,53 @@ class Furnace2D:
         S["tot"] = S["x"] + S["y"] + S["w"] + S["v"]
         return S
 
+    def _layer_factors(self, d_ore, d_coke, po, pc, pl, phiO, phiC, void, dp_mean):
+        """Relative Ergun resistance of each column for layered burden (layered_voids=True).
+
+        Ore (with limestone) and coke are charged in separate layers. Layer voidage from the
+        correlations of Dong, Yu, Chew, Zulli, Metall. Mater. Trans. B 41 (2010) 330, Table V:
+            ore:  eps = 0.403 (100 d_ore)^0.14,   coke: eps = 0.153 log10(d_coke) + 0.724   (d in m)
+        Layers lie horizontally: in series for vertical flow (resistances add by layer thickness),
+        in parallel for radial flow. Only the radial *distribution* comes from the layers: each
+        factor is divided by its value for the uniform burden, so with a uniform burden the model
+        keeps the calibrated single void (0.30) in the lumpy zone.
+        In the cohesive zone (layered CZ of Dong et al. 2010) the ore layers soften: their voidage falls
+        to 20 % and their size to 40 % of the initial values as the normalised shrinkage Sh* goes from
+        0 to 1 (linear in Sh*, assumed); below the melting point the ore is gone and only coke remains
+        (dripping zone). This is applied in _ergun from the current solid temperature.
+        """
+        nr = self.nr
+        ones = np.ones(nr)
+        self.fa_z = self.fb_z = self.fa_r = self.fb_r = ones
+        self.eps_layers = None
+        if not self.s.get("layered_voids"):
+            return
+        e_o = 0.403 * (100.0 * d_ore) ** 0.14
+        e_c = 0.153 * math.log10(d_coke) + 0.724
+        A = lambda e, d: (1 - e) ** 2 / (e ** 3 * d ** 2)    # noqa: E731  viscous term
+        B = lambda e, d: (1 - e) / (e ** 3 * d)              # noqa: E731  inertial term
+        def series_parallel(fo):
+            fc = 1.0 - fo
+            az, bz = fo * A(e_o, d_ore) + fc * A(e_c, d_coke), fo * B(e_o, d_ore) + fc * B(e_c, d_coke)
+            ar = 1.0 / (fo / A(e_o, d_ore) + fc / A(e_c, d_coke))
+            br = 1.0 / (fo / B(e_o, d_ore) + fc / B(e_c, d_coke))
+            return az, bz, ar, br
+        self._fo_j = (po + pl) / (po + pl + pc)              # ore-layer share of the bed volume
+        fo_u = (phiO + pl) / (phiO + pl + phiC)                # same for the uniform burden
+        self._sp = series_parallel
+        self._az0, self._bz0, _, _ = series_parallel(fo_u)
+        # the 2D model keeps dp_j in its own Ergun terms: remove that so the layers set the radial change
+        self._corr_a = (self.dp_j / dp_mean) ** 2
+        self._corr_b = self.dp_j / dp_mean
+        self._layer_consts = (e_o, d_ore, e_c, d_coke, A, B)
+        az, bz, ar, br = series_parallel(self._fo_j)
+        self.fa_z, self.fb_z = az / self._az0 * self._corr_a, bz / self._bz0 * self._corr_b
+        self.fa_r, self.fb_r = ar / self._az0 * self._corr_a, br / self._bz0 * self._corr_b
+        self.eps_layers = dict(ore=e_o, coke=e_c, d_ore=d_ore, d_coke=d_coke)
+
     def _ergun(self, st: dict, rho: np.ndarray):
-        """Cell permeability K [kg/m2 hr per kgf/m3]: G = K |grad p| (Eq. 74 in vector form)."""
+        """Cell permeability K [kg/m2 hr per kgf/m3]: G = K |grad p| (Eq. 74 in vector form).
+        Returns (K for vertical flow, K for radial flow); equal unless layered_voids is on."""
         eps = self.void
         dp = self.dp_j[None, :]
         T, p = st["T"], st["p"]
@@ -366,7 +429,33 @@ class Furnace2D:
         a = 150.0 * (1 - eps) ** 2 * mu / (pr.GC * eps ** 3 * dp ** 2 * rho_act)
         b = 1.75 * (1 - eps) / (pr.GC * eps ** 3 * dp * rho_act)
         G = rho * np.hypot(st["Nz"], st["Nr"])
-        return 1.0 / (a + b * G)
+        fa_z, fb_z, fa_r, fb_r = self._layer_fields(st["t"])
+        Kz = 1.0 / (a * fa_z + b * fb_z * G)
+        Kr = 1.0 / (a * fa_r + b * fb_r * G)
+        return Kz, Kr
+
+    def _layer_fields(self, t):
+        """(nz, nr) Ergun factors; the cohesive and dripping zones change the ore layers (layered_voids)."""
+        if self.eps_layers is None or not self.s.get("cz_softening"):
+            return (self.fa_z[None, :], self.fb_z[None, :], self.fa_r[None, :], self.fb_r[None, :])
+        e_o, d_o, e_c, d_c, A, B = self._layer_consts
+        # the cohesive-zone permeability feeds back on the temperature: follow t slowly (relaxation)
+        w = float(self.s.get("relax_layers", 0.1))
+        prev = getattr(self, "_t_lay", None)
+        t = t.copy() if prev is None or prev.shape != t.shape else prev + w * (t - prev)
+        self._t_lay = t
+        t_soft, t_melt = float(self.s.get("cz_t_soft", 1473.0)), float(self.t_melt)
+        sh = np.clip((t - t_soft) / max(t_melt - t_soft, 1e-6), 0.0, 1.0)
+        eo = e_o * (1.0 - 0.8 * sh)                  # down to 20 % of the initial voidage
+        do = d_o * (1.0 - 0.6 * sh)                  # down to 40 % of the initial size
+        fo = np.where(t >= t_melt, 0.0, self._fo_j[None, :] * np.ones_like(t))   # molten: coke only
+        fc = 1.0 - fo
+        Ao, Bo, Ac, Bc = A(eo, do), B(eo, do), A(e_c, d_c), B(e_c, d_c)
+        az, bz = fo * Ao + fc * Ac, fo * Bo + fc * Bc
+        ar = 1.0 / (fo / Ao + fc / Ac)
+        br = 1.0 / (fo / Bo + fc / Bc)
+        ca, cb = self._corr_a[None, :], self._corr_b[None, :]
+        return az / self._az0 * ca, bz / self._bz0 * cb, ar / self._az0 * ca, br / self._bz0 * cb
 
     # ------------------------------------------------------------------ transport solves
     def _flow(self, st: dict, S_tot: np.ndarray):
@@ -374,7 +463,9 @@ class Furnace2D:
         Bottom: uniform pressure p_b (unknown) with the total inflow fixed; top: p = p_top."""
         nz, nr, N = self.nz, self.nr, self.N
         rho = pr.gas_density_std(st["y"], st["w"], st["v"])
-        Km = (self._ergun(st, rho) / rho).ravel()          # molar permeability
+        Kz, Kr = self._ergun(st, rho)
+        Km = (Kz / rho).ravel()                             # molar permeability, vertical
+        Kmr = (Kr / rho).ravel()                            # molar permeability, radial
         hm = lambda a, b: 2 * a * b / (a + b)               # noqa: E731
         rows, cols, vals = [], [], []
         b = np.zeros(N + 1)
@@ -385,7 +476,7 @@ class Furnace2D:
         u, l = self.fv
         Tv = hm(Km[u], Km[l]) * self.Ah[1:-1, :].ravel() / self.dz
         rI, rO = self.fr
-        Tr = hm(Km[rI], Km[rO]) * self.Ar.ravel() / self.dr.ravel()
+        Tr = hm(Kmr[rI], Kmr[rO]) * self.Ar.ravel() / self.dr.ravel()
         for (c1, c2, T) in ((u, l, Tv), (rI, rO, Tr)):
             add(c1, c1, T), add(c2, c2, T), add(c1, c2, -T), add(c2, c1, -T)
         top = self.idx[0]
@@ -393,7 +484,7 @@ class Furnace2D:
         add(top, top, Tt)
         b[top] += Tt * self.p_top
         bot = self.idx[-1]
-        Tb = Km[bot] * self.Ah[-1] / (0.5 * self.dz)
+        Tb = Km[bot] * self.Ah[-1] * self.w_in / (0.5 * self.dz)
         add(bot, bot, Tb), add(bot, np.full(nr, N), -Tb)
         add(np.full(nr, N), bot, -Tb), add(np.array([N]), np.array([N]), np.array([Tb.sum()]))
         b[:N] += 22.4 * (self.V * S_tot).ravel()

@@ -186,6 +186,10 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Heat of R1/R5 when a cell crosses fs = 0.111 or 0.333 | conversion-weighted mean of the stage heats | Avoids a jump between iterations |
 | Numerics | 0.2 m x R/8 cells, first-order upwind, Picard iteration with under-relaxation | Converges in ~250 iterations, 10-20 s |
 | Cohesive zone (display) | solid t between 1473 K and 1673 K; three layers by the normalised shrinkage Sh*: softening (<= 0.5), softening + melting (0.5-0.7), molten (0.7-1.0) | Dong, Yu, Chew et al., Metall. Mater. Trans. B 41 (2010) 330-349 ("the CZ was defined to start and finish within the temperature range 1473-1673 K"; shrinkage states 0.5 / 0.7); same window in Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646; 1673 K = Muchi's melting point. Shown from temperature only: no softening physics or extra pressure drop |
+| Raceway (option, off by default) | gas enters at tuyere level only through the annulus R1 - d_R .. R1, d_R = 1.35 m; same composition and 2200 K | d_R measured 1.35 m (1.05-1.65 m) with a blowpipe antenna at Baosteel No. 3 BF: Wei & Chen, ISIJ Int. 55 (2015) 586-591; model values 1.66-1.69 m for a 2500 m3 BF: Tang et al., ISIJ Int. 62 (2022) 477-486. Raceway shape, flame temperature (Muchi Eq. 91) and deadman are not modelled |
+| Ore and coke layers (option `layered_voids`, off by default) | layer voids from Dong, Yu, Chew, Zulli, Metall. Mater. Trans. B 41 (2010) 330, Table V: ore 0.403(100 d_ore)^0.14 = 0.45, coke 0.153 log10(d_coke) + 0.724 = 0.53 (A); layers in series for vertical flow, in parallel for radial flow | Only the radial distribution comes from the layers: factors are normalised by the uniform burden, so the calibrated void 0.30 and the A/D validation stay. log taken as log10 (ln gives an impossible 0.25 for coke) |
+| Cohesive-zone softening (option `cz_softening`, experimental) | in the CZ the ore-layer void falls to 20 % and size to 40 % (Dong et al. 2010), linear in Sh* (assumed); molten ore leaves coke only; layer temperature relaxed (0.1 per iteration) | Strong feedback: for A uniform it converges in ~760 iterations but the tuyere pressure becomes 5.2 kg/cm2 (paper 2.96), so the calibrated void would have to change; with a radial burden it may not converge |
+| Ore share floor | at least 1 % of the mean ore share in every column | a column with no ore divides by zero in the conversion (numerical) |
 | Sh* versus temperature | linear, Sh* = 0 at 1473 K and 1 at 1673 K | Dong et al. state a linear relation (their Fig. 9a) but print no equation: the end points are assumed |
 | Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions |
 | Split of reduction per cell | direct = R3 + min(R1 + R5, max(R2 + R6 - R4, 0)); indirect = the rest of R1 + R5; rd = direct / all over the furnace | CO2/H2O from ore reduction regasified by coke = FeO + C -> Fe + CO overall; limestone CO2 (R4) is not ore oxygen |
@@ -320,7 +324,7 @@ The single list of what is still to be done; keep it current together with the a
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
 4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) but has no own physics yet: softening-melting of ore layers, coke slits, extra pressure drop.
 5. **Raceway / tuyere zone**: the paper's Eqs. 90-92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.
-6. **Ore and coke layers with different void fractions**: permeability is what drives the radial gas distribution in a real furnace.
+6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
 9. **Decide the five assumptions in list 6.**
@@ -389,6 +393,31 @@ draws the zone map with the cohesive-zone boundaries and the two reduction-rate 
   doi:10.2355/isijinternational.ISIJINT-2020-693 (dissected furnaces): the real range depends on the
   burden, e.g. softening about 1373 K, melting 1473-1523 K, dripping about 1723 K in one furnace. For an
   Indonesian burden, set the two temperatures from its softening-melting test (sliders in the app).
+
+**Why the cohesive zone sits low and flat (checked Dec 20, 2026).** The geometry is not the cause:
+for B.F. (A) the cohesive zone (21.8-24.0 m) lies in the bosh (21.2-24.7 m), and dissected furnaces
+also have the root near the tuyeres (Fan et al. 2021: Fangda 1050 m3 "from the lower part of stack
+to the upper part of tuyere"; Laigang 125 m3 root 0.5 m above the raceway; LKAB experimental BF:
+about 1/4 of the working height). What is not realistic is the flat, thin shape (about 2 m). Causes:
+(1) Muchi's own temperature field (Fig. 6: gas 1390 K at 22 m, 2200 K only at the tuyeres);
+(2) gas enters over the whole section, (3) uniform burden and one void fraction for ore and coke.
+With the raceway option the gas enters near the wall: the wall side gets hotter and the centre
+(deadman side) colder, so the cohesive zone does not rise in the centre (figure
+`results/zones_A_2d_raceway.png`). In real furnaces the central gas flow that lifts the
+inverted V comes from the permeability of the coke layers and the central coke (Dong et al. 2010;
+Fan et al. 2021), which this model does not have yet: one void fraction for all burden (future work 6).
+Journals report the radial ore/coke ratio only qualitatively (low or zero at the centre with central
+coke charging: Dong et al. 2010; Li et al., Processes 8 (2020) 239), so a numerical radial profile must
+come from the plant (burden profile or radar measurement).
+
+**Ore and coke layers (Dec 20, 2026).** With the layer voids of Dong et al. (2010) (ore 0.45, coke
+0.53 for A) a coke-rich centre becomes only about 11 % less resistant, so the cohesive-zone shape
+hardly changes (with ore share 0.4/1.1/1.1 the apex moves from 13.3 m to 11.7 m). The big effect in a
+real furnace comes from the softening ore layers in the cohesive zone, which force the gas sideways
+through the coke slits (Dong et al. 2010). That is in the model as the experimental option
+`cz_softening`: it lifts the cohesive zone (top about 20.7 m instead of 21.8 m for A, uniform burden)
+but raises the tuyere pressure to 5.2 kg/cm2 against the paper's 2.96, so it cannot be used with
+Muchi's calibration as it is.
 
 With a uniform burden the cohesive zone is flat; charging less ore (more coke) at the centre gives
 the inverted-V shape that is typical of a real furnace. The cohesive zone is a display only: its
