@@ -3,11 +3,18 @@
 Classification by the local solid temperature t (each cell):
   lumpy zone, indirect reduction   t <  t_solution_loss   (CO2 survives: R1, R5 by gas)
   lumpy zone, direct reduction     t_solution_loss <= t < t_soft  (coke gasifies CO2/H2O: R2, R6)
-  cohesive zone                    t_soft <= t < t_melt   (ore softens and melts)
+  cohesive zone                    t_soft <= t < t_melt   (ore softens and melts; 3 sub-zones, below)
   dripping zone                    t >= t_melt            (molten FeO + coke: R3)
 
-t_soft = 1473 K and t_melt = 1673 K: Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646 label the
-cohesive zone by the solid temperatures 1473-1673 K; 1673 K is also Muchi's (1967) melting point.
+Cohesive zone (CZ), after Dong, Yu, Chew et al., "Modeling of blast furnace with layered cohesive
+zone", Metall. Mater. Trans. B 41 (2010) 330-349: "the CZ was defined to start and finish within the
+temperature range 1473-1673 K"; the same window is used by Yu, Li, Xu, Shen, Powder Technol. 407
+(2022) 117646. 1673 K is also Muchi's (1967) melting point. Inside the CZ, Dong et al. use the
+normalised shrinkage ratio Sh* (linear in temperature, their Fig. 9a; here ASSUMED to run from 0 at
+1473 K to 1 at 1673 K, since the paper gives no equation), Sh* = (t - 1473)/(1673 - 1473):
+  softening              0   < Sh* <= 0.5
+  softening and melting  0.5 < Sh* <= 0.7
+  molten                 0.7 < Sh* <= 1.0
 
 Local split of the oxygen removed from the ore, R1 + R3 + R5 [kgmol O/m3 hr]:
   direct  = R3 + min(R1 + R5, max(R2 + R6 - R4, 0))   (CO2/H2O from reduction regasified by coke:
@@ -19,11 +26,27 @@ from __future__ import annotations
 
 import numpy as np
 
-T_SOFT = 1473.0   # K, Yu et al. (2022)
-T_MELT = 1673.0   # K, Yu et al. (2022); Muchi (1967) melting point
+T_SOFT = 1473.0   # K, start of the CZ: Dong et al. (2010); Yu et al. (2022)
+T_MELT = 1673.0   # K, end of the CZ: Dong et al. (2010); Yu et al. (2022); Muchi (1967) melting point
+
+SH_LIMITS = (0.5, 0.7)   # Sh* limits softening / softening+melting / molten, Dong et al. (2010)
 
 ZONE_NAMES = ["Lumpy zone: indirect reduction", "Lumpy zone: direct reduction (solution loss)",
-              "Cohesive zone", "Dripping zone (melt)"]
+              "Cohesive zone: softening", "Cohesive zone: softening + melting", "Cohesive zone: molten",
+              "Dripping zone (melt)"]
+ZONE_COLORS = ["#9ecae1", "#c7e9c0", "#fdae61", "#e34a33", "#b30000", "#4d0000"]
+COHESIVE = (2, 3, 4)
+
+
+def classify(t, t_sl: float, t_soft: float = None, t_melt: float = None):
+    """Zone code (index into ZONE_NAMES) from the solid temperature; NaN stays NaN."""
+    t_soft = T_SOFT if t_soft is None else t_soft
+    t_melt = T_MELT if t_melt is None else t_melt
+    t = np.asarray(t, dtype=float)
+    sh = (t - t_soft) / max(t_melt - t_soft, 1e-9)
+    code = np.select([t < t_sl, t < t_soft, sh <= SH_LIMITS[0], sh <= SH_LIMITS[1], t < t_melt],
+                     [0, 1, 2, 3, 4], 5).astype(float)
+    return np.where(np.isnan(t), np.nan, code)
 
 
 def reduction_split(f) -> tuple[np.ndarray, np.ndarray]:
@@ -37,14 +60,15 @@ def zones(f, t_soft: float = T_SOFT, t_melt: float | None = None, t_sl: float | 
     t_melt = T_MELT if t_melt is None else t_melt
     t_sl = float(f.meta.get("settings", {}).get("t_solution_loss", 1273.0)) if t_sl is None else t_sl
     t = f["t"]
-    code = np.select([t < t_sl, t < t_soft, t < t_melt], [0, 1, 2], 3).astype(float)
+    code = classify(t, t_sl, t_soft, t_melt)
     ind, dr = reduction_split(f)
     V = f.data.get("V")
     out = dict(code=code, indirect=ind, direct=dr, t_soft=t_soft, t_melt=t_melt, t_sl=t_sl)
     if V is not None:
         tot = float(np.sum(V * (ind + dr)))
         out["rd"] = float(np.sum(V * dr)) / tot if tot > 0 else float("nan")
-        out["volume_share"] = {ZONE_NAMES[k]: float(np.sum(V[code == k]) / np.sum(V)) for k in range(4)}
+        out["volume_share"] = {ZONE_NAMES[k]: float(np.sum(V[code == k]) / np.sum(V)) for k in range(len(ZONE_NAMES))}
+        out["volume_share_cohesive"] = sum(out["volume_share"][ZONE_NAMES[k]] for k in COHESIVE)
     return out
 
 

@@ -11,7 +11,7 @@ from plotly.subplots import make_subplots
 
 from bfmodel import load_case, simulate2d
 from bfmodel.validation import compare
-from bfmodel.zones2d import T_SOFT, ZONE_NAMES, boundary_depth, zones
+from bfmodel.zones2d import T_SOFT, ZONE_COLORS, ZONE_NAMES, boundary_depth, classify, zones
 
 MAPS = [("T", "Gas T [K]", "Inferno", 1.0), ("t", "Solid t [K]", "Inferno", 1.0),
         ("fs", "Reduction f_s", "Viridis", 1.0), ("x", "CO x", "Cividis", 1.0),
@@ -39,7 +39,6 @@ def regular_grid(f, key, scale, n=121):
     return xs, vals
 
 
-ZONE_COLORS = ["#9ecae1", "#fdae6b", "#d7301f", "#67000d"]
 
 
 def zones_section(f):
@@ -48,23 +47,27 @@ def zones_section(f):
     t_melt = float(f.meta.get("t_melt", 1673.0))
     c = st.columns(2)
     t_soft = c[0].slider("Softening start (top of cohesive zone) [K]", 1300.0, 1600.0, T_SOFT, 5.0,
-                         help="1473 K: Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646 (cohesive zone = "
-                              "solid 1473-1673 K).")
+                         help="1473 K: Dong, Yu, Chew et al., Metall. Mater. Trans. B 41 (2010) 330 and Yu, Li, "
+                              "Xu, Shen, Powder Technol. 407 (2022) 117646 (cohesive zone = solid 1473-1673 K). "
+                              "For your own burden use its softening-melting test.")
     t_melt = c[1].slider("Melting (bottom of cohesive zone) [K]", 1500.0, 1800.0, t_melt, 5.0,
-                         help="1673 K: Muchi (1967) melting point, also Yu et al. (2022). The model's own switch "
-                              "R1 -> R3 stays at the sidebar melting temperature.")
+                         help="1673 K: Dong et al. (2010), Yu et al. (2022); also Muchi's (1967) melting point. "
+                              "The model's own switch R1 -> R3 stays at the sidebar melting temperature.")
     zz = zones(f, t_soft=t_soft, t_melt=t_melt)
     m = st.columns(5)
     m[0].metric("Degree of direct reduction rd", f"{zz['rd']:.2f}",
                 help="Share of the ore oxygen removed by carbon (R3, and R1/R5 whose CO2/H2O is regasified "
                      "by coke via R2/R6) over all oxygen removed.")
-    for col, (name, v) in zip(m[1:], zz["volume_share"].items()):
-        col.metric(name.replace("Lumpy zone: ", "Lumpy: "), f"{100 * v:.0f} % of volume")
+    vs = zz["volume_share"]
+    for col, (lab, v) in zip(m[1:], [("Lumpy: indirect reduction", vs[ZONE_NAMES[0]]),
+                                     ("Lumpy: direct reduction", vs[ZONE_NAMES[1]]),
+                                     ("Cohesive zone (3 layers)", zz["volume_share_cohesive"]),
+                                     ("Dripping zone", vs[ZONE_NAMES[5]])]):
+        col.metric(lab, f"{100 * v:.0f} % of volume")
 
     # maps: zone classes from the interpolated solid temperature, rates, with the cohesive-zone boundaries
     xs, tt = regular_grid(f, "t", 1.0)
-    code = np.where(np.isnan(tt), np.nan,
-                    np.select([tt < zz["t_sl"], tt < t_soft, tt < t_melt], [0, 1, 2], 3).astype(float))
+    code = classify(tt, zz["t_sl"], t_soft, t_melt)
     _, ind = regular_grid(f, zz["indirect"], 1.0)
     _, dr = regular_grid(f, zz["direct"], 1.0)
     fig = make_subplots(rows=1, cols=3, shared_yaxes=True, horizontal_spacing=0.06,
@@ -72,8 +75,8 @@ def zones_section(f):
                                         "Direct reduction (carbon) [kgmol O/m3 hr]"])
     cs = []
     for k, col in enumerate(ZONE_COLORS):
-        cs += [[k / 4, col], [(k + 1) / 4, col]]
-    fig.add_trace(go.Heatmap(x=xs, y=f.z, z=code, zmin=-0.5, zmax=3.5, colorscale=cs, showscale=False,
+        cs += [[k / len(ZONE_COLORS), col], [(k + 1) / len(ZONE_COLORS), col]]
+    fig.add_trace(go.Heatmap(x=xs, y=f.z, z=code, zmin=-0.5, zmax=len(ZONE_COLORS) - 0.5, colorscale=cs, showscale=False,
                              customdata=np.vectorize(lambda v: "" if np.isnan(v) else ZONE_NAMES[int(v)])(code),
                              hovertemplate="r %{x:.2f} m<br>z %{y:.2f} m<br>%{customdata}<extra></extra>"), 1, 1)
     vmax = float(np.nanpercentile(np.r_[ind[~np.isnan(ind)], dr[~np.isnan(dr)]], 99)) or None
@@ -101,12 +104,29 @@ def zones_section(f):
     fig.update_yaxes(autorange="reversed", title_text="z below stock line [m]", row=1, col=1)
     fig.update_layout(height=720, margin=dict(t=50, l=60, r=20), legend=dict(orientation="h", y=-0.12))
     st.plotly_chart(fig, width="stretch", key="zones2d")
-    st.caption("Zones follow the solid temperature: indirect reduction by CO/H2 below the solution-loss start "
-               "(CO2 survives); direct reduction above it (coke regasifies the CO2/H2O, net FeO + C -> Fe + CO) "
-               "and by molten FeO + coke (R3) in the dripping zone; cohesive zone between softening and melting "
-               "(Yu et al. 2022: 1473-1673 K). The model has no softening physics: the cohesive zone is shown "
-               "from temperature only (no layer structure or extra pressure drop). Its shape follows the burden "
-               "distribution: less ore at the centre gives the inverted-V shape.")
+    st.caption("Zones follow the solid temperature t. Indirect reduction by CO/H2 below the solution-loss start "
+               "(CO2 survives); direct reduction above it (coke regasifies the CO2/H2O, net FeO + C -> Fe + CO) and "
+               "by molten FeO + coke (R3) in the dripping zone. Cohesive zone: 1473-1673 K, split by the normalised "
+               "shrinkage Sh* = (t - 1473)/(1673 - 1473) into softening (Sh* <= 0.5), softening + melting "
+               "(0.5-0.7) and molten (0.7-1.0), the layered-CZ method of Dong et al. (2010). The model has no "
+               "softening physics: the CZ is shown from temperature only (no layer structure or extra pressure "
+               "drop). Its shape follows the burden distribution: less ore at the centre gives the inverted-V shape.")
+    with st.expander("Sources for the cohesive zone"):
+        st.markdown(
+            "- **Dong, X., Yu, A., Chew, S., et al.** (2010). Modeling of blast furnace with layered cohesive "
+            "zone. *Metall. Mater. Trans. B* 41, 330-349. "
+            "[doi:10.1007/s11663-009-9327-y](https://doi.org/10.1007/s11663-009-9327-y): CZ = 1473-1673 K; "
+            "shrinkage limits 0.5 and 0.7 for the three layers.\n"
+            "- **Yu, X., Li, Y., Xu, H., Shen, Y.** (2022). Effects of shaft angle on the performance of an "
+            "ironmaking blast furnace: a CFD study. *Powder Technol.* 407, 117646 "
+            "([doi:10.1016/j.powtec.2022.117646](https://doi.org/10.1016/j.powtec.2022.117646)): CZ labelled by "
+            "solid 1473-1673 K.\n"
+            "- **Muchi, I.** (1967). *Trans. ISIJ* 7, 223: ore melting at 1673 K (this model).\n"
+            "- For comparison, dissected furnaces show that the real range depends on the burden: **Fan, X., Jiao, K., "
+            "Zhang, J., Wang, R.** (2021), *ISIJ Int.* 61, 1758-1767 "
+            "([doi:10.2355/isijinternational.ISIJINT-2020-693](https://doi.org/10.2355/isijinternational.ISIJINT-2020-693)) "
+            "report softening at about 1373 K, melting 1473-1523 K and dripping about 1723 K in one furnace. "
+            "For an Indonesian burden, set both sliders from its softening-melting (high-temperature) test.")
 
 
 def render(furnace, overrides, kin_over, paper_prof=None):

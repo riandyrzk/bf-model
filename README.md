@@ -185,7 +185,8 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Gas flow | Eq. 74 (Ergun) in vector form, total moles conserved; small grid non-orthogonality ignored | Gas chooses its path by permeability |
 | Heat of R1/R5 when a cell crosses fs = 0.111 or 0.333 | conversion-weighted mean of the stage heats | Avoids a jump between iterations |
 | Numerics | 0.2 m x R/8 cells, first-order upwind, Picard iteration with under-relaxation | Converges in ~250 iterations, 10-20 s |
-| Cohesive zone (display) | solid t between 1473 K (softening) and 1673 K (melting) | Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646 label the CZ by 1473-1673 K; 1673 K = Muchi's melting point. Shown from temperature only: no softening physics, layer structure or extra pressure drop |
+| Cohesive zone (display) | solid t between 1473 K and 1673 K; three layers by the normalised shrinkage Sh*: softening (<= 0.5), softening + melting (0.5-0.7), molten (0.7-1.0) | Dong, Yu, Chew et al., Metall. Mater. Trans. B 41 (2010) 330-349 ("the CZ was defined to start and finish within the temperature range 1473-1673 K"; shrinkage states 0.5 / 0.7); same window in Yu, Li, Xu, Shen, Powder Technol. 407 (2022) 117646; 1673 K = Muchi's melting point. Shown from temperature only: no softening physics or extra pressure drop |
+| Sh* versus temperature | linear, Sh* = 0 at 1473 K and 1 at 1673 K | Dong et al. state a linear relation (their Fig. 9a) but print no equation: the end points are assumed |
 | Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions |
 | Split of reduction per cell | direct = R3 + min(R1 + R5, max(R2 + R6 - R4, 0)); indirect = the rest of R1 + R5; rd = direct / all over the furnace | CO2/H2O from ore reduction regasified by coke = FeO + C -> Fe + CO overall; limestone CO2 (R4) is not ore oxygen |
 
@@ -368,15 +369,26 @@ layers with different void, solid flow other than plug flow, radial gas inlet pr
 
 `bfmodel/zones2d.py` classifies every 2D cell by its solid temperature and splits the ore oxygen
 removal into indirect (gas) and direct (carbon) reduction. The app (tab **2D model**, section *Zones*)
-draws the zone map with the cohesive-zone boundaries (1473 K top, 1673 K bottom, after Yu et al.
-2022) and the two reduction-rate maps, and gives the degree of direct reduction rd;
+draws the zone map with the cohesive-zone boundaries and the two reduction-rate maps, and gives the degree of direct reduction rd;
 `scripts/run_case_2d.py` writes `results/zones_<furnace>_2d.png`.
 
 | B.F. (A), default data | uniform burden | less ore at the centre (0.4 / 1.1 / 1.1) |
 |---|---|---|
 | Degree of direct reduction rd | 0.40 | 0.40 |
-| Volume: lumpy indirect / lumpy direct / cohesive / dripping | 77 / 11 / 8 / 4 % | 75 / 11 / 9 / 6 % |
+| Volume: lumpy indirect / lumpy direct / cohesive (soft., soft.+melt., molten) / dripping | 77 / 11 / 8 (4, 1, 3) / 4 % | 75 / 11 / 9 (4, 2, 3) / 6 % |
 | Cohesive-zone shape | nearly flat, 21.8-24 m, dips at the wall | inverted V, apex at 13 m |
+
+**Sources for the cohesive zone (peer-reviewed):**
+- Dong, X., Yu, A., Chew, S., et al. (2010). Modeling of blast furnace with layered cohesive zone.
+  *Metall. Mater. Trans. B* 41, 330-349, doi:10.1007/s11663-009-9327-y. CZ = 1473-1673 K; three layers
+  by the normalised shrinkage ratio (softening 0-0.5, softening + melting 0.5-0.7, molten 0.7-1.0).
+- Yu, X., Li, Y., Xu, H., Shen, Y. (2022). *Powder Technol.* 407, 117646, doi:10.1016/j.powtec.2022.117646.
+  CZ labelled by the solid temperatures 1473-1673 K.
+- Muchi, I. (1967). *Trans. ISIJ* 7, 223: ore melting at 1673 K (the model's R1 -> R3 switch).
+- For comparison: Fan, X., Jiao, K., Zhang, J., Wang, R. (2021). *ISIJ Int.* 61, 1758-1767,
+  doi:10.2355/isijinternational.ISIJINT-2020-693 (dissected furnaces): the real range depends on the
+  burden, e.g. softening about 1373 K, melting 1473-1523 K, dripping about 1723 K in one furnace. For an
+  Indonesian burden, set the two temperatures from its softening-melting test (sliders in the app).
 
 With a uniform burden the cohesive zone is flat; charging less ore (more coke) at the centre gives
 the inverted-V shape that is typical of a real furnace. The cohesive zone is a display only: its
