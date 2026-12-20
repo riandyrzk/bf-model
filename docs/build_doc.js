@@ -74,7 +74,7 @@ function figure(file, caption, widthIn = 6.2) {
 
 // ---------- content
 const c = [];
-c.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("1D Blast Furnace Model after Muchi (1967)")] }));
+c.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("1D and 2D Blast Furnace Model after Muchi (1967)")] }));
 c.push(P("**Reactions, assumptions and validation**", { alignment: AlignmentType.LEFT }));
 c.push(P("Prepared for yann · Model version: GitHub riandyrzk/bf-model, main branch · 8 December 2026"));
 c.push(P("Reference: I. Muchi, “Mathematical Model of Blast Furnace”, ~Transactions ISIJ~ 7 (1967) 223–237. Equation, table and figure numbers in this document refer to that paper unless stated otherwise."));
@@ -104,6 +104,7 @@ c.push(table(["Dimension", "B.F. (A)", "B.F. (D)"], [
   ["Stock line to tuyere H [m]", "24.7", "25.19"], ["Bed volume [m³]", "1482", "1760"],
 ], [4026, 2500, 2500]));
 c.push(gap());
+c.push(P("**Variable geometry.** The inner profile is built from sections, from the stock line down: throat (diameter D₀, height L_t below the stock line), shaft (cone D₀ → D_b, height L_s), belly (D_b, L_b), bosh (cone D_b → D₁, L_bosh) to the tuyere level, and the hearth (D₁, L_h) below. The paper's furnaces have no throat below the stock line (L_t = 0). Any other shape can be given point by point (depth, diameter; straight lines in between). Both the 1D and 2D models accept every shape; the hearth and the throat above the stock line count only in the inner volume. Geometry can be changed in the app (sidebar and Geometry tab), in the data file, or with --geo in the scripts. The shaft angle ω₁ (tan ω₁ = L_s / ((D_b − D₀)/2)) and the bosh angle ω₂ (tan ω₂ = L_bosh / ((D_b − D₁)/2)), measured from the horizontal as in the paper, can also be set directly; the app then computes either the height or the diameter of that section and shows which one. By default the shaft angle is varied as in Yu, Li, Xu and Shen, Powder Technology 407 (2022) 117646: belly, bosh, hearth and shaft height fixed, the shaft wall pivots about the belly and the throat diameter follows (they study 77–83° on a 4300–5000 m³ commercial furnace). Muchi's furnaces are smaller (A 85.0°, D 84.6°); at 77° furnace A would get a 1.4 m throat, so the journal range fits a furnace of that size."));
 c.push(H2("2.3 State variables and balance equations"));
 c.push(P("Nine ordinary differential equations (Eqs. 66–74) are integrated along z for:"));
 c.push(table(["Symbol", "Meaning", "Equation"], [
@@ -341,6 +342,8 @@ c.push(table(["Item", "Value used", "Type and how chosen"], [
   ["Bed void fraction ε (A and D)", "0.30", "Calibrated to the tuyere pressure of Figs. 6–7"],
   ["Ore particles N, furnace D", "6.0×10⁴ m⁻³", "Calibrated to the Fig. 7 gas temperature"],
   ["Fig. 2 test gas, refs. 23–24", "35% CO / 65% N₂", "Calibrated (validation only); not stated in the paper"],
+  ["2D model only", "t_solution_loss 1273 K, plug-flow descent, radial dispersion, …", "Assumed, not calibrated; full list in Section 6.3"],
+  ["Mass balance, B.F. (D) Table 3", "F_b 2837 Nm³/min (Table 2), V_b 35.5 g/Nm³ (Tables 1–2), silica 1311 kg/h (Table 1)", "Table 3 prints F_b 1413 and V_b 15.3, which do not close N₂ and H; full list in Section 6.5"],
   ["Points from Figs. 1–3, 6–7", "validation/*.csv", "Read by eye (±0.5 m, ±3% of axis); CO below 16 m and the Fig. 6 pressure traced from curve pixels"],
 ], [2900, 2600, 3526]));
 c.push(gap());
@@ -354,6 +357,10 @@ c.push(table(["Parameter", "Value used", "Reason"], [
   ["Gas Prandtl number", "0.72", "Needed for the gas conductivity in Eq. 81"],
   ["Tuyere-level gas temperature T_m", "2200 K", "Read from Figs. 6–7; used as shooting target and in Eq. 83"],
   ["Ore particles N, furnace D", "6.0×10⁴ m⁻³", "Paper gives N for A only. Calibrated to the Fig. 7 gas temperature (T error 15 K, T₀ 580 K vs paper 575 K); scaling A by ore volume and ore size gives 6.6×10⁴"],
+  ["Throat below the stock line (A, D)", "none (L_t = 0)", "Fig. 5 starts the shaft at the stock line"],
+  ["Hearth, throat above the stock line", "not modelled; volume only", "The paper's model ends at the tuyere level"],
+  ["Wall loss (Eq. 83) for other shapes", "D_b = largest diameter, D₁ = diameter at the tuyeres", "Eq. 83 is written for the paper's shape"],
+  ["Operating data when the geometry changes", "not scaled", "Blast, solids flow and burden are separate inputs"],
   ["Coke and limestone particle numbers", "from Table 1 volumes", "Not given; N = 6(1 − ε)·vol. fraction/(πd³)"],
   ["Top H₂O fraction v₀", "shift equilibrium at T₀", "Not in Table 4"],
   ["Test gas, Fig. 2 refs. 21–22 / 23–24", "100% CO / 35% CO", "Not stated in the paper (validation only)"],
@@ -375,24 +382,121 @@ c.push(table(["Item", "What the model does", "Why"], [
   ["D_CO above 848 K", "T^1.78 instead of printed T²", "Likely misprint; T² puts the shaft 100–300 K too cold"],
 ], [2300, 3200, 3526]));
 
-// 7 gaps
-c.push(H1("7. Known gaps and next steps"));
+// 6.3 2D assumptions
+c.push(H2("6.3 Assumptions of the 2D model (model2d block; not used by the 1D model)"));
+c.push(table(["Item", "Value used", "Reason"], [
+  ["Gas at tuyere level", "From the blast: O₂ → CO, moisture → CO + H₂, all hydrogen ψ (as in 1D) as H₂; T = 2200 K; uniform pressure over the section", "Raceway not modelled. Humidity from Table 2 (A 22.5, D 35.5 g/Nm³)"],
+  ["Solution loss / steam closure", "Above t = 1273 K (1000 °C) coke gasifies all CO₂ and H₂O in the cell; switch spread over 20 K", "In 1D the closure starts where CO₂ runs out (t = 1220 K for A, 1323 K for D); 2D needs a local rule"],
+  ["Melting R1 → R3", "Spread over t_melt ± 10 K", "A sharp switch makes the iteration oscillate on a 0.2 m grid"],
+  ["Burden descent", "Plug flow along r/R = const, uniform velocity", "No solid-flow model yet"],
+  ["Radial burden distribution", "Ore share vs r/R (total kept); coke fills the rest; N, c_H0 ∝ ore share; N_c ∝ coke share; d_p from Sauter mean; limestone and ε uniform", "Simplest link between charging pattern and the paper's parameters"],
+  ["Wall heat loss", "U from Eq. 83 (as 1D) on the gas of the outer ring", "Heat leaves through the wall"],
+  ["Radial heat dispersion", "Gas Pe_r = 10; burden 5 kcal/(m h K)", "Typical packed-bed values"],
+  ["Gas flow", "Eq. 74 in vector form, moles conserved; small grid non-orthogonality ignored", "Gas chooses its path by permeability"],
+  ["Heat of R1/R5 in a cell crossing f_s = 0.111 or 0.333", "Conversion-weighted mean of the stage heats", "Avoids a jump between iterations"],
+  ["Numerics", "0.2 m × R/8 cells, first-order upwind, Picard iteration with under-relaxation", "Converges in about 250 iterations (10–20 s)"],
+], [2300, 3700, 3026]));
+
+c.push(H2("6.4 Awaiting yann's approval (added 18 Dec 2026)"));
+c.push(table(["#", "Assumption", "Where"], [
+  ["1", "2D: solution loss and coke + steam happen at once above solid t = 1273 K; kinetic R2 deferred (Section 9)", "6.3"],
+  ["2", "Hearth and throat above the stock line are not modelled; volume only", "6.1"],
+  ["3", "Operating data are not scaled when the geometry changes", "6.1"],
+  ["4", "Wall loss Eq. 83 for other shapes: D_b = largest diameter, D₁ = diameter at the tuyeres", "6.1"],
+  ["5", "Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (Yu et al. keep productivity fixed)", "2.2"],
+], [600, 6900, 1526]));
+
+c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
+c.push(table(["#", "Assumption", "Why"], [
+  ["1", "Ore W_o is split into sinter / lump ore / pellet in the Table 1 charge proportions", "Table 3 gives only the total"],
+  ["2", "All ore types carry the Table 5 ore analysis", "The paper gives one ore analysis"],
+  ["3", "Dry air is 21% O₂, 79% N₂", "Standard air; Eq. 97 uses 0.79 N₂"],
+  ["4", "Fe not present as FeO is taken as Fe₂O₃", "Usual convention; TFe and FeO are given"],
+  ["5", "Limestone CaO is charged as CaCO₃", "Table 5 gives CaO; R4 decomposes CaCO₃"],
+  ["6", "Top gas is the dry analysis of Table 4; the H balance uses H₂ only", "No H₂O given; explains H at 88% for D"],
+  ["7", "Charge moisture and coke volatiles are not included", "Not given in the paper"],
+  ["8", "B.F. (D): F_b 2837 (Table 2) instead of 1413, V_b 35.5 (Tables 1–2) instead of 15.3, silica 1311 kg/h added (Table 1)", "Table 3 values close neither N₂ nor H; silica is charged per Table 1"],
+  ["9", "Computed mode: no FeO in the slag; hot metal analysis and dust stay as in Tables 1, 3, 5 when inputs change", "One operating point in the paper; editable in the app"],
+  ["10", "Computed mode: unanalysed part of the charge goes to the slag as 'not analysed'; H leaves as H₂ unless η_H2 > 0", "Mostly coke ash; Table 4 is a dry analysis"],
+  ["11", "PCI has no default analysis; the user types it", "No PCI in the paper"],
+  ["12", "Dolomite default is pure CaMg(CO₃)₂ (CaO 30.4%, MgO 21.9%); flux CaO and MgO charged as carbonates", "The paper charges no dolomite; stoichiometry"],
+  ["13", "Target basicity: Si in hot metal stays at the Table 3 analysis when the flux changes", "No Si partition model yet (future work)"],
+], [600, 5400, 3026]));
+
+// 7 2D model
+c.push(H1("7. 2D axisymmetric model (r, z)"));
+c.push(P("bfmodel/model2d.py uses the same rates, heats of reaction, gas–solid heat transfer (Eq. 81) and Ergun law (Eq. 74) as the 1D model, on rows of 0.2 m and 8 radial columns. Gas flows up in r and z along the pressure field of the vector Ergun law and takes the more permeable path; species are marched cell by cell with molar flows, so N₂, C, H and O are conserved exactly, and the water-gas shift is held at equilibrium in each cell. Solids descend in plug flow (one stream tube per column) and the ore/coke ratio can vary with radius. Gas and solid energy are solved together, with the wall loss at the outer ring."));
+c.push(P("Boundaries are placed where material enters: solids at the stock line, gas at tuyere level with the blast composition and 2200 K. There is no shooting on T₀: the top gas temperature and composition are results, which makes Table 4 a real check (the 1D model takes the top gas from Table 4)."));
+c.push(table(["Quantity (cross-section mean)", "B.F. (A) 2D / 1D / paper", "B.F. (D) 2D / 1D / paper"], [
+  ["Top gas T₀ [K]", "617 / 600 / 572", "601 / 578 / 575"],
+  ["Top CO / CO₂", "0.242 / 0.182 vs paper 0.239 / 0.184", "0.242 / 0.192 vs paper 0.224 / 0.198"],
+  ["Gas T, mean |error| vs figure", "53 K / 27 K", "48 K / 14 K"],
+  ["Pressure at tuyeres [kg/cm² abs]", "3.00 / 2.96 / 2.96", "2.83 / 2.76 / 2.83"],
+], [3326, 2850, 2850]));
+c.push(P("The centre runs about 100 K hotter than the 1D profile and the outer ring (wall loss) 200–300 K colder. With one radial column and the 1D tuyere gas as inlet the 2D model reproduces the 1D profiles (top gas within 25 K and 0.01). Less ore in the centre makes the centre hotter and better reduced."));
+c.push(...figure("maps_A_2d.png", "Figure 10. B.F. (A), 2D model: maps over the furnace section (mirrored about the axis).", 6.2));
+c.push(...figure("profiles_D_2d.png", "Figure 11. B.F. (D), 2D model: cross-section means against the 1D model and Fig. 7, and radial profiles.", 6.3));
+c.push(P("Not modelled yet: shape and layer structure of the cohesive zone, deadman and raceway, ore and coke layers with different void, solid flow other than plug flow, radial gas inlet profile."));
+
+// 8 mass balance
+c.push(H1("8. Overall mass balance"));
+c.push(P("bfmodel/massbalance.py builds the overall material balance in t/h from the paper's own data only: Table 3 (inputs, W_P, W_S, W_D, α), Table 4 (top gas, pig iron, slag; calculated and observed), Table 5 (analyses of ore, coke, Mn ore, limestone, dust) and Table 1 (slag analysis, P and S of the pig iron, charge per day). Each value in data/*.yaml names its table. Elements are balanced as well (22.4 Nm³/kmol). Any gap is drawn as its own node 'Unaccounted (closure)', so both sides read 100% and nothing is forced. The app tab 'Mass balance' shows the Sankey diagram and the top gas and slag pies; scripts/run_mass_balance.py writes the tables."));
+c.push(table(["", "B.F. (A)", "B.F. (D)"], [
+  ["Inputs / outputs [t/h] (Table 4 calculated)", "553.3 / 553.2", "508.6 / 508.0"],
+  ["Total closure", "99.97%", "99.89%"],
+  ["Closure with Table 4 observed outputs", "99.29%", "98.54%"],
+  ["Fe / C / N / O / H closure", "100.3 / 100.3 / 100.5 / 102.1 / 99.9%", "100.7 / 100.0 / 100.0 / 101.4 / 88.1%"],
+], [3326, 2850, 2850]));
+c.push(P("Minor elements (Si, Ca, Mg, Mn, Al, Ti) do not close (e.g. Al 153%, Ti 1%) because the coke ash is only partly analysed and the slag analysis of Table 1 covers only CaO, MgO, SiO₂, Al₂O₃ and S. They carry little mass and are listed for information. Assumptions: Section 6.5."));
+c.push(P("Varying the inputs: in the app panel 'Vary the inputs' (or the data file) the blast rate, O₂ and moisture, coke, ore burden and its mix (sinter / lump ore / pellet, each with its own analysis), limestone, Mn ore, silica, scrap, oil, PCI (coal analysis typed by the user) and the hot metal analysis can be changed. In the mode 'Computed from the inputs' the hot metal follows from the Fe balance, the slag from the oxide balances (plus the unanalysed part of the charge) and the top gas from the C, O, N and H balances, so every element closes at 100%. With the paper's inputs this reproduces Table 4 without fitting:"));
+c.push(table(["", "Hot metal calc / Table 4 [t/h]", "Slag [t/h]", "Top gas CO / CO₂ (Table 4)"], [
+  ["B.F. (A)", "145.8 / 145.8", "50.1 / 49.0", "0.237 / 0.186 (0.239 / 0.184)"],
+  ["B.F. (D)", "123.6 / 124.3", "49.5 / 48.8", "0.222 / 0.200 (0.224 / 0.198)"],
+], [1800, 2600, 1800, 2826]));
+c.push(P("Slag basicity is not a free setting: it follows from the CaO, MgO, SiO₂ and Al₂O₃ charged minus the Si that goes into the hot metal, and in practice is controlled with the flux rate. The app shows B2 = CaO/SiO₂, B3 = (CaO+MgO)/SiO₂ and B4 = (CaO+MgO)/(SiO₂+Al₂O₃), and solves the limestone or dolomite rate for a target B2 or B3."));
+c.push(table(["", "Table 1 slag B2 / B3 / B4", "Computed B2 / B3 / B4", "Limestone for Table 1 B2 (charged)"], [
+  ["B.F. (A)", "1.18 / 1.31 / 0.89", "1.24 / 1.40 / 1.02", "9.6 t/h (11.2)"],
+  ["B.F. (D)", "1.25 / 1.43 / 1.01", "1.05 / 1.24 / 1.00", "19.3 t/h (12.7)"],
+], [1500, 2500, 2500, 2526]));
+c.push(P("The computed basicity differs from the measured slag because the paper's analyses are incomplete (coke ash not fully analysed; for D the observed slag is 42.9 t/h against 48.8 t/h calculated). Typical values: B2 about 1.1 (Harvey, ISIJ Int. 60 (2020) 1159–1171); B2 1.10–1.15 with MgO ≥ 8% suitable for slag fluidity (Chang et al., ISIJ Int. 59 (2019) 39–45)."));
+c.push(...figure("mass_balance_A.png", "Figure 12. B.F. (A): overall mass balance (t/h), top gas and slag composition.", 6.3));
+c.push(...figure("mass_balance_D.png", "Figure 13. B.F. (D): overall mass balance (t/h), top gas and slag composition.", 6.3));
+
+// 9 gaps
+c.push(H1("9. Known gaps and next steps"));
 c.push(B("**Temperature of B.F. D depends on an assumed value.** N for B.F. D is calibrated (6.0×10⁴), not given in the paper. With 7.62×10⁴ the lower shaft runs about 100–200 K cold. A k₂ larger than printed was also tested: it lowers CO in the shaft but cools the furnace and leaves CO₂ and unreduced FeO at the tuyeres, while k₂ as printed gives a tuyere gas (CO 0.35, H₂ 0.03 for D) close to what the blast gives (about CO 0.36, H₂ 0.034). So k₂ stays as printed."));
 c.push(B("**Limestone** now decomposes at about 19 m (A) and 17.7 m (D), close to the paper."));
 c.push(B("**Pressure drop depends on a calibrated value.** Eq. 74 and its constants match the paper. ε = 0.30 (one value for both furnaces) reproduces the tuyere pressure and the traced Fig. 6 pressure curve within 0.03 kg/cm². With 0.40 it was 2.1 kg/cm²."));
 c.push(B("**Solution-loss kinetics (R2) cannot be validated** from the paper and, as printed, are almost inactive; the closure carries the reaction."));
-c.push(B("**Possible next steps:** implement the paper's tuyere-zone equations (Eqs. 90–92) for T_m instead of a fixed 2200 K, and then extend to a 2D axisymmetric model using the existing local rate functions and the geometry's radius(z)."));
+c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
+[
+  "**Kinetic solution loss in 2D** (deferred by yann, 18 Dec): replace the 1273 K switch by R2/R6 kinetics; k₂ as printed is too slow, so a validated rate is needed.",
+  "**Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.",
+  "**Validate the wall heat loss for other shapes:** Eq. 83 was written for the paper's furnaces.",
+  "**Cohesive zone:** shape and layer structure (softening–melting of ore layers, coke slits).",
+  "**Raceway / tuyere zone:** the paper's Eqs. 90–92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.",
+  "**Ore and coke layers with different void fractions:** permeability drives the radial gas distribution in a real furnace.",
+  "**Indonesian burden and furnace data:** ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
+  "**Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall-loss distribution, solution-loss temperature.",
+  "**Decide the five assumptions in Section 6.4.**",
+  "**Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H₂O** so that the minor elements and H close (needs plant data).",
+  "**Si partition between slag and hot metal** as a function of basicity and temperature (now fixed), and a slag viscosity / liquidus check for the chosen basicity.",
+  "**Close the basicity gap** (deferred by yann, 18 Dec): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature to replace the unanalysed part; check the D slag rate (observed 42.9 vs calculated 48.8 t/h).",
+  "**Mass balance for Indonesian operation:** pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
+].forEach(t => c.push(B(t)));
 
 // 8 reproduce
-c.push(H1("8. How to reproduce"));
+c.push(H1("10. How to reproduce"));
 c.push(P("From the repository folder (see README.md):"));
+c.push(B("python scripts/run_mass_balance.py A (or D, --observed, --computed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
 c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validation tab and Reaction validation (R1–R7) tab."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
-c.push(B("python -m pytest -q tests — 13 checks: geometry, N₂/H/C balances, shift equilibrium, agreement with the paper's figures."));
+c.push(B("python scripts/run_case_2d.py A (or D) — 2D model: CSV per cell, maps and profiles in results/; in the app, tab 2D model (r, z)."));
+c.push(B("python -m pytest -q tests — 21 checks: geometry (sections, free profile, other shapes), N₂/H/C balances, shift equilibrium, agreement with the paper's figures, and the 2D model (one column = 1D, conservation, radial effects)."));
 
 const doc = new Document({
-  creator: "bf-model", title: "1D Blast Furnace Model after Muchi (1967)",
+  creator: "bf-model", title: "1D and 2D Blast Furnace Model after Muchi (1967)",
   styles: {
     default: { document: { run: { font: FONT, size: 22 } } },
     paragraphStyles: [

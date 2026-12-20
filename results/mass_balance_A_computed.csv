@@ -1,0 +1,15 @@
+stream,side,t_per_h,pct_of_side,note
+Blast air,in,227.353347,41.090235701056535,"2942 Nm3/min dry, 21% O2"
+Blast moisture,in,4.095264,0.740149046576612,23.2 g/Nm3
+Sinter,in,144.14375,26.05152174132791,same analysis as ore (Table 5)
+Lump ore,in,85.11345238095238,15.382803313926958,same analysis as ore (Table 5)
+Pellet,in,1.372797619047619,0.2481097308697896,same analysis as ore (Table 5)
+Coke,in,68.0,12.28983898649992,
+Mn ore,in,2.927,0.5290052751983128,
+Limestone,in,11.226,2.028907830330119,
+Scrap (Fe),in,1.456,0.2631471406521159,
+Injected oil,in,7.615,1.376281233561719,
+Top gas,out,353.2649681544163,63.846611443952916,computed from the inputs (267973 Nm3/hr dry)
+Hot metal,out,145.75443724888913,26.342625961128732,"computed: Fe balance, analysis of Table 3"
+Slag,out,50.061205596694585,9.047708180197722,computed: oxide balance + unanalysed part of the charge
+Dust,out,4.222,0.7630544147206274,Table 3 (fixed)

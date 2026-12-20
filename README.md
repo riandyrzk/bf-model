@@ -1,4 +1,4 @@
-# 1D blast furnace model (after Muchi, 1967)
+# 1D and 2D blast furnace model (after Muchi, 1967)
 
 A steady-state, one-dimensional model of the blast furnace from the stock line to the
 tuyere level, built from I. Muchi, *Mathematical Model of Blast Furnace*,
@@ -14,6 +14,8 @@ pip install -r requirements.txt
 
 streamlit run app/streamlit_app.py      # interactive app in the browser
 python scripts/run_case.py A            # CSV + PNG in results/, prints validation
+python scripts/run_case_2d.py A         # 2D model: CSV per cell + maps in results/
+python scripts/run_mass_balance.py A     # mass balance: tables (CSV) + Sankey/pies (HTML) in results/
 python -m pytest -q tests               # checks
 ```
 
@@ -53,12 +55,54 @@ bfmodel/kinetics.py      local rates R1..R7 (cell-local, reusable in 2D/3D)
 bfmodel/properties.py    gas/solid properties (Eqs. 7, 74-81)
 bfmodel/geometry.py      furnace profile; has radius(z) and mesh_rz() for 2D
 bfmodel/model1d.py       1D balances, Runge-Kutta-Gill integrator, top-boundary closure
+bfmodel/model2d.py       2D axisymmetric (r, z) model: Ergun gas flow, species march, coupled energy
+bfmodel/plot2d.py        maps and profiles of a 2D result (matplotlib)
 bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
-app/streamlit_app.py     interactive display
+app/streamlit_app.py     interactive display (app/tab2d.py: the 2D tab)
+scripts/run_case_2d.py   2D run from the command line, CSV + PNG
+scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
+bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
+app/tabmass.py           app tab Mass balance
 scripts/run_case.py      command-line run, CSV + PNG
 tests/test_model.py      geometry, N2/H/C balances, shift equilibrium, paper agreement
+tests/test_model2d.py    2D: one column = 1D, conservation, paper agreement, radial effects
 ```
+
+## Furnace geometry
+
+The inner profile is built from sections, from the stock line down: **throat** (`D0`, height `Lt`
+below the stock line), **shaft** (`Ls`, cone from `D0` to `Db`), **belly** (`Db`, `Lb`), **bosh**
+(`Lbosh`, cone from `Db` to `D1`) down to the tuyere level, and the **hearth** (`D1`, `Lh`) below.
+The models cover stock line to tuyere level; the hearth and the throat above the stock line
+(`Lt_above`) only count in the inner volume. Any other shape can be given point by point:
+`profile: {z: [...], D: [...]}` (depth below stock line, diameter; straight lines in between).
+Both the 1D and the 2D model take every shape. Change it in the app (sidebar *Furnace geometry*,
+drawing in the tab **Geometry**), in the YAML file, or on the command line:
+
+```bash
+python scripts/run_case.py A --geo Lt=1.5 Ls=20 Db=10.5
+python scripts/run_case_2d.py A --geo profile=0:6.7,1.5:6.7,20:10.6,22.5:10.6,26:9.2
+```
+
+**Shaft and bosh angles.** The shaft angle omega1 (tan omega1 = Ls / ((Db - D0)/2)) and the bosh angle
+omega2 (tan omega2 = Lbosh / ((Db - D1)/2)), both from the horizontal as in the paper, can be set
+directly in the sidebar ("Shaft set by" / "Bosh set by"). With an angle, either the height or the
+diameter is computed (the app shows which value was computed); `bfmodel.geometry.apply_angles` does
+the same in code.
+
+The default way to vary the shaft angle follows **Yu, Li, Xu, Shen, "Effects of shaft angle on the
+performance of an ironmaking blast furnace: A CFD study", Powder Technology 407 (2022) 117646**:
+the angle is varied (they study 77-83 deg) while belly, bosh, hearth and shaft height stay fixed, so
+the shaft wall pivots about the belly and the **throat diameter follows** (their Fig. 1; inner volume
+4307 m3 at 77 deg to 5046 m3 at 83 deg, Table 2). The Geometry tab shows the same 77-83 deg sweep for
+the selected furnace. Their furnace is a 4300-5000 m3 commercial BF; Muchi's furnaces are much
+smaller, so at 77 deg furnace A would get a throat of only 1.4 m (6.7 m at its own 85.0 deg): use the
+journal range with a geometry of that size. Yu et al. keep the productivity (t/m3/d) fixed, so the
+production rises with the volume; here the operating data are not scaled (list 6, item 3). The paper's furnaces: A 85.0 / 81.9 deg, D 84.6 / 81.5 deg.
+
+The operating data (blast, solids flow, burden) are not scaled with the geometry: for another furnace,
+change them as well or make a new data file.
 
 To add a furnace, copy `data/furnace_A.yaml` to `data/furnace_<name>.yaml` and edit it;
 it appears in the app automatically.
@@ -121,7 +165,26 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Gas Prandtl number | 0.72 | For gas conductivity in Eq. 81 |
 | Coke and limestone particle numbers | from Table 1 volumes | N = 6(1-e)·vol. fraction/(pi d^3) |
 | Top H2O fraction v0 | shift equilibrium at T0 | Not in Table 4 |
+| Throat below the stock line (A, D) | none (`Lt = 0`) | Fig. 5 starts the shaft at the stock line |
+| Hearth, throat above the stock line | not modelled; volume only | The paper's model ends at the tuyere level |
+| Wall loss (Eq. 83) for other shapes | `Db` = largest diameter, `D1` = diameter at the tuyeres | Eq. 83 is written for the paper's shape |
+| Operating data when the geometry changes | not scaled | Blast, solids flow and burden are separate inputs |
 | Fig. 3 test gas; mineral densities (validation only) | no CO2; hematite 5240, calcite 2710 kg/m3 | Not stated |
+
+**3b. Assumptions of the 2D model only** (`model2d:` block in `data/furnace_*.yaml`; the 1D model does not use them)
+
+| Item | Value | Reason |
+|---|---|---|
+| Gas at tuyere level | from the blast: O2 -> CO, moisture -> CO + H2, all hydrogen (psi, as in 1D) as H2; T = T_m = 2200 K, uniform pressure over the section | Raceway not modelled. Moisture from Table 2 humidity (A 22.5, D 35.5 g/Nm3) |
+| Solution loss / steam closure | above t = 1273 K (1000 C) coke gasifies all CO2 and H2O in the cell; switch spread over 20 K | In 1D the closure zone starts where CO2 runs out (t = 1220 K A, 1323 K D); a 2D model needs a local rule |
+| Melting (R1 -> R3) | spread over t_melt +/- 10 K | Sharp switch makes the iteration oscillate on a 0.2 m grid |
+| Burden descent | plug flow along r/R = const, uniform velocity (`descent_profile`) | No solid-flow model yet |
+| Radial burden distribution | `ore_profile`: ore share vs r/R (total ore kept); coke fills the rest; N_ore, cH0 scale with ore share, N_coke with coke share; dp from the Sauter mean; limestone and void (0.30) uniform | Simplest link between charging pattern and the paper's parameters |
+| Wall heat loss | U from Eq. 83 (as 1D), applied to the gas of the outer ring only | Heat leaves through the wall |
+| Radial heat dispersion | gas: Pe_r = 10 (k = C G dp/10); burden: 5 kcal/m hr K | Typical packed-bed values |
+| Gas flow | Eq. 74 (Ergun) in vector form, total moles conserved; small grid non-orthogonality ignored | Gas chooses its path by permeability |
+| Heat of R1/R5 when a cell crosses fs = 0.111 or 0.333 | conversion-weighted mean of the stage heats | Avoids a jump between iterations |
+| Numerics | 0.2 m x R/8 cells, first-order upwind, Picard iteration with under-relaxation | Converges in ~250 iterations, 10-20 s |
 
 **4. Additions and interpretations of the paper's equations**
 
@@ -143,13 +206,160 @@ Points in `validation/*.csv` were read by eye (about +/-0.5 m and +/-3% of axis 
 16 m and the Fig. 6 pressure curve were traced from the curve pixels. An earlier hand reading of
 CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 
-## Extending to 2D / 3D
+**6. Awaiting yann's approval (added Dec 18, 2026)**
 
-The physics is split from the transport: `kinetics.py` and `Furnace1D.sources()` give
-local rates and heat/mass sources for one state; `model1d.py` only does the 1D plug-flow
-integration. A 2D axisymmetric model can reuse the rates per cell and the geometry's
-`radius(z)` / `mesh_rz()`, adding radial gas distribution (e.g. Ergun vector form) and
-solid descent profiles.
+| # | Assumption | Where |
+|---|---|---|
+| 1 | 2D: solution loss and coke + steam happen at once above solid t = 1273 K (`t_solution_loss`); the kinetic R2 route is deferred (see future work) | list 3b |
+| 2 | Hearth and throat above the stock line are not modelled; they count only in the inner volume | list 3 |
+| 3 | Operating data (blast, solids flow, burden) are not scaled when the geometry changes | list 3 |
+| 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
+| 5 | Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (they scale production with volume) | Furnace geometry |
+
+## Mass balance (neraca massa), Dec 2026
+
+`bfmodel/massbalance.py` and the app tab **Mass balance** (Plotly Sankey + pies) build the overall
+material balance of each furnace in t/h from the paper's own data: Muchi (1967) Table 3 (inputs and
+W_P, W_S, W_D, alpha), Table 4 (top gas, hot metal, slag; calculated and observed), Table 5
+(compositions of ore, coke, Mn ore, limestone, dust) and Table 1 (slag analysis, P and S in hot
+metal, charge per day). All numbers are in the `mass_balance:` block of `data/furnace_*.yaml`, each
+with its table. Elements are balanced too (Fe, C, O, N, H and the minor ones), with 22.4 Nm3/kmol.
+Any gap is shown as its own node **Unaccounted (closure)**, so both sides read 100% and nothing is
+hidden or forced.
+
+| | B.F. (A) | B.F. (D) |
+|---|---|---|
+| Inputs / outputs [t/h], Table 4 calculated | 553.3 / 553.2 | 508.6 / 508.0 |
+| Total closure | 99.97% | 99.89% |
+| Closure with Table 4 observed outputs | 99.29% | 98.54% |
+| Fe / C / N / O / H closure | 100.3 / 100.3 / 100.5 / 102.1 / 99.9% | 100.7 / 100.0 / 100.0 / 101.4 / 88.1% |
+
+The minor elements (Si, Ca, Mg, Mn, Al, Ti) do not close (e.g. Al 153%, Ti 1%) because the paper
+does not analyse the coke ash fully and the slag analysis of Table 1 covers only CaO, MgO, SiO2,
+Al2O3 and S. They are shown in the element table for information; they carry little mass.
+
+**Varying the inputs (computed outputs)**
+
+In the app (tab Mass balance, panel *Vary the inputs*) or in the `mass_balance:` block you can change
+the blast (rate, O2, moisture), coke, ore burden and its mix (sinter / lump ore / pellet, each with its
+own analysis), limestone, Mn ore, silica, scrap, oil, **PCI** (coal analysis typed by the user) and the
+hot metal analysis. Choose **Computed from the inputs**: the outputs then follow from element balances
+(`compute(..., predicted=True)`, `scripts/run_mass_balance.py A --computed`):
+
+- hot metal = (Fe in - Fe in dust) / Fe fraction of the hot metal analysis;
+- slag = CaO, MgO, Al2O3, TiO2 from Ca, Mg, Al, Ti in (minus dust); SiO2 and MnO after the Si and Mn of the hot metal; plus the unanalysed part of the charge;
+- top gas = remaining C, O and all N, H; CO and CO2 from the C and O balances; H2O = eta_H2 x H (default 0).
+
+This closes at exactly 100 % for every element by construction. Check with the paper's inputs
+(no fitting):
+
+| | Hot metal [t/h] calc / Table 4 | Slag [t/h] | Top gas CO / CO2 / N2 | F0 [Nm3/h] |
+|---|---|---|---|---|
+| A | 145.8 / 145.8 | 50.1 / 49.0 | 0.237 / 0.186 / 0.520 vs 0.239 / 0.184 / 0.521 | 267,973 vs 268,900 |
+| D | 123.6 / 124.3 | 49.5 / 48.8 | 0.222 / 0.200 / 0.548 vs 0.224 / 0.198 / 0.548 | 245,611 vs 245,300 |
+
+**Slag basicity (basisitas)**
+
+Basicity is not a free setting: it follows from the CaO, MgO, SiO2 and Al2O3 that are charged
+(ore, coke ash, Mn ore, fluxes) minus the Si that goes into the hot metal. In practice it is
+controlled with the flux rate. The tab shows B2 = CaO/SiO2, B3 = (CaO+MgO)/SiO2 and
+B4 = (CaO+MgO)/(SiO2+Al2O3), and the panel *Target slag basicity* solves the limestone or dolomite
+rate that gives a chosen B2 or B3 (`solve_flux`, root search on the computed balance; the Si in the
+hot metal is taken into account through the fixed hot metal analysis).
+
+| | Table 1 slag (paper) B2 / B3 / B4 | Computed from inputs B2 / B3 / B4 | Limestone for the Table 1 B2 (charged, Table 3) |
+|---|---|---|---|
+| A | 1.18 / 1.31 / 0.89 | 1.24 / 1.40 / 1.02 | 9.6 t/h (11.2) |
+| D | 1.25 / 1.43 / 1.01 | 1.05 / 1.24 / 1.00 | 19.3 t/h (12.7) |
+
+The computed basicity differs from the measured slag because the paper's analyses are incomplete
+(the coke ash is not fully analysed; about 20 % of the computed slag is "not analysed"), and for D the
+observed slag (42.9 t/h) is also well below the calculated one (48.8 t/h). The ratio itself is exact for
+the analysed oxides. Typical ranges from the literature: B2 about 1.1 (Harvey, *ISIJ Int.* 60 (2020)
+1159-1171, uses 1.10 for European practice); B2 1.10-1.15 with MgO >= 8 % found suitable for slag
+fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
+
+**Values in Table 3 that were replaced (furnace D)**
+
+| Item | Table 3 prints | Used | Why |
+|---|---|---|---|
+| Dry blast Fb | 1413 Nm3/min | 2837 Nm3/min (Table 2) | 1413 closes neither N2 (top gas N2 x F0 needs about 2840) nor the total |
+| Blast moisture Vb | 15.3 g/Nm3 | 35.5 g/Nm3 (Tables 1, 2) | Table 1 and Table 2 both give 35.5; the 2D model uses the same value |
+| Silica | not listed | 1311 kg/h (Table 1: 0.203 t/charge x 155 charges/day) | it is charged (Table 1) |
+
+**7. Mass-balance assumptions** (part of the single assumptions list above)
+
+| # | Assumption | Why |
+|---|---|---|
+| 1 | Ore W_o is split into sinter / lump ore / pellet in the Table 1 charge proportions | Table 3 gives only the total |
+| 2 | All ore types carry the Table 5 ore analysis | the paper gives one ore analysis |
+| 3 | Dry air is 21% O2, 79% N2 | standard air; paper Eq. 97 uses 0.79 N2 |
+| 4 | Fe not present as FeO is taken as Fe2O3 (oxygen in the ore) | usual convention; TFe and FeO are given |
+| 5 | Limestone CaO is charged as CaCO3 | Table 5 gives CaO; R4 decomposes CaCO3 |
+| 6 | Top gas H2O is not in Table 4 (dry analysis); the H balance uses H2 only | paper gives dry gas; explains D H at 88% |
+| 7 | Charge moisture and coke volatiles are not included | not given in the paper |
+| 8 | Computed mode: no FeO in the slag (all Fe not in dust goes to the hot metal) | Table 1 slag analysis has no FeO |
+| 9 | Computed mode: hot metal analysis and dust (rate, analysis) stay as in Tables 1, 3, 5 when inputs change | the paper gives one operating point; change them in the panel if you have data |
+| 10 | Computed mode: the unanalysed part of the charge (coke ash not analysed, LOI, ...) goes to the slag as "not analysed" | it is mostly ash; keeps the total at 100 % |
+| 11 | Computed mode: H leaves as H2 unless eta_H2 > 0 | Table 4 is a dry analysis |
+| 12 | PCI has no default analysis: the user types it (plant data) | no PCI in the paper |
+| 13 | Dolomite default analysis is pure CaMg(CO3)2 (CaO 30.4 %, MgO 21.9 %); the paper charges no dolomite | stoichiometry; replace with plant analysis |
+| 14 | Flux CaO and MgO are charged as CaCO3 and MgCO3 | as for limestone (R4) |
+| 15 | Target basicity: Si in hot metal stays at the Table 3 analysis when the flux changes (no Si partition model) | the paper gives no Si partition; basicity affects Si in hot metal in reality |
+
+## Future work (pekerjaan berikutnya)
+
+The single list of what is still to be done; keep it current together with the assumptions above.
+
+1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed is too slow, so a validated rate is needed).
+2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
+3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
+4. **Cohesive zone**: shape and layer structure (softening-melting of ore layers, coke slits).
+5. **Raceway / tuyere zone**: the paper's Eqs. 90-92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.
+6. **Ore and coke layers with different void fractions**: permeability is what drives the radial gas distribution in a real furnace.
+7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
+8. **Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
+9. **Decide the five assumptions in list 6.**
+10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
+11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
+12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.
+13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part; check D slag rate (observed 42.9 vs calculated 48.8 t/h).
+
+## 2D axisymmetric model (r, z), Dec 2026
+
+`bfmodel/model2d.py` (`simulate2d("A")`) uses the same rates (`kinetics.py`), heats, gas-solid heat
+transfer (Eq. 81) and Ergun law (Eq. 74) as the 1D model, on a grid of rows (dz = 0.2 m) and radial
+columns (8 columns of equal width in r/R). What is new:
+
+* **Gas** flows up in r and z. The pressure field follows Ergun in vector form with total moles
+  conserved, so gas takes the more permeable path. Species are marched cell by cell in flow order
+  with molar flows (N2, C, H, O conserved exactly), with the water-gas shift at equilibrium in each cell.
+* **Solids** descend in plug flow, one stream tube per column; the ore/coke ratio can vary with radius.
+* **Heat**: gas and solid energy solved together, wall loss at the outer ring, radial dispersion.
+* **Boundaries where the material enters**: solids at the stock line, gas at tuyere level (blast
+  composition, 2200 K). No shooting on T0: the top gas temperature and composition are results.
+* Solution: Picard iteration from the 1D solution, rates under-relaxed, reaction heat partly implicit.
+
+Settings are in the `model2d:` block of each furnace file (assumptions in list 3b above). Run it with
+`python scripts/run_case_2d.py A` (maps and profiles in `results/`) or in the app, tab **2D model (r, z)**.
+
+Results with the default data (radially uniform burden), cross-section means:
+
+| | B.F. (A) 2D | 1D | paper | B.F. (D) 2D | 1D | paper |
+|---|---|---|---|---|---|---|
+| Top gas T0 [K] | 617 | 600 | 572 | 601 | 578 | 575 |
+| Top CO / CO2 | 0.242 / 0.182 | (given) | 0.239 / 0.184 | 0.242 / 0.192 | (given) | 0.224 / 0.198 |
+| Gas T, mean abs. error vs figure | 53 K | 27 K | | 48 K | 14 K | |
+| Pressure at tuyeres [kg/cm2] | 3.00 | 2.96 | 2.96 | 2.83 | 2.76 | 2.83 |
+
+The 2D model predicts the top gas from the blast, which the 1D model takes from Table 4, so its
+agreement with Table 4 is a real check. The centre runs ~100 K hotter than the 1D profile and the outer
+ring (wall loss) 200-300 K colder. Checks (`tests/test_model2d.py`): one column fed with the 1D tuyere
+gas reproduces the 1D profiles (top gas within 25 K and 0.01; fs within 0.04); N2 and H conserved;
+less ore in the centre makes the centre hotter and better reduced.
+
+Not modelled yet: cohesive zone shape and its layer structure, deadman and raceway, ore/coke
+layers with different void, solid flow other than plug flow, radial gas inlet profile.
 
 ## Checking R1 (indirect reduction by CO) on its own
 

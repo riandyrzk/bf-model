@@ -84,3 +84,41 @@ def test_dco_exponent_option_raises_shaft_temperature():
     base = simulate("A", kinetics_overrides={"R1": {"D_CO": {"n_high": 2.0}}}, dz=0.05)
     alt = simulate("A", dz=0.05)
     assert alt.meta["T0_used"] > base.meta["T0_used"] + 15
+
+
+def test_geometry_sections_and_profile_agree():
+    """Named sections and the same shape given point by point give the same furnace."""
+    case, _ = load_case("D")
+    g1 = ShaftGeometry.from_dict(case["geometry"])
+    g2 = ShaftGeometry.from_dict({"profile": {"z": list(g1.zp), "D": list(g1.Dp)}})
+    assert g2.H == pytest.approx(g1.H)
+    assert g2.volume() == pytest.approx(g1.volume(), rel=1e-9)
+    assert [s["name"] for s in g1.sections()] == ["shaft", "belly", "bosh"]
+    g3 = ShaftGeometry.from_dict(dict(case["geometry"], Lt=2.0, Lh=4.0))
+    assert g3.H == pytest.approx(g1.H + 2.0)
+    assert g3.diameter(1.0) == pytest.approx(g1.D0)
+    assert g3.inner_volume() == pytest.approx(g3.volume() + np.pi * g1.D1 ** 2 / 4 * 4.0)
+    with pytest.raises(ValueError):
+        ShaftGeometry.from_dict({"profile": {"z": [0, 5, 3], "D": [7, 9, 9]}})
+
+
+def test_other_geometry_runs():
+    """A taller furnace with a throat: the 1D shooting still reaches the tuyere target."""
+    p = simulate("A", overrides={"geometry": {"Lt": 1.5, "Ls": 20.0, "Db": 10.5}}, dz=0.05, tol=1e-4)
+    assert p.meta["status"] == "ok"
+    assert p.meta["H"] == pytest.approx(1.5 + 20.0 + 2.5 + 3.5)
+    assert p["T"][-1] == pytest.approx(2200.0, abs=40.0)
+
+
+def test_apply_angles_round_trip():
+    """Setting the paper's own shaft/bosh angles gives back the same dimensions."""
+    from bfmodel.geometry import ShaftGeometry, apply_angles
+    case, _ = load_case("A")
+    d = {k: case["geometry"][k] for k in ("D0", "Db", "D1", "Ls", "Lb", "Lbosh")}
+    g = ShaftGeometry.from_dict(d)
+    for sd, bd in (("Ls", "Lbosh"), ("Db", "D1"), ("D0", "D1")):
+        e = apply_angles(d, g.omega1_deg, sd, g.omega2_deg, bd)  # noqa: E501
+        for k in d:
+            assert e[k] == pytest.approx(d[k], rel=1e-9)
+    e = apply_angles(d, 85.0, "Ls")
+    assert ShaftGeometry.from_dict(e).omega1_deg == pytest.approx(85.0)

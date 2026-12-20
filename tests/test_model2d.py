@@ -1,0 +1,85 @@
+"""Checks of the 2D model: agreement with 1D when radially uniform, conservation, radial effects."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from bfmodel import simulate, simulate2d  # noqa: E402
+from bfmodel.validation import compare  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def one_column():
+    """A single radial column with the 1D model's own tuyere-level gas: must reproduce the 1D model."""
+    p1 = simulate("A", dz=0.02, tol=1e-5)
+    gi = {k: float(p1[k][-1]) for k in ("F", "x", "y", "w", "v")}
+    f = simulate2d("A", settings=dict(nr=1, bosh_gas=gi, t_solution_loss=1220.0))
+    return p1, f
+
+
+@pytest.fixture(scope="module")
+def field_D():
+    return simulate2d("D", settings=dict(nr=6))
+
+
+def test_one_column_matches_1d(one_column):
+    p1, f = one_column
+    assert f.meta["converged"]
+    tg = f.meta["top_gas"]
+    assert tg["T"] == pytest.approx(p1["T"][0], abs=25.0)
+    assert tg["x"] == pytest.approx(p1["x"][0], abs=0.01)
+    assert tg["y"] == pytest.approx(p1["y"][0], abs=0.01)
+    m = f.mean_profile()
+    for z in (5.0, 10.0, 15.0, 20.0):
+        assert m.at("fs", z) == pytest.approx(p1.at("fs", z), abs=0.04)
+        assert m.at("T", z) == pytest.approx(p1.at("T", z), abs=70.0)
+
+
+def test_converges_and_conserves(field_D):
+    f = field_D
+    assert f.meta["converged"]
+    gi, tg = f.meta["gas_in"], f.meta["top_gas"]
+    n2_in = gi["F"] * (1 - gi["x"] - gi["y"] - gi["w"] - gi["v"])
+    n2_out = tg["F"] * (1 - tg["x"] - tg["y"] - tg["w"] - tg["v"])
+    assert n2_out == pytest.approx(n2_in, rel=1e-6)
+    h_in = gi["F"] * (gi["w"] + gi["v"])
+    h_out = tg["F"] * (tg["w"] + tg["v"])
+    assert h_out == pytest.approx(h_in, rel=1e-6)
+
+
+def test_paper_agreement_D(field_D):
+    f = field_D
+    tg = f.meta["top_gas"]
+    assert tg["T"] == pytest.approx(575.0, abs=50.0)     # Table 6
+    assert tg["x"] == pytest.approx(0.224, abs=0.03)     # Table 4
+    assert tg["y"] == pytest.approx(0.198, abs=0.02)
+    err = {r["variable"]: r["mae"] for r in compare(f.mean_profile(), "D")}
+    assert err["T"] < 80 and err["y"] < 0.03 and err["fs"] < 0.1
+    assert f.meta["p_bottom"] * 1e-4 == pytest.approx(2.83, abs=0.15)
+
+
+def test_wall_is_cooler_than_centre(field_D):
+    i = int(np.argmin(abs(field_D.z - 12.0)))
+    assert field_D["T"][i, 0] > field_D["T"][i, -1] + 50
+
+
+def test_less_ore_in_centre_heats_centre():
+    f = simulate2d("D", settings=dict(nr=6, ore_profile={"r": [0, 0.3, 1.0], "rel": [0.4, 1.0, 1.1]}))
+    assert f.meta["converged"]
+    i = int(np.argmin(abs(f.z - 12.0)))
+    assert f["T"][i, 0] > f["T"][i, 3] + 50
+    assert f["fs"][i, 0] > f["fs"][i, 3]
+
+
+def test_2d_other_geometry():
+    """The 2D model on a furnace given point by point (throat, wider belly)."""
+    geo = {"profile": {"z": [0.0, 1.5, 20.0, 22.5, 26.0], "D": [6.7, 6.7, 10.6, 10.6, 9.2]}}
+    f = simulate2d("A", overrides={"geometry": geo}, settings=dict(nr=4, dz=0.25))
+    assert f.meta["converged"]
+    assert f.z[-1] == pytest.approx(26.0 - 0.125, abs=0.01)
+    assert f.R[0] == pytest.approx(3.35, abs=1e-6)
+    V = f.meta["volume_cells"]
+    assert V == pytest.approx(f.meta["volume_geometry"], rel=1e-6)
