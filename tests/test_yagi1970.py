@@ -47,6 +47,33 @@ def test_furnace_profiles(run30):
     assert err["fs"] < 0.06 and err["w"] < 0.006 and err["x"] < 0.01 and err["y"] < 0.01
 
 
+def test_coke_surface_below_the_melting_level(run30):
+    """Only the coke takes up heat below the melting level: the shaft is unchanged, the tuyere zone no longer overheats."""
+    old = yg.run_case("eta30_eq12", dz=0.04, extra={"options": {"melt_heat_area": "burden"}})
+    zm = run30.meta["z_melt"] - 0.05
+    k = run30.z < zm
+    assert np.allclose(run30["T"][k], old["T"][k], rtol=1e-3)
+    err = [{r["variable"]: r["mae"] for r in yg.compare(p, "2", "eta30_eq12")} for p in (run30, old)]
+    assert err[0]["T"] < 0.75 * err[1]["T"] and err[0]["t"] < 0.75 * err[1]["t"]
+
+
+def test_eq81_on_the_paper_profile_moves_more_heat_than_the_gas_gives():
+    """With all particles, Eq. (81) and the paper's own T, t (Fig. 2) at 21-22 m exceed the gas enthalpy change > 4 times."""
+    from bfmodel import load_case
+    from bfmodel.model1d import I, STATE, Furnace1D
+    P, q3 = yg.page_points("eta30_eq12"), {}
+    for area in ("burden", "coke"):
+        m = Furnace1D(*load_case("A", yg.deep_merge(yg.overrides_A("eta30_eq12"), {"options": {"melt_heat_area": area}})))
+        Y = np.zeros(len(STATE))
+        for k in ("T", "t", "x", "y", "w"):
+            Y[I[k]] = np.interp(21.5, *P[k])
+        Y[I["fs"]], Y[I["fl"]], Y[I["p"]], Y[I["rho_b"]] = 0.999, 1.0, 2.9e4, 900.0
+        r = m.sources(21.5, Y, True)
+        q3[area] = r["q3"] * r["A"]
+        gas = r["rho"] * r["F"] * (r["C"] + Y[I["T"]] * r["dC"]) * (np.interp(22, *P["T"]) - np.interp(21, *P["T"]))
+    assert q3["burden"] > 4 * gas and q3["coke"] < 2.5 * gas
+
+
 def test_kinetic_shift_conserves_elements(run30):
     p = run30
     h = p["F"] * (p["w"] + p["v"])

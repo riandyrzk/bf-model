@@ -5,6 +5,7 @@
 common:
   T_tuyere_gas: 2290.0      # [K] read from Figs. 2 and 4 at z = 23 m
   Pr: 0.770                 # Table 1
+  melt_heat_area: coke      # below the melting level only the coke is a solid particle: Eq. 81 with its size and volume share  # ASSUMED (burden = as printed)
   void: 0.30                # Table 1 (epsilon = 0.3): the value calibrated earlier for the 1967 paper
 
 geometry_A:                 # Figs. 1-5 put the tuyere level at z = 23.0 m (24.7 m in the 1967 paper): the stock
@@ -47,5 +48,7 @@ page:                       # app page Validation
   note: >-
     The top gas temperature is adjusted until the model matches the journal at one level: where the ore melts, or at the tuyeres.
     It cannot match both. These runs use the journal's own operating data, gas concentrations at the actual pressure and the ore size
-    and CO diffusivity used before Dec 22, 2026, which fit this journal better than the current settings of the simulator.
+    and CO diffusivity used before Dec 22, 2026, which fit this journal better than the current settings of the simulator. Below the melting level heat passes only to the coke surface,
+    because the ore is no longer solid. R3 is not listed on the axis of the journal's figure, and its curve removes much less oxygen than
+    the journal's own ore reduction curve.
   rates: "R2 is counted in kmol CO, as in the journal."

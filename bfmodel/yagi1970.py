@@ -102,7 +102,7 @@ def overrides_A(name: str) -> dict:
         "burden": burden,
         "assumed": dict(Pr=com["Pr"], void=com["void"]),
         "options": dict(shift_mode="kinetic", hp_eq=c["hp_eq"], latent_heat_plateau=True,
-                        pressure_in_concentration=True),
+                        pressure_in_concentration=True, melt_heat_area=cases()["common"]["melt_heat_area"]),
     }
 
 
@@ -118,7 +118,7 @@ def overrides_D() -> dict:
                    "d_ore": cases()["reduction_settings"]["d_ore"], "N_ore": cases()["reduction_settings"]["N_ore_D"]},
         "assumed": dict(Pr=cases()["common"]["Pr"]),
         "options": dict(shift_mode=d["shift_mode"], hp_eq=12, latent_heat_plateau=True,
-                        pressure_in_concentration=True),
+                        pressure_in_concentration=True, melt_heat_area=cases()["common"]["melt_heat_area"]),
     }
 
 

@@ -468,26 +468,34 @@ with the 1 atm form printed in 1967 the rate is 2-4 times too low (1.71). This c
 It does not decide between T^1.78 with the mean size and T^2 with 2.1 cm ore (0.38 and 0.39). The 1967 profiles are the
 opposite: there the 1 atm form fits (gas T error 27 / 14 K) and actual pressure does not (250 / 264 K), so it is used for the 1970 cases only.
 
-**What does not match: the zone below the melting level.** T0 can be set to match one end only.
-Matching the melting level puts the shaft close to Fig. 4 (gas T error 79 K for z <= 18 m) but the gas is then far too hot at the
-tuyeres (2870-2930 K against about 2290 K; for utilisation 0.42 the run overheats and stops at 21-22 m).
-Matching 2290 K at the tuyeres keeps the lower zone but leaves the shaft 154 K off and melting at 22.4 m instead of 19 m.
-In the model the burden reaches the melting point with 19-26% of its oxygen left (A), which R3 then removes within about
-1 m (peak R3 24-30 kgmol/m3 hr against about 1.3 in Fig. 5) while the solids almost reach the gas temperature; the paper keeps a 170-300 K difference.
+**The zone below the melting level (corrected Dec 23, 2026).** The model overheated there: matching the melting level gave 2870-2930 K at the
+tuyeres instead of about 2290 K, and the runs for utilisation 0.42 stopped at 21-22 m.
+- **Cause.** Eq. 81 was used with the surface of all burden particles, also where the ore is liquid. With the journal's own T and t (Fig. 2) this
+  moves 110-130 Mkcal/hr at 20-23 m, while the gas gives off only 11-21 Mkcal/hr.
+- **Change (1970 cases only, `melt_heat_area: coke`).** Below the melting level only the coke is still a solid particle, so Eq. 81 uses the coke
+  size (5.3 cm) and its share of the bed volume. No fitted number. The heat transfer becomes about 4-5 times smaller. The profiles above the melting level do not change.
+- **Support.** Muchi (1967, Eq. 35) also relates the reaction of the melt to the coke surface. Hashimoto et al., ISIJ Int. 59 (2019) 1534, use the Ranz
+  equation for gas and liquid too and multiply it by 0.1 (empirical), because the metal became too hot. The papers of 1967 and 1970 do not say how they treat this zone.
+- **Result, A with utilisation 0.30.** Gas / solid temperature error 22 / 30 % -> 10.5 / 11 %, tuyere gas 2580 K. When the tuyere temperature is matched instead,
+  the ore melts at 21.0 m (22.4 m before, 20.0 m in the journal).
+- **Still open.** The burden reaches the melting level with 19 % of its oxygen left (7 % in the journal), so R3 absorbs more heat and the gas below must be hotter.
+  For D the tuyere gas is now too cold (1880 K instead of 2200 K) when the melting level is matched.
+- **R3 cannot be judged from Fig. 5.** Its axis lists R1, R2 and R5, not R3, and the drawn R3 removes about 59 kgmol/hr of oxygen, while the journal's f_s
+  curve needs about 280 kgmol/hr in the same zone.
+- **1967 cases unchanged.** With the coke surface the profiles of furnace A fit Fig. 6 worse (gas T 2.8 -> 5.8 %), so they and the simulator keep Eq. 81 as printed.
 
 **Page Validation, tab Yagi & Muchi (1970).** Error % = RMSE / mean of the journal's values, melting level matched:
 
-| Variable | A, utilisation 0.30 (Figs. 2, 5) | A, 0.42 (Fig. 4), down to 21.9 m | D (Fig. 6) |
+| Variable | A, utilisation 0.30 (Figs. 2, 5) | A, 0.42 (Fig. 4) | D (Fig. 6) |
 |---|---|---|---|
-| Gas / solid temperature | 22 / 30 | 42 / 49 | |
-| CO / CO2 / H2 | 2.8 / 8.6 / 6.0 | 22 / 13 / 40 | |
+| Gas / solid temperature | 10.5 / 11 | 18 / 17 | |
+| CO / CO2 / H2 | 2.5 / 8.6 / 5.8 | 21 / 13 / 38 | |
 | Ore reduced / limestone | 18 / 37 | 15 / 112 | 15 / 110 |
-| Gas flow / pressure | 1.1 / - | 4.2 / 1.6 | |
-| R1 / R2 / R3 | 29 / 103 / 1700 | | 52 / 109 / 363 |
+| Gas flow / pressure | 0.9 / - | 3.9 / 1.7 | |
+| R1 / R2 / R3 | 29 / 103 / 502 | | 52 / 109 / 125 |
 | R4 / R5 / R6 | 90 / 105 / - | | 118 / 71 / 61 |
 
-Above about 18 m the profiles follow the journal; the large errors come from the zone below the melting level and from narrow rate peaks that lie 1-2 m
-(A) or up to 4 m (D) lower than in the journal. For 0.42 the run stops at 21.9 m, so its errors depend on the last few points.
+Narrow rate peaks give large errors when they lie 1-2 m (A) or up to 4 m (D) lower than in the journal.
 
 ![Page Validation, Yagi & Muchi (1970)](docs/figures/app_validation_1970.png)
 
@@ -512,6 +520,7 @@ Above about 18 m the profiles follow the journal; the large errors come from the
 | 15 | Solids held at 1673 K until the heat of fusion is absorbed | vertical step in t in Figs. 2 and 4 |
 | 16 | Figs. 2 (0.30), 4 (Eq. 12), 5 and 6 traced from the 300 dpi scan on Dec 23, 2026, about +/-0.1 m and +/-0.5% of the axis; Fig. 1, the other H2 curves of Fig. 2, h_p and Eq. 13 still read by eye, about +/-0.3 m and +/-2% | |
 | 17 | Case 0.30: profiles of Fig. 2 (dotted) and rates of Fig. 5 taken as one calculation | p. 185 says so |
+| 18 | Below the melting level gas-solid heat transfer only through the coke surface (Eq. 81 with 5.3 cm and the coke share of the bed volume, 0.53 for A) | the ore is liquid there; with all particles the heat does not balance, see above |
 
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)
 
@@ -546,7 +555,7 @@ The single list of what is still to be done; keep it current together with the a
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.
 13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part; check D slag rate (observed 42.9 vs calculated 48.8 t/h).
-14. **Zone below the melting level (1970 cases)**: gas 600 K too hot at the tuyeres when the melting level is matched. Check R3 (Eqs. 31-35), gas-solid heat transfer in the dripping zone (Eq. 81 assumes solid particles) and R2 above 900 C.
+14. **Zone below the melting level (1970 cases)**: overheating mostly solved Dec 23, 2026 (coke surface). Left: about 300 K at the tuyeres for A (0.30), ore reduction too low at the melting level, liquid surface of the droplets (Mada's equation, as in Hashimoto et al. 2019), and whether the thesis furnace should use the coke surface too.
 15. **Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. Decide which form the thesis furnace should use.
 16. **Tuyere level**: end the model at the tuyeres of Fig. 5 (25.25 m A, 26.05 m D) instead of the bottom of the bosh, and recalibrate.
 17. **Early reduction in the shaft**: solved Dec 22, 2026 (ore size and CO diffusivity in R1). The 1970 whole-furnace runs fit better with the earlier settings; find out why.

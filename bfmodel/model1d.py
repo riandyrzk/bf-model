@@ -91,6 +91,9 @@ class Furnace1D:
         self.hp_eq = int(self.opts.get("hp_eq", 12))                       # Eqs. (12)-(17)
         self.charge = bu.get("charge")                                     # component Cs, Eqs. (18)-(38)
         self.t_melt = self.opts.get("t_melt", 1673.0)
+        # heat-transfer surface below the melting level: "burden" (all particles, as printed) or "coke"
+        self.melt_area = self.opts.get("melt_heat_area", "burden")
+        self.coke_share = bu["vol_frac_coke"]
         self.sum_latent = op.get("sum_latent", 0.0)
 
         # --- top boundary values
@@ -185,12 +188,15 @@ class Furnace1D:
         s = r["state"]
         C, dC = pr.gas_cp(T, s.x, s.y, s.w, s.v)
         mu = pr.viscosity(T)
-        dp = self.env["dp"]
+        dp, share, phi = self.env["dp"], 1.0, self.env["phi_ore"]
+        if melted and self.melt_area == "coke":        # only the coke is still a solid particle
+            dp, phi = self.env["dc"], self.env["phi_coke"]
+            share = self.coke_share
         Re = dp * s.G / mu
         k_gas = C * mu / self.Pr
         hp = pr.nusselt_eq(self.hp_eq, Re, self.Pr, self.env["void"]) * k_gas / dp
-        q3 = 6.0 * (1.0 - self.env["void"]) * hp * (T - t) / (self.env["phi_ore"] * dp)
-        r.update(q1=q1, q2=q2, q3=q3, q4=q4, q5=q5, C=C, dC=dC, hp=hp, Re=Re, xi=xi, tau=tau, mu=mu)
+        q3 = 6.0 * (1.0 - self.env["void"]) * share * hp * (T - t) / (phi * dp)
+        r.update(q1=q1, q2=q2, q3=q3, q4=q4, q5=q5, C=C, dC=dC, hp=hp, Re=self.env["dp"] * s.G / mu, xi=xi, tau=tau, mu=mu)
         return r
 
     def _shift_is_kinetic(self, t: float) -> bool:

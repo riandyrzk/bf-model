@@ -69,5 +69,5 @@ def test_page_1970(case, monkeypatch):
     at.session_state["val_paper"], at.session_state["val70_case"] = "Yagi & Muchi (1970)", case
     at.run()
     assert not at.exception and not at.error
-    assert bool(at.warning) == (case == "eta42_eq12")       # this run stops below the melting level
+    assert not at.warning                   # every run reaches the tuyeres
     assert len(at.dataframe[0].value) >= 8
