@@ -9,6 +9,7 @@ import streamlit as st
 
 import furnacefig as ff
 from bfmodel import available_furnaces, load_case, simulate, simulate2d
+from bfmodel.config import display_name
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import heat_balance
 from bfmodel.layers import build_html, payload
@@ -61,9 +62,15 @@ left, mid, right = st.columns([1.0, 1.75, 1.95], gap="small")
 
 # ----------------------------------------------------------------------------- 1. inputs
 with left, st.container(border=True, height=760, key="p_in"):
-    files = [n for n in available_furnaces() if "mass_balance" in load_case(n)[0]]
+    heads = {n: load_case(n)[0] for n in available_furnaces()}
+    files = [n for n, h in heads.items() if "mass_balance" in h and h.get("simulator", True)]
     c = st.columns([1.5, 1], vertical_alignment="bottom")
-    furnace = c[0].selectbox("Furnace", files, key="in_furnace", format_func=lambda n: load_case(n)[0].get("name", n))
+    if len(files) > 1:
+        furnace = c[0].selectbox("Start values", files, key="in_furnace", format_func=lambda n: display_name(heads[n]))
+    else:
+        furnace = files[0]
+        c[0].markdown(f"**{display_name(heads[furnace])}**", help="Start values: operating data from Muchi (1967). "
+                      "Change any number below. The check against the journal is on the page Validation.")
     pre = f"in_{furnace}_"
     if c[1].button("Reset", width="stretch", help="Back to the values of the furnace file"):
         for k in [k for k in st.session_state if str(k).startswith(pre)]:
@@ -190,7 +197,7 @@ with right, st.container(border=True, height=760, key="p_out"):
         c = st.columns(2)
         one = c[0].checkbox("1D model", key=f"cmp1_{key}", help="Dashed: the 1D model with the same inputs.")
         pts = c[1].checkbox("Points from the paper", key=f"cmpp_{key}", disabled=not paper,
-                            help="Muchi (1967), Figs. 6 and 7. Only with the furnace file's own inputs.")
+                            help="Muchi (1967). Only with the furnace file's own inputs.")
         prof = None
         if one:
             try:
@@ -274,4 +281,4 @@ with right, st.container(border=True, height=760, key="p_out"):
         st.caption("Between stock line and tuyere level, above 25 °C. Negative: the reaction releases heat. Combustion at "
                    "the tuyeres, the hearth and the heat of fusion are outside the model.")
     st.download_button("Download 2D results (CSV)", lambda: f.to_frame().to_csv(index=False).encode(),
-                       f"field_{furnace}_2d.csv", key="dl")
+                       "field_2d.csv", key="dl")

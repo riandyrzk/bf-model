@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .config import display_name
 from .geometry import ShaftGeometry
 from .zones2d import SH_LIMITS, T_SOFT, ZONE_COLORS, boundary_depth
 
@@ -95,7 +96,7 @@ def payload(case: dict, result, mix: dict | None = None) -> dict:
     dec = {"T": 0, "t": 0, "fs": 3, "x": 3, "y": 3}
     f_ore = np.clip(ch["v_ore"] * rel / ch["v_charge"], 0.0, 1.0 - ch["v_flux"] / ch["v_charge"])
     return dict(
-        name=str(case.get("name", "")), model="2D" if is2d else "1D", H=g.H, Lh=g.Lh,
+        name=display_name(case), model="2D" if is2d else "1D", H=g.H, Lh=g.Lh,
         zp=g.zp.tolist(), Rp=(g.Dp / 2).tolist(), z=np.round(z, 3).tolist(), xi=np.round(xi, 4).tolist(),
         fields={k: np.round(v, dec[k]).tolist() for k, v in fields.items()},
         iso=iso, direct=direct, temps=temps, zone_colors=list(ZONE_COLORS[2:5]),

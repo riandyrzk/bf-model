@@ -1,4 +1,4 @@
-"""Page "Details and validation": all sliders, model options and checks against the papers.
+"""Page "Details": all sliders, model options and checks against the papers.
 
 Opened from the menu at the top of the app (app/streamlit_app.py). It has its own inputs.
 """
@@ -18,12 +18,14 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfmodel import available_furnaces, load_case, simulate  # noqa: E402
+from bfmodel.config import display_name  # noqa: E402
 from bfmodel.validation import compare, load_paper_points  # noqa: E402
 from bfmodel.geometry import ShaftGeometry, apply_angles  # noqa: E402
 
 # ----------------------------------------------------------------------------- sidebar
 st.sidebar.title("Inputs")
 furnace = st.sidebar.selectbox("Furnace data file", available_furnaces(), index=0,
+                               format_func=lambda n: display_name(load_case(n)[0]),
                                help="data/furnace_<name>.yaml")
 base, kin = load_case(furnace)
 op, top, asu, bu, opt = base["operation"], base["top"], base["assumed"], base["burden"], base["options"]
@@ -173,7 +175,7 @@ df, meta = _run(furnace, json.dumps(overrides, sort_keys=True), json.dumps(kin_o
                 closure, dz)
 
 # ----------------------------------------------------------------------------- header
-st.subheader(f"1D blast furnace model: {meta.get('name', furnace)}")
+st.subheader(f"1D blast furnace model: {display_name(base)}")
 st.caption("After I. Muchi, *Mathematical Model of Blast Furnace*, Trans. ISIJ 7 (1967) 223. "
            "Steady state, stock line (z = 0) to tuyere level, 7 reactions, Runge-Kutta-Gill.")
 if meta["status"] != "ok":
@@ -222,21 +224,21 @@ def figure(panels, height=650):
     return fig
 
 
-fig_tab, geo_tab, layer_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view", "Geometry", "Ore and coke layers",
+fig_tab, geo_tab, layer_tab, *tabs = st.tabs(["All profiles", "Geometry", "Ore and coke layers",
                 "Temperatures and conversion", "Gas composition", "Reaction rates",
-                "Pressure, density, flow", "Validation", "Reaction validation (R1-R7)", "Data",
+                "Pressure, density, flow", "Error against the paper", "Reaction validation (R1-R7)", "Data",
                 "2D model (r, z)", "Mass balance", "Yagi 1970"])
 
 with fig_tab:
     import figure6
     import tabcombined
-    muchi_view = f"Muchi (1967), Fig. {6 if furnace == 'A' else 7}: one plot"
+    muchi_view = "Muchi (1967): one plot"
     view = st.radio("Layout", [muchi_view, "Spirin, Yaroshenko & Lavrov (2016), Fig. 5: panels"],
                     horizontal=True, key="fig_view")
     if view != muchi_view:
         tabcombined.render(df, meta)
     else:
-        st.markdown(f"All profiles in one plot, laid out like **Fig. {6 if furnace == 'A' else 7}** of Muchi (1967). "
+        st.markdown("All profiles in one plot, laid out as in Muchi (1967). "
                     "Lines are this model (they follow the sliders); open circles are points read from the paper's "
                     "figure. Each variable has its own scale below the plot, the gas density ρ on top.")
         names = {k: lab for k, _, lab, *_ in figure6.VARS}
@@ -351,6 +353,11 @@ with tabs[5]:
     case_now, kin_now = load_case(furnace, overrides, kin_over)
     prof_now = _P({k: df[k].to_numpy() for k in df.columns}, meta)
     checks = run_all({furnace: prof_now}, kin_now, {furnace: Furnace1D(case_now, kin_now).env})
+    for chk in checks:                      # this page names the case once, in its header
+        for pan in chk.panels:
+            pan.title = pan.title.replace(f"Furnace {furnace}: ", "")
+        for m_ in chk.metrics:
+            m_["check"] = m_["check"].replace(f"Furnace {furnace}: ", "")
 
     summary = []
     for chk in checks:
@@ -393,7 +400,7 @@ with tabs[5]:
 
 with tabs[6]:
     st.dataframe(df, hide_index=True, height=500)
-    st.download_button("Download profile CSV", df.to_csv(index=False).encode(), f"profile_{furnace}.csv")
+    st.download_button("Download profile CSV", df.to_csv(index=False).encode(), "profile_1d.csv")
 
 with tabs[7]:
     import tab2d

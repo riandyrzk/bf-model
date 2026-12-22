@@ -3,8 +3,8 @@
 Run from the project folder:
     streamlit run app/streamlit_app.py
 
-Two pages: the three-panel model page (app/simple.py: inputs, 2D furnace, results) and the page with all
-sliders, options and validation plots (app/details.py).
+Three pages: the three-panel model page (app/simple.py: inputs, 2D furnace, results), the check against the
+journal (app/validation.py) and the page with all sliders and options (app/details.py).
 """
 from __future__ import annotations
 
@@ -24,7 +24,8 @@ for k in list(st.session_state):        # keep the inputs of the model page whil
         st.session_state[k] = st.session_state[k]
 
 page = st.navigation([st.Page("simple.py", title="Model", default=True),
-                      st.Page("details.py", title="Details and validation")], position="top")
+                      st.Page("validation.py", title="Validation"),
+                      st.Page("details.py", title="Details")], position="top")
 st.markdown('<div style="line-height:1.15"><div style="font-size:1.45rem;font-weight:700">Blast Furnace Simulator</div>'
             '<div style="font-size:.8rem;font-weight:300;color:#666">Mathematical Model</div></div>', unsafe_allow_html=True)
 page.run()

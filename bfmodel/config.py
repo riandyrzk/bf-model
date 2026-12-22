@@ -62,3 +62,8 @@ def load_case(furnace: str = "A", overrides: dict | None = None,
     case = deep_merge(load_yaml(p), overrides)
     kin = deep_merge(load_yaml(data_dir / "kinetics.yaml"), kinetics_overrides)
     return case, kin
+
+
+def display_name(case: dict) -> str:
+    """Name shown in the simulator; ``name`` keeps the paper's own label for validation and saved figures."""
+    return str(case.get("display_name") or case.get("name", ""))

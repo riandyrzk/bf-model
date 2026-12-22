@@ -1,6 +1,8 @@
 # Blast furnace (D) -- operating data from Muchi (1967), Tables 1-6 and Fig. 5.
 # Values marked `# ASSUMED` are not given in the paper and were chosen by us; edit freely.
 name: "B.F. (D)"
+display_name: "Second case"   # name shown in the simulator; the paper's label is used on the page Validation
+simulator: false          # not offered on the page Model; used on the pages Details and Validation
 
 geometry:                 # Fig. 5, metres. Sections from the top: throat, shaft, belly, bosh, (hearth)
   D0: 7.2                 # throat (stock-line) diameter

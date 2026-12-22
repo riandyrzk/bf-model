@@ -1,0 +1,22 @@
+# Validation cases of the app page "Validation" (bfmodel/validation.py). The physics and the furnace files are not changed here.
+source: 'I. Muchi, "Mathematical Model of Blast Furnace", Trans. ISIJ 7 (1967) 223-237'
+cases:
+  A:
+    label: "Furnace A (Muchi 1967)"
+    data: "Fig. 6"
+    overrides:
+      top: {w0: 0.044}      # H2 at the top as drawn in Fig. 6 (= observed value of Table 4); data/furnace_A.yaml has the calculated 0.056
+    note: >-
+      The top gas H2 is set to 4.4 %, the value where the journal's curve starts (the observed value in Table 4).
+      The simulator's base case uses the calculated value of the same table, 5.6 %; with that value 7 of the 11 variables (1D) are within the tolerance (CO2 and H2 fall outside too).
+  D:
+    label: "Furnace D (Muchi 1967)"
+    data: "Fig. 7"
+    overrides: {}
+    note: "Fewer points were read for this furnace, so it is a secondary check."
+tolerance:                  # nRMSE = RMSE / mean of the journal's points [%]
+  # Classes of Jamieson, Porter & Wilson, Field Crops Research 27 (1991) 337-350: < 10 excellent, 10-20 good, 20-30 fair, > 30 poor.
+  source: "Jamieson, Porter & Wilson, Field Crops Research 27 (1991) 337-350"
+  classes: [[10, excellent], [20, good], [30, fair]]
+  accept: 20                # ASSUMED: "within tolerance" = good or better
+  min_points: 4             # ASSUMED: fewer points give no verdict
