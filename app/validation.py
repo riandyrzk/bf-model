@@ -74,7 +74,8 @@ model = c[1].radio("Model", ["1D", "2D"], horizontal=True, key="val_model",
 case = cases[furnace]
 variants = [{"label": "Current model"}, *case.get("variants", [])]
 variant = c[2].selectbox("Settings", variants, format_func=lambda v: v["label"], key=f"val_set_{furnace}",
-                         help="Current model = the settings of the simulator. The others are only compared here.")
+                         help="\n\n".join(["**Current model**: the settings of the simulator. " + case["note"],
+                                           *(f"**{v['label']}**: {v['note']}" for v in variants[1:])]))
 over = {b: dict(v) for b, v in case["overrides"].items()}
 for block, v in variant.get("overrides", {}).items():
     over.setdefault(block, {}).update(v)
@@ -118,7 +119,8 @@ with right:
                f"good, 20 to 30 % fair, above 30 % poor ({tol['source']}). Good or better counts as within the tolerance; that "
                "limit is our choice. **% of range** divides by the span of the curve instead: it is stricter for curves that hardly "
                "change, such as gas flow and H2.")
-    st.caption(" ".join(filter(None, [variant.get("note"), case["note"] if furnace == "A" or not variant.get("note") else ""])) + (" Gas density and flow are not compared in 2D." if model == "2D" else ""))
+    if model == "2D":
+        st.caption("Gas density and flow are not compared in 2D.")
     pts = pd.DataFrame([dict(variable=VARS[r["variable"]][0], unit=VARS[r["variable"]][1], depth_m=a, journal=b * VARS[r["variable"]][2],
                              model=m * VARS[r["variable"]][2]) for r in rows for a, b, m in r["points"]])
     st.download_button("Download the comparison (CSV)", pts.to_csv(index=False).encode(), "validation.csv", key="val_dl")
