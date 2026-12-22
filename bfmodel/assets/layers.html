@@ -23,16 +23,21 @@ button:hover{border-color:var(--accent)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 label{display:inline-flex;gap:6px;align-items:center}input{accent-color:var(--accent)}
 @media(max-width:760px){#app{grid-template-columns:1fr}}
+/* compact: drawing and buttons only, light, for the three-panel page of the app */
+.compact{--bg:#fff;--panel:#fff;--line:#ddd;--ink:#191919;--ink2:#666}
+.compact #app{grid-template-columns:1fr;padding:0;gap:4px}
+.compact #side>:not(.main-ctl),.compact .main-ctl .opt{display:none}
+.compact .main-ctl{margin:0}.compact .main-ctl .ctl{justify-content:center}
 </style></head><body>
 <div id="app">
  <div><canvas id="main" role="img" aria-label="Section of the blast furnace with coke and ore layers"></canvas></div>
- <div>
+ <div id="side">
   <h1 id="title"></h1><p class="sub" id="subtitle"></p>
-  <section><div class="ctl">
-    <button id="play">Pause</button><button id="png">Save PNG</button>
+  <section class="main-ctl"><div class="ctl">
+    <button id="play">Pause</button><button id="png" class="opt">Save PNG</button>
     <label><input type="checkbox" id="heat" checked>Heat glow</label>
     <label><input type="checkbox" id="gas" checked>Gas flow</label>
-    <label>Speed <input type="range" id="speed" min="0.05" max="1" step="0.05" value="0.2" style="width:120px"></label>
+    <label class="opt">Speed <input type="range" id="speed" min="0.05" max="1" step="0.05" value="0.2" style="width:120px"></label>
   </div></section>
   <section><h2 id="zt"></h2><canvas id="zoom" role="img" aria-label="Magnified bed with particle sizes to scale"></canvas>
    <p class="sub">Particles here are to scale. In the furnace drawing they are enlarged; layer heights are to scale.</p></section>
@@ -43,6 +48,8 @@ label{display:inline-flex;gap:6px;align-items:center}input{accent-color:var(--ac
 <script>
 (()=>{"use strict";
 const D=/*DATA*/null;
+if(D.compact)document.body.classList.add("compact");
+const INK=D.compact?"#191919":"#eef1f5",INK2=D.compact?"#666":"#aab4c1",PAGE=D.compact?"#fff":"#14181f";
 const $=id=>document.getElementById(id), C=D.charge, NZ=D.z.length, NX=D.xi.length;
 const ZTOP=-2.3, HEARTH=D.Lh>0?D.Lh:2.6, ZBOT=D.H+HEARTH+0.5, RMAX=Math.max(...D.Rp);
 const BASE={coke:["#3b4048","#555c67","#14161a"],sinter:["#b08a62","#c7a580","#2c1a14"],lump_ore:["#b3262b","#cf4a45","#2c1a14"],
@@ -158,13 +165,13 @@ let time=D.phase||0,playing=D.autoplay&&!matchMedia("(prefers-reduced-motion: re
 const mc=$("main"),zc=$("zoom"),mg=mc.getContext("2d"),zg=zc.getContext("2d");
 const DPR=()=>Math.max(1,Math.min(3,devicePixelRatio||1));
 function setup(){
-  const dpr=DPR(),w=mc.clientWidth||600,narrow=w<560,h=Math.min(980,(ZBOT-ZTOP)*Math.min(33,(w-(narrow?160:320))/(2*RMAX+1.6)));
+  const dpr=DPR(),w=mc.clientWidth||600,narrow=w<560,h=Math.min(D.compact||980,(ZBOT-ZTOP)*Math.min(33,(w-(narrow?160:320))/(2*RMAX+1.6)));
   mc.style.height=h+"px";mc.width=w*dpr;mc.height=h*dpr;
   const s=h/(ZBOT-ZTOP),cx=46+(RMAX+.8)*s;M={w,h,s,dpr,cx,narrow,X:x=>cx+x*s,Y:z=>(z-ZTOP)*s};
   const zw=zc.clientWidth||330,zh=Math.round(zw*.72);zc.style.height=zh+"px";zc.width=zw*dpr;zc.height=zh*dpr;
   Z={w:zw,h:zh,s:zh/1.3,dpr};
   mainSkin=new Skin(mg,s/100*4,dpr);zoomSkin=new Skin(zg,Z.s/100,dpr)}
-function text(g,s,x,y,o={}){g.fillStyle=o.c||"#eef1f5";g.font=(o.b?"600 ":"")+(o.z||12.5)+'px system-ui,"Segoe UI",sans-serif';g.textAlign=o.a||"left";g.textBaseline="middle";
+function text(g,s,x,y,o={}){g.fillStyle=o.c||INK;g.font=(o.b?"600 ":"")+(o.z||12.5)+'px system-ui,"Segoe UI",sans-serif';g.textAlign=o.a||"left";g.textBaseline="middle";
   const words=s.split("\n");words.forEach((t,i)=>g.fillText(t,x,y+(i-(words.length-1)/2)*(o.z||12.5)*1.25))}
 function shell(g,v){
   const wall=(d,fill)=>{g.beginPath();const zs=[-1.1,...D.zp,D.H+HEARTH];const r=z=>radius(Math.max(0,Math.min(z,D.H)));
@@ -198,8 +205,8 @@ function gas(g,v,clock){const R=rng(4),n=110;g.save();inner(g,v,0,D.H);g.clip();
   g.restore()}
 const cut=(c,xi=1)=>Math.min(curve(c,xi),D.H);
 function labels(g,v){
-  text(g,"m",36,v.Y(0)-16,{c:"#aab4c1",a:"right",z:11.5});
-  for(let z=0;z<=D.H;z+=5){text(g,String(z),36,v.Y(z),{c:"#aab4c1",a:"right",z:11.5});g.fillStyle="#6b7583";g.fillRect(39,v.Y(z)-.5,5,1)}
+  text(g,"m",36,v.Y(0)-16,{c:INK2,a:"right",z:11.5});
+  for(let z=0;z<=D.H;z+=5){text(g,String(z),36,v.Y(z),{c:INK2,a:"right",z:11.5});g.fillStyle="#6b7583";g.fillRect(39,v.Y(z)-.5,5,1)}
   const lx=v.X(RMAX)+.95*v.s+14,min=30,items=[];
   const short=["Charging","Lumpy","Direct red.","Softening","Soft + melt","Molten","Dripping","Tuyeres","Hearth"];let ni=0;
   const add=(z0,z1,s,c)=>{if(v.narrow)s=short[ni];ni++;if(z1-z0>.03)items.push({z:(z0+z1)/2,z0,z1,s,c})};
@@ -222,11 +229,12 @@ function lines(g,v){g.save();inner(g,v,0,D.H);g.clip();
     for(let i=0;i<=80;i++){const s=i/40-1,z=curve(c,Math.abs(s));if(z>D.H+1)continue;g.lineTo(v.X(s*radius(z)),v.Y(z))}g.stroke()});
   g.restore()}
 function pz(){return probe.z===null?D.H*.35:probe.z}
-function drawMain(clock){const g=mg,v=M;g.setTransform(v.dpr,0,0,v.dpr,0,0);g.fillStyle="#14181f";g.fillRect(0,0,v.w,v.h);
+function drawMain(clock){const g=mg,v=M;g.setTransform(v.dpr,0,0,v.dpr,0,0);g.fillStyle=PAGE;g.fillRect(0,0,v.w,v.h);
   shell(g,v);top(g,v);hearth(g,v);
   bed(g,v,mainSkin,time,{z0:0,z1:D.H+HEARTH,heat:$("heat").checked,drop:1.7});
   if($("gas").checked)gas(g,v,clock);
   lines(g,v);labels(g,v);
+  if(D.compact)return;
   const w=Z.w/Z.s,h=Z.h/Z.s,x=v.X(probe.xi*radius(pz())),y=v.Y(pz());
   g.strokeStyle="#fff";g.lineWidth=1.6;g.strokeRect(x-w/2*v.s,y-h/2*v.s,w*v.s,h*v.s)}
 function drawZoom(){const g=zg,v=Z,r=radius(pz()),half=v.w/v.s/2,x0=Math.max(-r+half,Math.min(r-half,probe.xi*r)),zz=Math.max(v.h/v.s/2,Math.min(D.H-v.h/v.s/2,pz()));

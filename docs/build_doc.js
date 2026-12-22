@@ -553,7 +553,7 @@ c.push(H2("10.1 Future work (pekerjaan berikutnya)"));
 c.push(H1("11. How to reproduce"));
 c.push(P("From the repository folder (see README.md):"));
 c.push(B("python scripts/run_mass_balance.py A (or D, --observed, --computed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
-c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validation tab and Reaction validation (R1–R7) tab."));
+c.push(B("streamlit run app/streamlit_app.py — page Model: inputs in t/h, 2D furnace and results on one screen (assumptions of the input conversion and of the heat balance: README list 3e); page Details and validation: all sliders, Validation tab and Reaction validation (R1–R7) tab."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
 c.push(B("python scripts/run_case_2d.py A (or D) — 2D model: CSV per cell, maps and profiles in results/; in the app, tab 2D model (r, z)."));

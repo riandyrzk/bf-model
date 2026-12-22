@@ -104,8 +104,10 @@ def payload(case: dict, result, mix: dict | None = None) -> dict:
         Fs=float(case["operation"]["Fs"]), custom_mix=mix is not None)
 
 
-def build_html(data: dict, autoplay: bool = True, phase: float = 0.0) -> str:
-    """Self-contained HTML page (canvas, no external files) for the app or a browser."""
+def build_html(data: dict, autoplay: bool = True, phase: float = 0.0, compact: int | None = None) -> str:
+    """Self-contained HTML page (canvas, no external files) for the app or a browser.
+
+    compact: height limit in px of the drawing; shows only the drawing and its buttons on white."""
     def clean(o):
         if isinstance(o, float) and not math.isfinite(o):
             return None
@@ -114,5 +116,5 @@ def build_html(data: dict, autoplay: bool = True, phase: float = 0.0) -> str:
         if isinstance(o, (list, tuple)):
             return [clean(v) for v in o]
         return o
-    js = json.dumps(clean(dict(data, autoplay=autoplay, phase=phase)), allow_nan=False).replace("<", "\\u003c")
+    js = json.dumps(clean(dict(data, autoplay=autoplay, phase=phase, compact=compact)), allow_nan=False).replace("<", "\\u003c")
     return TEMPLATE.read_text(encoding="utf-8").replace("/*DATA*/null", js)

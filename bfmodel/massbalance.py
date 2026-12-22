@@ -260,6 +260,8 @@ def sankey_data(b: MassBalance):
     ins = [s for s in b.streams if s.kind == "in"]
     outs = [s for s in b.streams if s.kind == "out"]
     gap = b.total_out - b.total_in
+    if abs(gap) < 1e-6 * b.total_in:        # round-off of a balance that closes by construction
+        gap = 0.0
     nodes = [s.name for s in ins]
     if gap > 0:
         nodes.append("Unaccounted (closure)")

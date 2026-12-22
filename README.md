@@ -21,11 +21,17 @@ python scripts/validate_yagi1970.py      # stage-by-stage check against Yagi & M
 python -m pytest -q tests               # checks
 ```
 
-The first tab, **Figure 6 view** (Figure 7 for furnace D), shows all profiles in one plot laid out
-like the paper's figure, with the paper's points as open circles.
+**The app has two pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
+pellet, coke and limestone, blast, furnace size, radial burden), middle the 2D furnace (layers, solid and
+gas temperature, gas utilisation, reduction, zones), right the results (key figures, height profiles, mass and heat
+balance). *Details and validation* (menu at the top) has every slider and model option, the figures in the
+layout of the papers and all validation plots; it has its own inputs. Its first tab, **Figure 6 view**
+(Figure 7 for furnace D), shows all profiles in one plot with the paper's points as open circles.
 
 In VS Code you can also use **Run and Debug** and pick *Streamlit app*,
 *Run case A* or *Run case D* (`.vscode/launch.json`).
+
+![Page Model](docs/figures/app_model_page.png)
 
 ## What is modelled
 
@@ -61,7 +67,11 @@ bfmodel/model2d.py       2D axisymmetric (r, z) model: Ergun gas flow, species m
 bfmodel/plot2d.py        maps and profiles of a 2D result (matplotlib)
 bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
-app/streamlit_app.py     interactive display (app/tab2d.py: the 2D tab)
+app/streamlit_app.py     interactive app: menu with the two pages below
+app/simple.py            page Model: inputs, 2D furnace and results on one screen; app/furnacefig.py its figures
+app/details.py           page Details and validation: all sliders and options (app/tab2d.py: the 2D tab)
+bfmodel/operating.py     plant inputs (t/h, blast) -> model parameters
+bfmodel/heatbalance.py   heat balance of a 2D result
 scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
 bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
@@ -227,6 +237,23 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Q_chem | heat of R1-R7 per m of height, positive = released; axis cut at -100 x 10^2 kW/m | The R3 peak at the melting level (A -739, D -633) would flatten the rest |
 | q_g | carbon of coke gasified by R2, R3 and R6, summed from the stock line down | Spirin et al.: "consumption of the gasified coke carbon"; local or summed is not stated |
 | Boundary between the thermal zones | first depth where R2 + R3 + R6 >= 10 % of the oxygen removal R1 + R3 + R5 (A 20.8 m, D 22.1 m) | Spirin et al. put it between the start of coke gasification and the start of direct reduction; in the 1D model both are where CO2 runs out. The 10 % is ours |
+
+**3e. Inputs in t/h on the page Model (`bfmodel/operating.py`) and heat balance (`bfmodel/heatbalance.py`)**
+
+With the furnace file's own inputs nothing is scaled: the page shows exactly the 2D case of list 3b.
+
+| Item | Value | Reason |
+|---|---|---|
+| Bed volume flow Fs, bulk density, cH0, cL0, FmH, coke share | paper's value x (new inputs / file's inputs), volumes from the t and m3 per charge of Table 1 | Tables 1 and 3 give slightly different totals (A 269 against Fs 271.7 m3/h); scaling keeps the validated point exact |
+| Pellet bulk density | 2.0 t/m3 (Table 1, A: 0.20 t / 0.10 m3), also for D | D charges no pellet. From a very small amount: replace with plant data |
+| Sinter, lump ore and pellet | same analysis and same mean particle size; a new mix changes only the bed volume | One ore analysis in Table 5; the effect of pellet size and reducibility is therefore **not** calculated |
+| Particle size dp, N | N follows the ore share of the bed; dp by the Sauter mean of ore, coke and limestone | As in the 2D model for a radial burden |
+| Mn ore, silica, scrap, oil, dust, hot metal analysis | as in the file | Not on the page |
+| Slag rate Ws, top gas x0, y0, w0 | file's value + change in the element balance (list 7, computed mode) | Starting values of the 1D run and hydrogen input of the 2D run |
+| Limestone 0 | 0.1 % of the file's rate in the models | They divide by its concentration |
+| Coke rate | the 2D model burns coke by blast and reactions, not by t/h charged; the page warns when the two differ by more than 5 % from the ratio of the paper's case (A 1.00, D 1.05) | No feedback of the carbon balance on the furnace |
+| Hot blast temperature, O2 enrichment, coal | not on the page | The model starts from the gas temperature at the tuyeres (2200 K) and air with 21 % O2 |
+| Heat balance | stock line to tuyere level, above 298 K, the model's own Cs, C, heats of reaction and wall loss; closes within 0.3 % | Combustion, hearth and heat of fusion are outside the model |
 
 **4. Additions and interpretations of the paper's equations**
 

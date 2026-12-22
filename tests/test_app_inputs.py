@@ -1,0 +1,92 @@
+"""Three-panel page: plant inputs -> model parameters, heat balance, and the page itself."""
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from bfmodel import load_case, simulate2d
+from bfmodel.heatbalance import heat_balance
+from bfmodel.layers import charge_layers
+from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides, predicted_balance
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.parametrize("f", ["A", "D"])
+def test_file_inputs_leave_the_case_unchanged(f):
+    case, _ = load_case(f)
+    assert model_overrides(case, default_inputs(case)) == {}
+
+
+@pytest.mark.parametrize("f", ["A", "D"])
+def test_tiny_change_is_continuous(f):
+    """The scaling itself must return the file's values, not only the shortcut for unchanged inputs."""
+    case, _ = load_case(f)
+    d = default_inputs(case)
+    o = model_overrides(case, {**d, "coke": d["coke"] * (1 + 1e-7)})
+    for block in ("operation", "burden", "top"):
+        for k, v in o[block].items():
+            assert v == pytest.approx(case[block][k], rel=1e-5), (block, k)
+
+
+@pytest.mark.parametrize("f", ["A", "D"])
+def test_everything_scaled_together_scales_only_the_flows(f):
+    case, _ = load_case(f)
+    fixed = case["mass_balance"]["inputs"]
+    fixed["mn_ore"] = fixed["silica"] = 0.0          # not an input of the page, so not scaled
+    d = default_inputs(case)
+    o = model_overrides(case, {k: v * (1 if k == "humidity" else 1.3) for k, v in d.items()})
+    op, op0 = o["operation"], case["operation"]
+    for k in ("Fs", "FmH", "Fb", "Fb_wet"):
+        assert op[k] == pytest.approx(1.3 * op0[k])
+    for k in ("rho_b0", "cH0", "cL0"):
+        assert op[k] == pytest.approx(op0[k])
+    assert o["burden"]["dp"] == pytest.approx(case["burden"]["dp"])
+
+
+def test_more_coke_means_more_coke_in_the_bed_and_conserves_iron():
+    case, _ = load_case("A")
+    d = default_inputs(case)
+    o = model_overrides(case, {**d, "coke": 1.2 * d["coke"]})
+    assert o["operation"]["Fs"] * o["operation"]["cH0"] == pytest.approx(case["operation"]["Fs"] * case["operation"]["cH0"])
+    assert o["burden"]["vol_frac_coke"] > case["burden"]["vol_frac_coke"]
+    new, _ = load_case("A", o)
+    assert charge_layers(new)["v_coke"] == pytest.approx(1.2 * charge_layers(case)["v_coke"])
+    assert charge_layers(new)["v_ore"] == pytest.approx(charge_layers(case)["v_ore"])
+
+
+def test_impossible_inputs_are_refused():
+    case, _ = load_case("A")
+    d = default_inputs(case)
+    with pytest.raises(ValueError):
+        model_overrides(case, {**d, **{k: 0.0 for k in ORES}})
+    with pytest.raises(ValueError):
+        model_overrides(case, {**d, "coke": 0.6 * d["coke"]})
+
+
+@pytest.mark.parametrize("f", ["A", "D"])
+def test_heat_balance_closes_and_carbon_follows_the_inputs(f):
+    case, kin = load_case(f)
+    d = default_inputs(case)
+    base = simulate2d(f)
+    hb = heat_balance(case, kin, base)
+    assert hb["closure"] == pytest.approx(1.0, abs=0.003)
+    assert carbon_check(case, d, base)["ratio"] == pytest.approx(1.0, abs=0.06)
+    less = {**d, "coke": 0.9 * d["coke"]}
+    o = model_overrides(case, less)
+    fld = simulate2d(f, o, init=base)
+    c, k = load_case(f, o)
+    assert fld.meta["converged"] and heat_balance(c, k, fld)["closure"] == pytest.approx(1.0, abs=0.003)
+    assert carbon_check(case, less, fld)["ratio"] > 1.05 * carbon_check(case, d, base)["ratio"]
+    assert predicted_balance(case, less).closure == pytest.approx(1.0, abs=1e-6)
+
+
+def test_page_runs_and_reacts():
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=90).run()
+    assert not at.exception and not at.error
+    assert not at.warning
+    at.number_input(key="in_A_coke").set_value(58.0).run()
+    assert not at.exception and "Too little coke" in at.warning[0].value
+    at.number_input(key="in_A_coke").set_value(30.0).run()
+    assert not at.exception and "cannot be calculated" in at.error[0].value
