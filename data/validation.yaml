@@ -8,7 +8,7 @@ cases:
       top: {w0: 0.044}      # H2 at the top as drawn in Fig. 6 (= observed value of Table 4); data/furnace_A.yaml has the calculated 0.056
     note: >-
       The top gas H2 is set to 4.4 %, the value where the journal's curve starts (the observed value in Table 4).
-      The simulator's base case uses the calculated value of the same table, 5.6 %; with that value 9 of the 11 variables (1D) are within the tolerance.
+      The simulator's base case uses the calculated value of the same table, 5.6 %; with that value the errors (1D) of H2 and limestone rise to 31 % and 20 %.
     variants:               # settings to compare; the first run on the page is always the current model
       - label: "Ore size of Table 1 (1.94 cm), not fitted"
         overrides: {burden: {d_ore: 1.935e-2}}   # 17.20 m3 / (12.22/1.85 + 4.98/2.18), as Eq. (82)

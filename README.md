@@ -25,7 +25,7 @@ python -m pytest -q tests               # checks
 pellet, coke and limestone, blast, furnace size, radial burden), middle the 2D furnace (layers, solid and
 gas temperature, gas utilisation, reduction, zones), right the results (key figures, height profiles, mass and heat
 balance). It starts from the *Base case*, which you change freely. *Validation* compares the model with the journal,
-variable by variable, with the error and a verdict (see below). *Details* has every slider and model option and the
+variable by variable, with the error (see below). *Details* has every slider and model option and the
 reaction checks; it has its own inputs.
 
 Names: the simulator shows `display_name` from the furnace file (*Base case* = `furnace_A.yaml`). The names Furnace A and
@@ -72,7 +72,7 @@ bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
 app/streamlit_app.py     interactive app: menu with the three pages below
 app/simple.py            page Model: inputs, 2D furnace and results on one screen; app/furnacefig.py its figures
-app/validation.py        page Validation: model against the journal, verdict per variable (data/validation.yaml)
+app/validation.py        page Validation: model against the journal, error per variable (data/validation.yaml)
 app/details.py           page Details: all sliders and options (app/tab2d.py: the 2D tab)
 bfmodel/operating.py     plant inputs (t/h, blast) -> model parameters
 bfmodel/heatbalance.py   heat balance of a 2D result
@@ -334,7 +334,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 
 | Item | Choice | Why |
 |---|---|---|
-| Grades | nRMSE < 10 % excellent, 10-20 % good, 20-30 % fair, > 30 % poor | Jamieson, Porter & Wilson, Field Crops Res. 27 (1991) 337-350: crop models, but the usual published classes for this error; the paper of Muchi gives no tolerance. The classes were taken from later papers that cite it |
+| Grades | nRMSE < 10 % excellent, 10-20 % good, 20-30 % fair, > 30 % poor | Jamieson, Porter & Wilson, Field Crops Res. 27 (1991) 337-350: crop models, but the usual published classes for this error; the paper of Muchi gives no tolerance. The classes were taken from later papers that cite it. Used only for the counts in this README and the tests; since Dec 23, 2026 the page shows the errors without grade or limit (yann) |
 | Within tolerance | good or better (< 20 %) | ASSUMED |
 | Fewest points for a verdict | 4 | ASSUMED |
 | Top gas H2, furnace A | 0.044 instead of 0.056, validation run only | Start of the journal's curve, observed value of Table 4 |

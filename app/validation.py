@@ -1,4 +1,4 @@
-"""Page "Validation": the model against the curves of Muchi (1967), variable by variable, with a verdict."""
+"""Page "Validation": the model against the curves of Muchi (1967), variable by variable."""
 from __future__ import annotations
 
 import json
@@ -82,17 +82,13 @@ for block, v in variant.get("overrides", {}).items():
 prof = run(furnace, model, json.dumps(over), json.dumps(variant.get("kinetics", {})))
 points = load_paper_points(furnace)
 rows = assess(prof, furnace, tol)
-judged = [r for r in rows if r["ok"] is not None]
-good = [r for r in judged if r["ok"]]
-bad = [r for r in judged if not r["ok"]]
-names = ", ".join(f"{VARS[r['variable']][0]} ({r['nrmse']:.1f} %)" for r in bad)
-head = f"**{len(good)} of {len(judged)} variables are within the tolerance** (error below {tol['accept']} %)."
+judged = [r for r in rows if r["ok"] is not None]      # variables with enough points
+low, high = min(judged, key=lambda r: r["nrmse"]), max(judged, key=lambda r: r["nrmse"])
 if prof.meta.get("status", "ok") != "ok" or prof.meta.get("converged") is False:
     st.error("The model run did not finish normally, so this comparison is not valid.")
-elif bad:
-    st.warning(f"{head} Outside: {names}.")
 else:
-    st.success(head)
+    st.info(f"**Error against the journal: {low['nrmse']:.1f} to {high['nrmse']:.1f} %** over {len(judged)} variables. "
+            f"Largest: {VARS[high['variable']][0].lower()}.")
 
 left, right = st.columns([1.5, 1], gap="medium")
 with left:
@@ -108,17 +104,15 @@ with right:
     table = []
     for r in rows:
         name, unit, sc, dec = VARS[r["variable"]]
-        mark = {True: "✅", False: "❌", None: "–"}[r["ok"]]
-        table.append({"Variable": f"{name} [{unit}]", "Error %": round(r["nrmse"], 1), "Result": f"{mark} {r['grade']}",
+        table.append({"Variable": f"{name} [{unit}]", "Error %": round(r["nrmse"], 1),
                       "Typical error": f"{r['rmse'] * sc:.{dec}f}", "Largest error": f"{r['max_abs'] * sc:.{dec}f} at {r['z_max']:.0f} m",
                       "% of range": round(r["nrmse_range"], 1), "Points": r["n"]})
     st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", height=35 * len(table) + 38,
-                 column_config={"Error %": st.column_config.NumberColumn(format="%.1f"),
-                                "% of range": st.column_config.NumberColumn(format="%.1f")})
-    st.caption(f"**Error %** = typical error (RMSE) divided by the mean of the journal's values. Below 10 % excellent, 10 to 20 % "
-               f"good, 20 to 30 % fair, above 30 % poor ({tol['source']}). Good or better counts as within the tolerance; that "
-               "limit is our choice. **% of range** divides by the span of the curve instead: it is stricter for curves that hardly "
-               "change, such as gas flow and H2.")
+                 column_config={"Error %": st.column_config.NumberColumn(format="%.1f", help="Typical error (RMSE) divided by the mean of the journal's values."),
+                                "% of range": st.column_config.NumberColumn(format="%.1f", help=(
+                                    "Typical error divided by the span of the journal's curve. Stricter for curves that hardly "
+                                    "change, such as gas flow and H2."))})
+    st.caption("**Error %**: typical difference from the journal, relative to its mean value.")
     if model == "2D":
         st.caption("Gas density and flow are not compared in 2D.")
     pts = pd.DataFrame([dict(variable=VARS[r["variable"]][0], unit=VARS[r["variable"]][1], depth_m=a, journal=b * VARS[r["variable"]][2],
