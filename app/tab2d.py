@@ -196,6 +196,8 @@ def render(furnace, overrides, kin_over, paper_prof=None):
     except Exception as exc:  # noqa: BLE001
         st.error(f"2D model failed: {exc}")
         return
+    st.session_state["layers2d"] = {"key": (furnace, json.dumps(overrides, sort_keys=True),
+                                            json.dumps(kin_over, sort_keys=True)), "field": f}
     st.session_state["last2d"] = {"furnace": furnace, "top_gas": dict(f.meta["top_gas"])}
     if f.meta["converged"]:
         st.session_state["last2d_field"] = f

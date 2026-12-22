@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blast furnace layers</title>
+<style>
+:root{--bg:#14181f;--panel:#1c222b;--line:#333c49;--ink:#eef1f5;--ink2:#aab4c1;--accent:#f0a35a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+#app{display:grid;grid-template-columns:minmax(0,690px) 330px;justify-content:center;gap:16px;padding:14px;max-width:1180px;margin:auto}
+#main{width:100%;display:block;touch-action:pan-y}
+h1{font-size:18px;margin:0 0 2px}
+p{margin:0}.sub{color:var(--ink2);font-size:12.5px}
+section{margin-top:14px}
+h2{font-size:13px;margin:0 0 6px;font-weight:600}
+#zoom{width:100%;display:block;border-radius:4px}
+.key{display:grid;grid-template-columns:26px 1fr auto;gap:4px 8px;align-items:center;font-size:13px}
+.key canvas{width:26px;height:18px;border-radius:3px;display:block}
+.key .v,td:last-child{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{padding:2px 0;border-bottom:1px solid var(--line)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px}
+button{background:var(--panel);color:var(--ink);border:1px solid #4a5666;border-radius:5px;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{display:inline-flex;gap:6px;align-items:center}input{accent-color:var(--accent)}
+@media(max-width:760px){#app{grid-template-columns:1fr}}
+</style></head><body>
+<div id="app">
+ <div><canvas id="main" role="img" aria-label="Section of the blast furnace with coke and ore layers"></canvas></div>
+ <div>
+  <h1 id="title"></h1><p class="sub" id="subtitle"></p>
+  <section><div class="ctl">
+    <button id="play">Pause</button><button id="png">Save PNG</button>
+    <label><input type="checkbox" id="heat" checked>Heat glow</label>
+    <label><input type="checkbox" id="gas" checked>Gas flow</label>
+    <label>Speed <input type="range" id="speed" min="0.05" max="1" step="0.05" value="0.2" style="width:120px"></label>
+  </div></section>
+  <section><h2 id="zt"></h2><canvas id="zoom" role="img" aria-label="Magnified bed with particle sizes to scale"></canvas>
+   <p class="sub">Particles here are to scale. In the furnace drawing they are enlarged; layer heights are to scale.</p></section>
+  <section><h2 id="rt"></h2><table id="read"></table></section>
+  <section><h2>Materials (share of one charge, by volume)</h2><div class="key" id="key"></div></section>
+ </div>
+</div>
+<script>
+(()=>{"use strict";
+const D={"name": "B.F. (A)", "model": "1D", "H": 24.7, "Lh": 0.0, "zp": [0.0, 18.7, 21.2, 24.7], "Rp": [3.35, 5.0, 5.0, 4.5], "z": [0.0, 0.08, 0.18, 0.28, 0.38, 0.46, 0.56, 0.66, 0.76, 0.84, 0.94, 1.04, 1.14, 1.22, 1.32, 1.42, 1.52, 1.62, 1.7, 1.8, 1.9, 2.0, 2.08, 2.18, 2.28, 2.38, 2.46, 2.56, 2.66, 2.76, 2.86, 2.94, 3.04, 3.14, 3.24, 3.32, 3.42, 3.52, 3.62, 3.7, 3.8, 3.9, 4.0, 4.1, 4.18, 4.28, 4.38, 4.48, 4.56, 4.66, 4.76, 4.86, 4.94, 5.04, 5.14, 5.24, 5.34, 5.42, 5.52, 5.62, 5.72, 5.8, 5.9, 6.0, 6.1, 6.18, 6.28, 6.38, 6.48, 6.58, 6.66, 6.76, 6.86, 6.96, 7.04, 7.14, 7.24, 7.34, 7.42, 7.52, 7.62, 7.72, 7.82, 7.9, 8.0, 8.1, 8.2, 8.28, 8.38, 8.48, 8.58, 8.66, 8.76, 8.86, 8.96, 9.04, 9.14, 9.24, 9.34, 9.44, 9.52, 9.62, 9.72, 9.82, 9.9, 10.0, 10.1, 10.2, 10.28, 10.38, 10.48, 10.58, 10.68, 10.76, 10.86, 10.96, 11.06, 11.14, 11.24, 11.34, 11.44, 11.52, 11.62, 11.72, 11.82, 11.92, 12.0, 12.1, 12.2, 12.3, 12.38, 12.48, 12.58, 12.68, 12.76, 12.86, 12.96, 13.06, 13.16, 13.24, 13.34, 13.44, 13.54, 13.62, 13.72, 13.82, 13.92, 14.0, 14.1, 14.2, 14.3, 14.4, 14.48, 14.58, 14.68, 14.78, 14.86, 14.96, 15.06, 15.16, 15.24, 15.34, 15.44, 15.54, 15.64, 15.72, 15.82, 15.92, 16.02, 16.1, 16.2, 16.3, 16.4, 16.48, 16.58, 16.68, 16.78, 16.86, 16.96, 17.06, 17.16, 17.26, 17.34, 17.44, 17.54, 17.64, 17.72, 17.82, 17.92, 18.02, 18.1, 18.2, 18.3, 18.4, 18.5, 18.58, 18.68, 18.78, 18.88, 18.96, 19.06, 19.16, 19.26, 19.34, 19.44, 19.54, 19.64, 19.74, 19.82, 19.92, 20.02, 20.12, 20.2, 20.3, 20.4, 20.5, 20.58, 20.68, 20.78, 20.88, 20.98, 21.06, 21.16, 21.26, 21.36, 21.44, 21.54, 21.64, 21.74, 21.82, 21.92, 22.02, 22.12, 22.22, 22.3, 22.4, 22.5, 22.6, 22.68, 22.78, 22.88, 22.98, 23.06, 23.16, 23.26, 23.36, 23.46, 23.54, 23.64, 23.74, 23.84, 23.92, 24.02, 24.12, 24.22, 24.3, 24.4, 24.5, 24.6, 24.7], "xi": [0.5], "fields": {"T": [[600.0], [621.0], [646.0], [668.0], [689.0], [703.0], [720.0], [735.0], [748.0], [758.0], [768.0], [778.0], [786.0], [793.0], [799.0], [805.0], [811.0], [815.0], [819.0], [822.0], [825.0], [828.0], [830.0], [832.0], [834.0], [835.0], [836.0], [837.0], [837.0], [838.0], [838.0], [838.0], [838.0], [838.0], [838.0], [837.0], [837.0], [836.0], [835.0], [835.0], [834.0], [833.0], [832.0], [831.0], [831.0], [830.0], [829.0], [828.0], [827.0], [826.0], [824.0], [823.0], [823.0], [823.0], [822.0], [823.0], [823.0], [823.0], [824.0], [825.0], [826.0], [826.0], [827.0], [829.0], [830.0], [831.0], [832.0], [834.0], [835.0], [837.0], [838.0], [840.0], [841.0], [843.0], [844.0], [846.0], [848.0], [850.0], [852.0], [853.0], [855.0], [857.0], [859.0], [861.0], [863.0], [865.0], [867.0], [868.0], [870.0], [872.0], [874.0], [876.0], [878.0], [880.0], [882.0], [884.0], [886.0], [889.0], [891.0], [893.0], [895.0], [898.0], [900.0], [902.0], [904.0], [907.0], [910.0], [912.0], [914.0], [917.0], [920.0], [923.0], [925.0], [928.0], [931.0], [934.0], [937.0], [939.0], [942.0], [945.0], [948.0], [951.0], [954.0], [958.0], [961.0], [964.0], [967.0], [971.0], [974.0], [978.0], [981.0], [985.0], [988.0], [992.0], [995.0], [999.0], [1003.0], [1007.0], [1012.0], [1015.0], [1019.0], [1024.0], [1028.0], [1031.0], [1036.0], [1041.0], [1045.0], [1049.0], [1052.0], [1056.0], [1059.0], [1061.0], [1063.0], [1065.0], [1068.0], [1070.0], [1071.0], [1073.0], [1075.0], [1076.0], [1078.0], [1079.0], [1081.0], [1082.0], [1084.0], [1085.0], [1087.0], [1089.0], [1090.0], [1092.0], [1093.0], [1095.0], [1097.0], [1098.0], [1100.0], [1102.0], [1104.0], [1105.0], [1107.0], [1109.0], [1112.0], [1114.0], [1115.0], [1118.0], [1120.0], [1122.0], [1124.0], [1126.0], [1129.0], [1131.0], [1133.0], [1136.0], [1139.0], [1142.0], [1144.0], [1147.0], [1150.0], [1153.0], [1156.0], [1158.0], [1161.0], [1165.0], [1168.0], [1171.0], [1174.0], [1178.0], [1181.0], [1185.0], [1188.0], [1192.0], [1196.0], [1200.0], [1203.0], [1207.0], [1211.0], [1215.0], [1218.0], [1222.0], [1226.0], [1232.0], [1241.0], [1249.0], [1262.0], [1276.0], [1292.0], [1305.0], [1322.0], [1340.0], [1357.0], [1371.0], [1388.0], [1405.0], [1421.0], [1437.0], [1449.0], [1465.0], [1480.0], [1495.0], [1507.0], [1522.0], [1536.0], [1550.0], [1562.0], [1576.0], [1589.0], [1603.0], [1617.0], [1627.0], [1641.0], [1654.0], [1667.0], [1677.0], [1690.0], [1703.0], [1748.0], [1796.0], [1871.0], [1965.0], [2075.0], [2191.0]], "t": [[451.0], [486.0], [525.0], [561.0], [593.0], [617.0], [643.0], [667.0], [688.0], [704.0], [721.0], [737.0], [750.0], [760.0], [771.0], [781.0], [790.0], [797.0], [803.0], [809.0], [815.0], [819.0], [823.0], [826.0], [829.0], [832.0], [834.0], [836.0], [838.0], [839.0], [840.0], [841.0], [841.0], [842.0], [842.0], [842.0], [842.0], [842.0], [841.0], [841.0], [840.0], [840.0], [839.0], [838.0], [838.0], [837.0], [836.0], [835.0], [834.0], [833.0], [831.0], [828.0], [827.0], [825.0], [824.0], [823.0], [823.0], [823.0], [823.0], [823.0], [823.0], [824.0], [825.0], [825.0], [826.0], [827.0], [828.0], [830.0], [831.0], [832.0], [833.0], [835.0], [836.0], [838.0], [839.0], [841.0], [843.0], [845.0], [846.0], [848.0], [850.0], [852.0], [854.0], [855.0], [857.0], [859.0], [861.0], [863.0], [865.0], [866.0], [869.0], [870.0], [872.0], [874.0], [876.0], [878.0], [880.0], [882.0], [885.0], [887.0], [889.0], [891.0], [893.0], [896.0], [898.0], [900.0], [903.0], [905.0], [907.0], [910.0], [912.0], [915.0], [918.0], [920.0], [923.0], [926.0], [929.0], [931.0], [934.0], [937.0], [940.0], [943.0], [946.0], [949.0], [952.0], [956.0], [958.0], [962.0], [965.0], [969.0], [972.0], [975.0], [979.0], [983.0], [986.0], [989.0], [993.0], [997.0], [1001.0], [1005.0], [1009.0], [1013.0], [1017.0], [1021.0], [1025.0], [1030.0], [1034.0], [1039.0], [1045.0], [1049.0], [1053.0], [1057.0], [1059.0], [1062.0], [1065.0], [1067.0], [1069.0], [1071.0], [1073.0], [1074.0], [1076.0], [1078.0], [1079.0], [1081.0], [1083.0], [1084.0], [1086.0], [1087.0], [1089.0], [1090.0], [1092.0], [1093.0], [1095.0], [1097.0], [1098.0], [1100.0], [1102.0], [1103.0], [1105.0], [1107.0], [1109.0], [1111.0], [1113.0], [1115.0], [1117.0], [1119.0], [1121.0], [1123.0], [1126.0], [1128.0], [1130.0], [1133.0], [1135.0], [1138.0], [1141.0], [1143.0], [1146.0], [1149.0], [1151.0], [1154.0], [1157.0], [1160.0], [1163.0], [1166.0], [1169.0], [1173.0], [1176.0], [1180.0], [1182.0], [1186.0], [1190.0], [1194.0], [1197.0], [1201.0], [1205.0], [1209.0], [1212.0], [1216.0], [1220.0], [1219.0], [1221.0], [1225.0], [1233.0], [1243.0], [1256.0], [1267.0], [1283.0], [1300.0], [1317.0], [1332.0], [1350.0], [1367.0], [1384.0], [1401.0], [1414.0], [1430.0], [1446.0], [1461.0], [1474.0], [1489.0], [1504.0], [1518.0], [1530.0], [1544.0], [1559.0], [1573.0], [1587.0], [1598.0], [1611.0], [1625.0], [1638.0], [1649.0], [1662.0], [1675.0], [1664.0], [1680.0], [1719.0], [1778.0], [1859.0], [1965.0]], "fs": [[0.0], [0.0], [0.0], [0.001], [0.001], [0.002], [0.003], [0.004], [0.005], [0.006], [0.007], [0.009], [0.01], [0.012], [0.014], [0.016], [0.018], [0.02], [0.022], [0.024], [0.026], [0.029], [0.031], [0.034], [0.037], [0.04], [0.042], [0.045], [0.048], [0.051], [0.054], [0.056], [0.059], [0.062], [0.065], [0.068], [0.071], [0.074], [0.077], [0.08], [0.083], [0.086], [0.089], [0.093], [0.095], [0.098], [0.101], [0.104], [0.107], [0.11], [0.112], [0.113], [0.115], [0.116], [0.117], [0.119], [0.12], [0.121], [0.122], [0.124], [0.125], [0.126], [0.128], [0.129], [0.131], [0.132], [0.133], [0.135], [0.136], [0.138], [0.139], [0.141], [0.143], [0.144], [0.146], [0.147], [0.149], [0.151], [0.152], [0.154], [0.155], [0.157], [0.158], [0.16], [0.161], [0.163], [0.165], [0.166], [0.168], [0.17], [0.171], [0.173], [0.175], [0.177], [0.179], [0.18], [0.182], [0.184], [0.186], [0.189], [0.19], [0.193], [0.195], [0.197], [0.199], [0.201], [0.204], [0.206], [0.208], [0.211], [0.214], [0.216], [0.219], [0.221], [0.224], [0.227], [0.23], [0.232], [0.235], [0.238], [0.241], [0.243], [0.247], [0.25], [0.253], [0.256], [0.259], [0.262], [0.266], [0.269], [0.272], [0.276], [0.279], [0.283], [0.286], [0.29], [0.294], [0.298], [0.302], [0.305], [0.309], [0.313], [0.317], [0.321], [0.325], [0.329], [0.334], [0.336], [0.339], [0.342], [0.345], [0.349], [0.351], [0.354], [0.357], [0.361], [0.363], [0.367], [0.37], [0.373], [0.376], [0.379], [0.382], [0.386], [0.389], [0.392], [0.395], [0.399], [0.402], [0.405], [0.409], [0.412], [0.416], [0.418], [0.422], [0.425], [0.429], [0.432], [0.436], [0.439], [0.443], [0.446], [0.449], [0.453], [0.457], [0.461], [0.464], [0.467], [0.471], [0.475], [0.478], [0.482], [0.486], [0.489], [0.493], [0.496], [0.5], [0.504], [0.508], [0.511], [0.515], [0.519], [0.523], [0.526], [0.53], [0.534], [0.538], [0.542], [0.545], [0.549], [0.553], [0.557], [0.56], [0.564], [0.568], [0.572], [0.575], [0.579], [0.583], [0.587], [0.591], [0.594], [0.598], [0.602], [0.605], [0.608], [0.612], [0.616], [0.619], [0.622], [0.626], [0.629], [0.633], [0.636], [0.639], [0.642], [0.646], [0.649], [0.651], [0.655], [0.658], [0.661], [0.663], [0.666], [0.67], [0.673], [0.675], [0.678], [0.681], [0.684], [0.686], [0.689], [0.691], [0.694], [0.741], [0.774], [0.817], [0.865], [0.915], [0.956]], "x": [[0.239], [0.239], [0.24], [0.241], [0.241], [0.242], [0.243], [0.243], [0.244], [0.245], [0.246], [0.246], [0.247], [0.248], [0.249], [0.25], [0.25], [0.251], [0.252], [0.253], [0.253], [0.254], [0.255], [0.256], [0.257], [0.258], [0.258], [0.259], [0.26], [0.261], [0.262], [0.263], [0.263], [0.264], [0.265], [0.266], [0.267], [0.268], [0.269], [0.269], [0.27], [0.271], [0.272], [0.273], [0.273], [0.274], [0.275], [0.276], [0.277], [0.278], [0.278], [0.278], [0.279], [0.279], [0.28], [0.28], [0.28], [0.281], [0.281], [0.282], [0.282], [0.282], [0.283], [0.283], [0.284], [0.284], [0.285], [0.285], [0.286], [0.286], [0.286], [0.287], [0.287], [0.288], [0.288], [0.289], [0.29], [0.29], [0.291], [0.291], [0.292], [0.292], [0.293], [0.293], [0.294], [0.294], [0.295], [0.295], [0.296], [0.296], [0.297], [0.297], [0.298], [0.299], [0.299], [0.3], [0.3], [0.301], [0.302], [0.302], [0.303], [0.304], [0.304], [0.305], [0.306], [0.306], [0.307], [0.308], [0.309], [0.309], [0.31], [0.311], [0.312], [0.313], [0.313], [0.314], [0.315], [0.316], [0.317], [0.318], [0.319], [0.32], [0.321], [0.322], [0.323], [0.324], [0.324], [0.325], [0.327], [0.328], [0.328], [0.33], [0.331], [0.332], [0.333], [0.334], [0.335], [0.336], [0.337], [0.338], [0.34], [0.341], [0.342], [0.343], [0.344], [0.346], [0.347], [0.348], [0.349], [0.35], [0.351], [0.351], [0.352], [0.353], [0.354], [0.355], [0.356], [0.357], [0.358], [0.358], [0.359], [0.36], [0.361], [0.362], [0.363], [0.364], [0.365], [0.366], [0.367], [0.367], [0.368], [0.369], [0.37], [0.371], [0.372], [0.373], [0.374], [0.375], [0.376], [0.377], [0.378], [0.379], [0.38], [0.381], [0.382], [0.383], [0.384], [0.385], [0.386], [0.387], [0.388], [0.389], [0.39], [0.391], [0.392], [0.393], [0.394], [0.395], [0.396], [0.397], [0.398], [0.399], [0.401], [0.401], [0.403], [0.404], [0.405], [0.406], [0.407], [0.408], [0.409], [0.41], [0.411], [0.412], [0.413], [0.414], [0.415], [0.416], [0.417], [0.417], [0.416], [0.415], [0.414], [0.413], [0.412], [0.412], [0.411], [0.41], [0.409], [0.408], [0.408], [0.407], [0.407], [0.406], [0.405], [0.405], [0.404], [0.403], [0.403], [0.402], [0.402], [0.401], [0.401], [0.4], [0.4], [0.399], [0.398], [0.398], [0.397], [0.397], [0.396], [0.396], [0.395], [0.395], [0.386], [0.379], [0.37], [0.36], [0.349], [0.339]], "y": [[0.184], [0.184], [0.183], [0.182], [0.182], [0.181], [0.18], [0.18], [0.179], [0.178], [0.177], [0.177], [0.176], [0.175], [0.174], [0.173], [0.173], [0.172], [0.171], [0.17], [0.17], [0.169], [0.168], [0.167], [0.166], [0.165], [0.165], [0.164], [0.163], [0.162], [0.161], [0.16], [0.16], [0.159], [0.158], [0.157], [0.156], [0.155], [0.154], [0.154], [0.153], [0.152], [0.151], [0.15], [0.15], [0.149], [0.148], [0.147], [0.146], [0.145], [0.145], [0.144], [0.144], [0.144], [0.143], [0.143], [0.143], [0.142], [0.142], [0.141], [0.141], [0.141], [0.14], [0.14], [0.139], [0.139], [0.138], [0.138], [0.137], [0.137], [0.137], [0.136], [0.136], [0.135], [0.135], [0.134], [0.133], [0.133], [0.132], [0.132], [0.131], [0.131], [0.13], [0.13], [0.129], [0.129], [0.128], [0.128], [0.127], [0.127], [0.126], [0.126], [0.125], [0.124], [0.124], [0.123], [0.123], [0.122], [0.121], [0.121], [0.12], [0.119], [0.119], [0.118], [0.117], [0.117], [0.116], [0.115], [0.114], [0.114], [0.113], [0.112], [0.111], [0.11], [0.109], [0.109], [0.108], [0.107], [0.106], [0.105], [0.104], [0.103], [0.102], [0.101], [0.1], [0.099], [0.099], [0.097], [0.096], [0.095], [0.094], [0.093], [0.092], [0.091], [0.09], [0.089], [0.088], [0.087], [0.085], [0.084], [0.083], [0.082], [0.081], [0.08], [0.078], [0.077], [0.076], [0.075], [0.074], [0.073], [0.072], [0.071], [0.07], [0.07], [0.069], [0.068], [0.067], [0.066], [0.065], [0.064], [0.063], [0.062], [0.061], [0.06], [0.059], [0.058], [0.057], [0.056], [0.055], [0.055], [0.054], [0.053], [0.051], [0.051], [0.05], [0.049], [0.047], [0.047], [0.046], [0.044], [0.043], [0.042], [0.041], [0.04], [0.039], [0.038], [0.037], [0.036], [0.035], [0.034], [0.033], [0.032], [0.03], [0.029], [0.028], [0.027], [0.026], [0.025], [0.023], [0.022], [0.021], [0.02], [0.019], [0.018], [0.017], [0.015], [0.014], [0.013], [0.012], [0.011], [0.009], [0.008], [0.007], [0.006], [0.005], [0.004], [0.003], [0.001], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0]]}, "iso": [[22.675436648381634], [23.362568155090912], [23.65362469004646], [24.10761259531522]], "direct": [20.719999999999647], "temps": [1473.0, 1573.0, 1613.0, 1673.0], "zone_colors": ["#fdae61", "#e34a33", "#b30000"], "ore_share": [0.7063583815028902, 0.2878612716763006, 0.005780346820809248], "ore_names": ["sinter", "lump_ore", "pellet"], "f_ore": [0.4359879032258064], "f_flux": 0.032258064516129024, "charge": {"vol": {"sinter": 12.22, "lump_ore": 4.98, "pellet": 0.1}, "v_ore": 17.3, "v_flux": 1.28, "v_coke": 21.1, "v_charge": 39.68000000000001, "h_coke": 0.5984708040523933, "h_ore": 0.5269946701086952, "dia": {"sinter": 1.85, "lump_ore": 2.18, "pellet": 1.2, "limestone": 3.31, "mn_ore": null, "silica": null, "coke": 5.3}, "per_day": 162.0, "Fs_table1": 267.84000000000003}, "Fs": 271.7, "custom_mix": false, "autoplay": true, "phase": 0.0};
+const $=id=>document.getElementById(id), C=D.charge, NZ=D.z.length, NX=D.xi.length;
+const ZTOP=-2.3, HEARTH=D.Lh>0?D.Lh:2.6, ZBOT=D.H+HEARTH+0.5, RMAX=Math.max(...D.Rp);
+const BASE={coke:["#3b4048","#555c67","#14161a"],sinter:["#b08a62","#c7a580","#2c1a14"],lump_ore:["#b3262b","#cf4a45","#2c1a14"],
+            pellet:["#9c86dd","#c0b0f0","#2c1a14"],flux:["#e8e0cb","#ffffff","#2c1a14"]};
+const LABEL={coke:"Coke",sinter:"Sinter",lump_ore:"Lump ore",pellet:"Pellet",flux:"Limestone, Mn ore, silica (mixed into the ore layer)"};
+/* ---------- helpers */
+function rng(s){return()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function interp(x,xs,ys){const n=xs.length;if(n<2||x<=xs[0])return ys[0];if(x>=xs[n-1])return ys[n-1];
+  let a=0,b=n-1;while(b-a>1){const m=a+b>>1;if(xs[m]<=x)a=m;else b=m}
+  return ys[a]+(ys[b]-ys[a])*(x-xs[a])/(xs[b]-xs[a])}
+const radius=z=>interp(z,D.zp,D.Rp);
+/* cumulative bed volume V(z): layers keep their volume (constant Fs), so they thin where the furnace widens */
+const NV=1200,ZV=[],VV=[];{let v=0;for(let i=0;i<=NV;i++){const z=D.H*i/NV;if(i){const r=radius(z-D.H/NV/2);v+=Math.PI*r*r*D.H/NV}ZV.push(z);VV.push(v)}}
+const depth=v=>interp(v,VV,ZV), VTOT=VV[NV];
+const field=(k,z,xi)=>{const col=j=>{const f=D.fields[k];if(NZ<2)return f[0][j];
+    let a=0,b=NZ-1;if(z<=D.z[0])return f[0][j];if(z>=D.z[b])return f[b][j];
+    while(b-a>1){const m=a+b>>1;if(D.z[m]<=z)a=m;else b=m}
+    return f[a][j]+(f[b][j]-f[a][j])*(z-D.z[a])/(D.z[b]-D.z[a])};
+  if(NX<2)return col(0);return interp(xi,D.xi,D.xi.map((_,j)=>col(j)))};
+const curve=(c,xi)=>interp(xi,D.xi,c);
+/* ---------- particle textures (seamless tiles) */
+function tile(mat,state,ppc,dpr){           // ppc: pixels per cm of particle size
+  const dia={coke:C.dia.coke,sinter:C.dia.sinter,lump_ore:C.dia.lump_ore,pellet:C.dia.pellet}[mat];
+  const d=Math.max(dia*ppc,1.6), nx=Math.max(8,Math.round(230/d)), ny=2*Math.max(4,Math.round(115/(d*.87)));
+  const W=Math.max(1,Math.round(nx*d*dpr)),H=Math.max(1,Math.round(ny*d*.87*dpr));
+  const cv=document.createElement("canvas");cv.width=W;cv.height=H;const g=cv.getContext("2d");
+  const zone=state>0?D.zone_colors[state-1]:null, pal=BASE[mat];
+  g.fillStyle=zone||pal[2];g.fillRect(0,0,W,H);
+  const R=rng(mat.length*77+state*13+5), px=W/nx, py=H/ny;
+  const fluxP=D.f_flux/(1-C.v_coke/C.v_charge);
+  const grow=[0.56,0.62,0.6,0.45][state];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const fl=mat!=="coke"&&R()<fluxP*(state?0:1), p=fl?BASE.flux:pal;
+    const x=(i+(j%2)/2+.25*(R()-.5))*px,y=(j+.5+.25*(R()-.5))*py,r=px*grow*(.8+.35*R()),rot=R()*6.28;
+    const sides=5+Math.floor(R()*3),jit=[];for(let k=0;k<sides;k++)jit.push(.78+.36*R());
+    const lum=R();
+    for(const ox of[-W,0,W])for(const oy of[-H,0,H]){
+      const X=x+ox,Y=y+oy;if(X<-r*2||X>W+r*2||Y<-r*2||Y>H+r*2)continue;
+      g.beginPath();
+      if(mat==="pellet"&&!fl)g.ellipse(X,Y,r*.92,r*.92*(state?0.8:1),0,0,7);
+      else for(let k=0;k<sides;k++){const a=rot+k*6.283/sides,q=r*jit[k];g[k?"lineTo":"moveTo"](X+q*Math.cos(a),Y+q*Math.sin(a)*(state?.75:1))}
+      g.closePath();
+      g.globalAlpha=state?[0,.62,.34,.12][state]:1;
+      g.fillStyle=lum>.62?p[1]:p[0];g.fill();
+      if(!state&&r>2*dpr){g.globalAlpha=.55;g.strokeStyle=p[2];g.lineWidth=.6*dpr;g.stroke();
+        g.globalAlpha=.35;g.fillStyle="#fff";g.beginPath();g.arc(X-r*.3,Y-r*.32,r*(mat==="pellet"?.24:.13),0,7);g.fill();
+        if(mat==="sinter"&&!fl){g.globalAlpha=.6;g.fillStyle=p[2];g.beginPath();g.arc(X+r*.25,Y+r*.15,r*.2,0,7);g.arc(X-r*.15,Y+r*.35,r*.13,0,7);g.fill()}}
+      g.globalAlpha=1}}
+  return cv}
+class Skin{constructor(ctx,ppc,dpr){this.p={};this.dpr=dpr;
+    for(const m of["coke","sinter","lump_ore","pellet"])for(let s=0;s<(m==="coke"?1:4);s++){
+      const cv=tile(m,s,ppc,dpr),pt=ctx.createPattern(cv,"repeat");pt.setTransform(new DOMMatrix().scale(1/dpr));this.p[m+s]=pt}}}
+/* ---------- scene: used for the furnace and for the magnified window */
+const XS=NX<2?[-1,1]:Array.from({length:41},(_,i)=>i/20-1);
+function region(g,v,top,bot){               // between two depth curves of xi (null = open end)
+  g.beginPath();const lim=[-9,ZBOT+9],n=60;
+  const pt=(c,i,open)=>{const s=i/n*2-1,z=c?Math.min(curve(c,Math.abs(s)),ZBOT+9):open;
+    const r=radius(Math.max(0,Math.min(z,D.H)));const x=Math.abs(s)>.999?s*(r+30):s*r;return[v.X(x),v.Y(z)]};
+  for(let i=0;i<=n;i++)g.lineTo(...pt(top,i,lim[0]));
+  for(let i=n;i>=0;i--)g.lineTo(...pt(bot,i,lim[1]));
+  g.closePath();g.clip()}
+function inner(g,v,z0,z1){g.beginPath();const zs=[z0,...D.zp.filter(z=>z>z0&&z<z1),z1];
+  zs.forEach(z=>g.lineTo(v.X(-radius(z)),v.Y(z)));zs.reverse().forEach(z=>g.lineTo(v.X(radius(z)),v.Y(z)));g.closePath()}
+function band(g,v,va,vb,fill,ox){           // va, vb: functions of |xi| giving cumulative volume
+  const za=XS.map(s=>depth(Math.max(0,Math.min(VTOT,va(Math.abs(s)))))),zb=XS.map(s=>depth(Math.max(0,Math.min(VTOT,vb(Math.abs(s))))));
+  if(Math.max(...zb)-Math.min(...za)<1e-6)return;
+  const y0=v.Y(Math.min(...za));
+  g.save();g.translate(ox,y0);g.beginPath();
+  XS.forEach((s,i)=>g.lineTo(v.X(s*radius(za[i])*1.02)-ox,v.Y(za[i])-y0));
+  for(let i=XS.length-1;i>=0;i--)g.lineTo(v.X(XS[i]*radius(zb[i])*1.02)-ox,v.Y(zb[i])-y0);
+  g.closePath();g.fillStyle=fill;g.fill();g.restore()}
+function layers(g,v,skin,time,state,vmin,vmax){
+  const Vs=C.v_charge,base=Math.floor(time),ph=time-base,N=Math.ceil(VTOT/Vs)+1;
+  for(let n=0;n<=N;n++){
+    const v0=(n+ph-1)*Vs,v1=v0+Vs;if(v1<vmin||v0>vmax||v1<=0||v0>=VTOT)continue;
+    const id=base-n,ox=((id*37)%101+101)%101;
+    // coke lies below the ore of the same charge
+    let c0=xi=>0;
+    for(let k=0;k<D.ore_names.length;k++){
+      const sh=D.ore_share[k];if(sh<=0)continue;const a=c0,b=xi=>a(xi)+sh*(curve(D.f_ore,xi)+D.f_flux);
+      band(g,v,xi=>v0+a(xi)*Vs,xi=>v0+b(xi)*Vs,skin.p[D.ore_names[k]+state],ox);c0=b}
+    const top=c0;band(g,v,xi=>v0+top(xi)*Vs,xi=>v1,skin.p.coke0,ox)}}
+function heatColor(t){const q=[[700,0],[1100,.12],[1500,.34],[1800,.55],[2300,.72]];
+  const a=interp(t,q.map(e=>e[0]),q.map(e=>e[1]));const gr=Math.round(interp(t,[1000,1500,2000],[50,95,170]));return[255,gr,Math.round(interp(t,[1500,2200],[20,80])),Math.round(a*255)]}
+const heatCv=document.createElement("canvas");{const n=NX<2?1:48,m=240;heatCv.width=n;heatCv.height=m;const g=heatCv.getContext("2d"),im=g.createImageData(n,m);
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){const xi=NX<2?.5:Math.abs((i+.5)/n*2-1);im.data.set(heatColor(field("t",(j+.5)/m*D.H,xi)),4*(j*n+i))}
+  g.putImageData(im,0,0)}
+function heat(g,v){                          // rows follow the wall, so xi stays on its column
+  g.save();g.globalCompositeOperation="screen";g.imageSmoothingEnabled=true;const m=heatCv.height,h=D.H/m;
+  for(let j=0;j<m;j++){const q=z=>Math.round(v.Y(z)*v.dpr)/v.dpr,y=q(j*h),y2=q((j+1)*h);if(y2<=y)continue;if(y2<0||y>v.h)continue;const r=radius((j+.5)*h);
+    g.drawImage(heatCv,0,j,heatCv.width,1,v.X(-r)-1,y,2*r*v.s+2,y2-y)}
+  g.restore()}
+function drops(g,v,time,size,z0,z1){         // molten iron and slag running through the coke
+  const R=rng(9),n=170;g.save();
+  for(let i=0;i<n;i++){const xi=R()*2-1,off=R(),sp=.5+R(),slag=R()<.4;
+    const zt=Math.min(curve(D.iso[3],Math.abs(xi)),D.H+HEARTH*.45),zb=D.H+HEARTH*.55;
+    if(zt>=zb)continue;const z=zt+((off+time*sp)%1)*(zb-zt);if(z<z0||z>z1)continue;
+    const x=v.X(xi*.95*radius(Math.min(z,D.H))),y=v.Y(z);
+    g.fillStyle=slag?"#ffb347":"#fff0b0";g.beginPath();g.ellipse(x,y,size*.55,size*1.5,0,0,7);g.fill()}
+  g.restore()}
+function bed(g,v,skin,time,o){
+  const V=z=>interp(Math.max(0,Math.min(D.H,z)),ZV,VV),vmin=V(o.z0),vmax=V(o.z1);
+  g.save();inner(g,v,0,D.H);g.clip();
+  g.fillStyle="#101216";g.fillRect(0,0,v.w,v.h);
+  const I=D.iso,cuts=[[null,I[0]],[I[0],I[1]],[I[1],I[2]],[I[2],I[3]]];
+  cuts.forEach(([a,b],s)=>{g.save();region(g,v,a,b);layers(g,v,skin,time,s,vmin,vmax);g.restore()});
+  g.save();region(g,v,I[3],null);g.fillStyle=skin.p.coke0;g.fillRect(0,0,v.w,v.h);g.restore();
+  if(o.heat)heat(g,v);
+  g.restore();
+  drops(g,v,time,o.drop,o.z0,o.z1)}
+/* ---------- main drawing */
+let time=D.phase||0,playing=D.autoplay&&!matchMedia("(prefers-reduced-motion: reduce)").matches,probe={z:null,xi:0},mainSkin,zoomSkin,M,Z;
+const mc=$("main"),zc=$("zoom"),mg=mc.getContext("2d"),zg=zc.getContext("2d");
+const DPR=()=>Math.max(1,Math.min(3,devicePixelRatio||1));
+function setup(){
+  const dpr=DPR(),w=mc.clientWidth||600,narrow=w<560,h=Math.min(980,(ZBOT-ZTOP)*Math.min(33,(w-(narrow?160:320))/(2*RMAX+1.6)));
+  mc.style.height=h+"px";mc.width=w*dpr;mc.height=h*dpr;
+  const s=h/(ZBOT-ZTOP),cx=46+(RMAX+.8)*s;M={w,h,s,dpr,cx,narrow,X:x=>cx+x*s,Y:z=>(z-ZTOP)*s};
+  const zw=zc.clientWidth||330,zh=Math.round(zw*.72);zc.style.height=zh+"px";zc.width=zw*dpr;zc.height=zh*dpr;
+  Z={w:zw,h:zh,s:zh/1.3,dpr};
+  mainSkin=new Skin(mg,s/100*4,dpr);zoomSkin=new Skin(zg,Z.s/100,dpr)}
+function text(g,s,x,y,o={}){g.fillStyle=o.c||"#eef1f5";g.font=(o.b?"600 ":"")+(o.z||12.5)+'px system-ui,"Segoe UI",sans-serif';g.textAlign=o.a||"left";g.textBaseline="middle";
+  const words=s.split("\n");words.forEach((t,i)=>g.fillText(t,x,y+(i-(words.length-1)/2)*(o.z||12.5)*1.25))}
+function shell(g,v){
+  const wall=(d,fill)=>{g.beginPath();const zs=[-1.1,...D.zp,D.H+HEARTH];const r=z=>radius(Math.max(0,Math.min(z,D.H)));
+    zs.forEach(z=>g.lineTo(v.X(-r(z)-d),v.Y(z)));zs.reverse().forEach(z=>g.lineTo(v.X(r(z)+d),v.Y(z)));g.closePath();g.fillStyle=fill;g.fill()};
+  const lin=g.createLinearGradient(v.X(-RMAX-.7),0,v.X(RMAX+.7),0);lin.addColorStop(0,"#7d8896");lin.addColorStop(.12,"#aeb8c4");lin.addColorStop(.5,"#5c6673");lin.addColorStop(.88,"#aeb8c4");lin.addColorStop(1,"#6b7583");
+  g.beginPath();g.rect(v.X(-RMAX-1),v.Y(D.H+HEARTH),(2*RMAX+2)*v.s,.35*v.s);g.fillStyle="#6b7583";g.fill();
+  wall(.62,lin);wall(.5,"#6d4a3c");
+  g.save();g.strokeStyle="rgba(20,12,9,.55)";g.lineWidth=1;const st=.42;      // brick courses
+  for(let z=-1.1;z<D.H+HEARTH;z+=st){const r=radius(Math.max(0,Math.min(z,D.H)));for(const q of[-1,1]){g.beginPath();g.moveTo(v.X(q*r),v.Y(z));g.lineTo(v.X(q*(r+.5)),v.Y(z));g.stroke()}}
+  g.restore()}
+function top(g,v){                            // throat space and bell (schematic)
+  const r=D.Rp[0];g.fillStyle="#1a1f27";g.fillRect(v.X(-r),v.Y(-1.1),2*r*v.s,1.1*v.s+1);
+  g.fillStyle="#8c97a5";g.beginPath();g.moveTo(v.X(-r-.62),v.Y(-1.1));g.lineTo(v.X(-r*.55),v.Y(-1.9));g.lineTo(v.X(-r*.42),v.Y(-1.9));g.lineTo(v.X(-r*.5),v.Y(-1.1));g.closePath();g.fill();
+  g.beginPath();g.moveTo(v.X(r+.62),v.Y(-1.1));g.lineTo(v.X(r*.55),v.Y(-1.9));g.lineTo(v.X(r*.42),v.Y(-1.9));g.lineTo(v.X(r*.5),v.Y(-1.1));g.closePath();g.fill();
+  g.fillStyle="#b9c2cd";g.beginPath();g.moveTo(v.X(0),v.Y(-1.75));g.lineTo(v.X(r*.5),v.Y(-1.05));g.lineTo(v.X(-r*.5),v.Y(-1.05));g.closePath();g.fill();
+  g.fillRect(v.X(-.07),v.Y(-2.3),.14*v.s,.6*v.s)}
+function hearth(g,v){                         // schematic: outside the model
+  const r=D.Rp[D.Rp.length-1],y0=v.Y(D.H),zs=D.H+HEARTH*.5,zi=D.H+HEARTH*.68;
+  g.save();g.beginPath();g.rect(v.X(-r),y0,2*r*v.s,HEARTH*v.s);g.clip();
+  g.fillStyle=mainSkin.p.coke0;g.fillRect(0,y0,v.w,v.h);g.fillStyle="rgba(255,120,30,.38)";g.fillRect(0,y0,v.w,v.h);
+  g.fillStyle="#e8842c";g.fillRect(0,v.Y(zs),v.w,v.Y(zi)-v.Y(zs));
+  const m=g.createLinearGradient(0,v.Y(zi),0,v.Y(D.H+HEARTH));m.addColorStop(0,"#ffe08a");m.addColorStop(1,"#ff9d2e");g.fillStyle=m;g.fillRect(0,v.Y(zi),v.w,v.h);
+  g.restore();
+  for(const q of[-1,1]){const x=v.X(q*(r-.75)),y=v.Y(D.H);
+    const f=g.createRadialGradient(x,y,1,x,y,1.05*v.s);f.addColorStop(0,"rgba(255,255,235,1)");f.addColorStop(.35,"rgba(255,214,110,.85)");f.addColorStop(1,"rgba(255,120,20,0)");
+    g.save();g.beginPath();g.rect(v.X(-r),0,2*r*v.s,v.h);g.clip();g.fillStyle=f;g.fillRect(x-1.1*v.s,y-1.1*v.s,2.2*v.s,2.2*v.s);g.restore();
+    g.fillStyle="#c98a52";g.beginPath();g.moveTo(v.X(q*(r-.3)),y-.1*v.s);g.lineTo(v.X(q*(r+1.0)),y-.2*v.s);g.lineTo(v.X(q*(r+1.0)),y+.2*v.s);g.lineTo(v.X(q*(r-.3)),y+.1*v.s);g.closePath();g.fill()}}
+function gas(g,v,clock){const R=rng(4),n=110;g.save();inner(g,v,0,D.H);g.clip();g.strokeStyle="rgba(205,228,255,.5)";g.lineWidth=1.3;g.lineCap="round";
+  for(let i=0;i<n;i++){const xi=(R()*2-1)*.96,z=D.H*(1-((R()+clock*(.05+.03*R()))%1)),a=.3;
+    g.beginPath();g.moveTo(v.X(xi*radius(z)),v.Y(z));g.lineTo(v.X(xi*radius(z-a)),v.Y(z-a));g.stroke()}
+  g.restore()}
+const cut=(c,xi=1)=>Math.min(curve(c,xi),D.H);
+function labels(g,v){
+  text(g,"m",36,v.Y(0)-16,{c:"#aab4c1",a:"right",z:11.5});
+  for(let z=0;z<=D.H;z+=5){text(g,String(z),36,v.Y(z),{c:"#aab4c1",a:"right",z:11.5});g.fillStyle="#6b7583";g.fillRect(39,v.Y(z)-.5,5,1)}
+  const lx=v.X(RMAX)+.95*v.s+14,min=30,items=[];
+  const short=["Charging","Lumpy","Direct red.","Softening","Soft + melt","Molten","Dripping","Tuyeres","Hearth"];let ni=0;
+  const add=(z0,z1,s,c)=>{if(v.narrow)s=short[ni];ni++;if(z1-z0>.03)items.push({z:(z0+z1)/2,z0,z1,s,c})};
+  const d=cut(D.direct),a=cut(D.iso[0]),b=cut(D.iso[1]),c=cut(D.iso[2]),e=cut(D.iso[3]);
+  add(-1.1,0,"Charging bell (schematic)",null);
+  add(0,Math.min(d,a),"Lumpy zone: ore and coke layers\nreduction by gas (CO, H₂)","#9ecae1");
+  add(Math.min(d,a),a,"Lumpy zone: CO₂ used up,\ndirect reduction with coke","#c7e9c0");
+  add(a,b,`Cohesive: softens, from ${D.temps[0].toFixed(0)} K (dashed)`,D.zone_colors[0]);add(b,c,"Cohesive: softens and melts",D.zone_colors[1]);add(c,e,`Cohesive: molten, to ${D.temps[3].toFixed(0)} K (solid line)`,D.zone_colors[2]);
+  add(e,D.H,"Dripping zone: coke only,\niron and slag drip","#fff0b0");
+  add(D.H,D.H+.02+.02,"Tuyeres and raceway","#ffd66e");add(D.H+.5,D.H+HEARTH,"Hearth: slag above hot metal\n(schematic, not modelled)",null);
+  const hh=t=>t.s.includes("\n")?36:20;items.forEach(t=>t.y=v.Y(t.z));
+  for(let i=1;i<items.length;i++){const m=(hh(items[i])+hh(items[i-1]))/2;if(items[i].y<items[i-1].y+m)items[i].y=items[i-1].y+m}
+  let lim=v.h-4;for(let i=items.length-1;i>=0;i--){const m=hh(items[i])/2;if(items[i].y+m>lim)items[i].y=lim-m;lim=items[i].y-m}
+  for(const t of items){const zm=t.z,xw=v.X(radius(Math.max(0,Math.min(zm,D.H)))+.62)+3;
+    if(t.c){g.fillStyle=t.c;g.fillRect(lx-9,t.y-hh(t)/2+3,4,hh(t)-6)}
+    g.strokeStyle="#5a6675";g.lineWidth=1;g.beginPath();g.moveTo(xw,v.Y(zm));g.lineTo(lx-20,v.Y(zm));g.lineTo(lx-12,t.y);g.stroke();
+    text(g,t.s,lx,t.y,{z:12.5})}}
+function lines(g,v){g.save();inner(g,v,0,D.H);g.clip();
+  [[D.iso[0],[6,4]],[D.iso[3],[]]].forEach(([c,dash])=>{g.beginPath();g.setLineDash(dash);g.strokeStyle="#fff";g.lineWidth=1.4;
+    for(let i=0;i<=80;i++){const s=i/40-1,z=curve(c,Math.abs(s));if(z>D.H+1)continue;g.lineTo(v.X(s*radius(z)),v.Y(z))}g.stroke()});
+  g.restore()}
+function pz(){return probe.z===null?D.H*.35:probe.z}
+function drawMain(clock){const g=mg,v=M;g.setTransform(v.dpr,0,0,v.dpr,0,0);g.fillStyle="#14181f";g.fillRect(0,0,v.w,v.h);
+  shell(g,v);top(g,v);hearth(g,v);
+  bed(g,v,mainSkin,time,{z0:0,z1:D.H+HEARTH,heat:$("heat").checked,drop:1.7});
+  if($("gas").checked)gas(g,v,clock);
+  lines(g,v);labels(g,v);
+  const w=Z.w/Z.s,h=Z.h/Z.s,x=v.X(probe.xi*radius(pz())),y=v.Y(pz());
+  g.strokeStyle="#fff";g.lineWidth=1.6;g.strokeRect(x-w/2*v.s,y-h/2*v.s,w*v.s,h*v.s)}
+function drawZoom(){const g=zg,v=Z,r=radius(pz()),half=v.w/v.s/2,x0=Math.max(-r+half,Math.min(r-half,probe.xi*r)),zz=Math.max(v.h/v.s/2,Math.min(D.H-v.h/v.s/2,pz()));
+  v.X=x=>(x-x0)*v.s+v.w/2;v.Y=z=>(z-zz)*v.s+v.h/2;g.setTransform(v.dpr,0,0,v.dpr,0,0);
+  bed(g,v,zoomSkin,time,{z0:zz-1,z1:zz+1,heat:$("heat").checked,drop:3});
+  g.fillStyle="rgba(10,12,16,.72)";g.fillRect(v.w-.2*v.s-58,v.h-26,.2*v.s+50,20);g.fillStyle="#fff";g.fillRect(v.w-.2*v.s-52,v.h-17,.2*v.s,2);text(g,"20 cm",v.w-46,v.h-16,{z:11.5})}
+function where(z,xi){                         // which layer is at this point
+  const t=field("t",z,xi);if(z>curve(D.iso[3],xi))return"Coke with dripping iron and slag";
+  const q=interp(z,ZV,VV)/C.v_charge-time,f=((q%1)+1)%1;let a=0,n="Coke";
+  for(let k=0;k<3;k++){const b=a+D.ore_share[k]*(curve(D.f_ore,xi)+D.f_flux);if(f>=a&&f<b){n=LABEL[D.ore_names[k]];break}a=b}
+  return n+(n!=="Coke"&&z>curve(D.iso[0],xi)?" (cohesive)":"")}
+let lastRead=0;
+function read(now){if(now-lastRead<150)return;lastRead=now;const z=pz(),xi=Math.abs(probe.xi),A=Math.PI*radius(z)**2,cm=v=>(100*v/A).toFixed(0)+" cm";
+  const ore=(curve(D.f_ore,xi)+D.f_flux)*C.v_charge;
+  $("zt").textContent=`Magnified: depth ${z.toFixed(1)} m`;$("rt").textContent=`Model values at ${z.toFixed(1)} m`+(NX>1?`, r/R ${xi.toFixed(2)}`:"");
+  const melted=z>curve(D.iso[3],xi);
+  const rows=[["Material here",where(z,xi)],["Ore layer / coke layer",melted?"no layers (melted)":cm(ore)+" / "+cm(C.v_charge-ore)],["Solid temperature t",field("t",z,xi).toFixed(0)+" K"],["Gas temperature T",field("T",z,xi).toFixed(0)+" K"],
+    ["Reduction degree f_s",field("fs",z,xi).toFixed(2)],["CO / CO₂",(100*field("x",z,xi)).toFixed(1)+" / "+(100*field("y",z,xi)).toFixed(1)+" %"]];
+  const tb=$("read");tb.textContent="";for(const[a,b]of rows){const r=tb.insertRow();r.insertCell().textContent=a;r.insertCell().textContent=b}}
+/* ---------- side panel */
+$("title").textContent=D.name+": ore and coke layers";
+$("subtitle").textContent=`Temperatures and conversion from the ${D.model} model. `+(D.custom_mix?"Ore mix chosen by the user (drawing only).":"Materials per charge from Muchi (1967), Table 1.");
+{const k=$("key"),add=(m,vol)=>{if(!(vol>0))return;const c=document.createElement("canvas");c.width=78;c.height=54;const g=c.getContext("2d");
+    if(m==="flux"){g.fillStyle="#2c1a14";g.fillRect(0,0,78,54);g.fillStyle=BASE.flux[0];for(const[x,y]of[[18,16],[48,14],[33,36],[62,38]]){g.beginPath();for(let i=0;i<6;i++)g.lineTo(x+10*Math.cos(i*1.05+x),y+9*Math.sin(i*1.05+x));g.fill()}}
+    else{g.fillStyle=g.createPattern(tile(m,0,m==="coke"?4.4:9,1),"repeat");g.fillRect(0,0,78,54)}
+    const s=document.createElement("span");s.textContent=LABEL[m];const t=document.createElement("span");t.className="v";t.textContent=(100*vol/C.v_charge).toFixed(1)+" %";k.append(c,s,t)};
+  add("coke",C.v_coke);D.ore_names.forEach(m=>add(m,C.vol[m]));add("flux",C.v_flux)}
+const setPlay=()=>$("play").textContent=playing?"Pause":"Play";setPlay();
+$("play").onclick=()=>{playing=!playing;setPlay();kick()};
+$("heat").onchange=$("gas").onchange=()=>kick();
+$("png").onclick=()=>mc.toBlob(b=>{const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="blast_furnace_layers.png";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)});
+mc.addEventListener("pointermove",e=>{const b=mc.getBoundingClientRect(),z=(e.clientY-b.top)/M.s+ZTOP,x=(e.clientX-b.left-M.cx)/M.s;
+  if(z<0||z>D.H)return;const r=radius(z);if(Math.abs(x)>r)return;probe={z,xi:x/r};lastRead=0;kick()});
+let prev=0,clock=0,queued=false;
+function frame(now){queued=false;const dt=Math.min(.1,(now-prev)/1000);prev=now;if(playing){time+=dt*+$("speed").value;clock+=dt}
+  drawMain(clock);drawZoom();read(now);if(playing)kick()}
+function kick(){if(!queued){queued=true;requestAnimationFrame(frame)}}
+let rw=0;new ResizeObserver(()=>{if(mc.clientWidth!==rw){rw=mc.clientWidth;setup();kick()}}).observe(mc);
+})();
+</script></body></html>
