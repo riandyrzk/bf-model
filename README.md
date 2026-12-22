@@ -65,6 +65,9 @@ scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
 bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
 app/tabmass.py           app tab Mass balance
+bfmodel/layers.py        layer view of ore and coke (display only); page template in bfmodel/assets/
+app/tablayers.py         app tab Ore and coke layers
+scripts/run_layers.py    the same view as an HTML page
 scripts/run_case.py      command-line run, CSV + PNG
 tests/test_model.py      geometry, N2/H/C balances, shift equilibrium, paper agreement
 tests/test_model2d.py    2D: one column = 1D, conservation, paper agreement, radial effects
@@ -195,6 +198,20 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Sh* versus temperature | linear, Sh* = 0 at 1473 K and 1 at 1673 K | Dong et al. state a linear relation (their Fig. 9a) but print no equation: the end points are assumed |
 | Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions |
 | Split of reduction per cell | direct = R3 + min(R1 + R5, max(R2 + R6 - R4, 0)); indirect = the rest of R1 + R5; rd = direct / all over the furnace | CO2/H2O from ore reduction regasified by coke = FeO + C -> Fe + CO overall; limestone CO2 (R4) is not ore oxygen |
+
+**3c. Layer view (drawing only, `bfmodel/layers.py`; no model result uses it)**
+
+| Item | Value | Reason |
+|---|---|---|
+| Ore and coke as separate layers | one coke layer and one ore layer per charge | Muchi (1967) and Yagi & Muchi (1970) calculate with a uniform mixture (mean dp, N per m3 of bed). Table 1 gives the amounts per charge, not the charging order |
+| Layer height | volume in Table 1 / section area at that depth | Fs is constant in the paper, so a charge keeps its volume |
+| Order inside the ore layer | sinter, lump ore, pellet; limestone, Mn ore and silica mixed in | Not given |
+| Layer shape | flat; with a radial burden in 2D only the ore share changes | Plug flow; no angle of repose in the papers |
+| Pellet diameter | 1.2 cm | Not given in Table 1; sets the drawn particle size only |
+| Own ore mix (app, `--mix`) | changes the drawing, not dp, N, cH0 or the ore analysis | Ore volume of the charge kept |
+| Cohesive stages | 1473 K to the melting point, Sh* limits 0.5 and 0.7 | Dong et al. (2010), as in list 3b |
+| Below the melting level | coke only, with dripping iron and slag | Drawing convention |
+| Bell, tuyeres, raceway, hearth | schematic | Outside the model |
 
 **4. Additions and interpretations of the paper's equations**
 
@@ -486,6 +503,34 @@ Muchi's calibration as it is.
 With a uniform burden the cohesive zone is flat; charging less ore (more coke) at the centre gives
 the inverted-V shape that is typical of a real furnace. The cohesive zone is a display only: its
 softening, layer structure and pressure drop are not in the model (future work 4).
+
+## Layer view: sinter, lump ore, pellet and coke (Dec 2026)
+
+![B.F. (A), Table 1 materials](docs/figures/layers_A.png)
+
+The app tab **Ore and coke layers** draws every charge as a coke layer and an ore layer. The layers descend,
+soften and melt where the calculated solid temperature says so. Move the pointer over the furnace for a magnified
+view (particles to scale) and the model values at that point. Temperatures come from the 1D model or from the
+last 2D result. Without the app:
+
+```bash
+python scripts/run_layers.py A                    # results/layers_A.html, open in a browser
+python scripts/run_layers.py A --mix 70,0,30      # sinter, lump ore, pellet in the ore volume (drawing only)
+python scripts/run_layers.py A --2d --ore-profile 0,0.5,1 0.4,1.1,1.1
+```
+
+**Fit with the papers.** The equations treat the burden as a uniform mixture, so this is a drawing and no result
+changes. The amounts are Muchi's (Table 1, volumes per charge):
+
+| | B.F. (A) | B.F. (D) |
+|---|---|---|
+| Sinter / lump ore / pellet, share of the ore volume | 70.6 / 28.8 / 0.6 % | 87.9 / 12.1 / 0 % |
+| Coke / ore layer (with fluxes) at the stock line | 60 / 53 cm | 39 / 46 cm |
+| Charge volume x charges per day, against Fs (Table 2) | 267.8, 271.7 m3/hr | 223.8, 223.8 m3/hr |
+
+Pellet was almost absent in these furnaces ("Metal, pellet" in Table 1), so a visible pellet layer needs an own mix.
+To let layers affect the gas flow, use the 2D options `layered_voids` and `cz_softening` (list 3b).
+A new furnace file needs a `charge:` block for this view.
 
 ## Checking R1 (indirect reduction by CO) on its own
 

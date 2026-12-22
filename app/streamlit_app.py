@@ -225,7 +225,7 @@ def figure(panels, height=650):
     return fig
 
 
-fig_tab, geo_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view", "Geometry",
+fig_tab, geo_tab, layer_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view", "Geometry", "Ore and coke layers",
                 "Temperatures and conversion", "Gas composition", "Reaction rates",
                 "Pressure, density, flow", "Validation", "Reaction validation (R1-R7)", "Data",
                 "2D model (r, z)", "Mass balance", "Yagi 1970"])
@@ -394,6 +394,10 @@ with tabs[6]:
 with tabs[7]:
     import tab2d
     tab2d.render(furnace, overrides, kin_over, df)
+
+with layer_tab:      # after the 2D tab, so that a 2D result of this run can be used
+    import tablayers
+    tablayers.render(furnace, overrides, kin_over, df)
 
 with tabs[8]:
     import tabmass

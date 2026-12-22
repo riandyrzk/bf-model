@@ -405,6 +405,7 @@ c.push(table(["Item", "Value used", "Reason"], [
   ["Indirect / direct reduction zones", "Indirect below the solution-loss start (1273 K); direct above it and in the dripping zone (R3)", "Follows the model's reactions"],
   ["Split of reduction per cell", "direct = R3 + min(R1 + R5, max(R2 + R6 − R4, 0)); indirect = rest of R1 + R5; rd = direct / all", "CO₂/H₂O from reduction regasified by coke = FeO + C → Fe + CO; limestone CO₂ is not ore oxygen"],
 ], [2300, 3700, 3026]));
+c.push(P("**Layer view (drawing only, bfmodel/layers.py).** The app tab Ore and coke layers draws each charge of Table 1 as a coke layer and an ore layer; no model result uses it, because Muchi (1967) and Yagi & Muchi (1970) calculate with a uniform mixture. From the paper: volumes per charge, diameters, constant F_s (a charge keeps its volume). Assumed for the drawing: flat separate layers; order sinter, lump ore, pellet; fluxes and Mn ore mixed into the ore layer; pellet diameter 1.2 cm; coke only below the melting level; bell, tuyeres, raceway and hearth schematic. An own ore mix changes the drawing only."));
 
 c.push(H2("6.4 Awaiting yann's approval (added 18 Dec 2026)"));
 c.push(table(["#", "Assumption", "Where"], [

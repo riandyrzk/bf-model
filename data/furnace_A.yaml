@@ -51,6 +51,17 @@ burden:
   vol_frac_limestone: 0.0262  # 1.04 / 39.68
   Cs: {a: 0.1897, b: 3.147e-5}   # Eq. (79): Cs = a + b t  [kcal/kg K]
 
+charge:                   # one charge, Muchi (1967) Table 1: used only by the layer view (bfmodel/layers.py), not by the models
+  per_day: 162            # frequency of charge [times/day]
+  materials:              # mass [t], volume [m3(bed)], mean diameter [cm]; null = not given in the paper
+    sinter:    {mass: 21.00, vol: 12.22, dia: 1.85}
+    lump_ore:  {mass: 12.40, vol: 4.98, dia: 2.18}    # "Ore" in Table 1
+    pellet:    {mass: 0.20, vol: 0.10, dia: null}     # "Metal, pellet" in Table 1
+    limestone: {mass: 1.70, vol: 1.04, dia: 3.31}
+    mn_ore:    {mass: 0.45, vol: 0.24, dia: null}
+    silica:    {mass: 0.0, vol: 0.0, dia: null}
+    coke:      {mass: 10.10, vol: 21.10, dia: 5.30}
+
 assumed:                  # not given numerically in the paper
   void: 0.30              # bed void fraction epsilon  # ASSUMED (not in paper): calibrated to the tuyere pressure of Figs. 6-7 (A 2.96, D 2.76 vs 2.83 kg/cm2)
   phi_ore: 1.0            # shape factors                         # ASSUMED
