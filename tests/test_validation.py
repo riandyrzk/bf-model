@@ -39,7 +39,7 @@ def test_page(f, m, monkeypatch):
     at.session_state["val_furnace"], at.session_state["val_model"] = f, m
     at.run()
     assert not at.exception and not at.error
-    assert "Error against the journal" in at.info[0].value
+    assert len(at.dataframe[0].value) >= 9 and "Error %" in at.dataframe[0].value
 
 
 def test_ore_diameter_null_is_mean_diameter_and_previous_settings_fit_worse():

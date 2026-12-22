@@ -82,13 +82,8 @@ for block, v in variant.get("overrides", {}).items():
 prof = run(furnace, model, json.dumps(over), json.dumps(variant.get("kinetics", {})))
 points = load_paper_points(furnace)
 rows = assess(prof, furnace, tol)
-judged = [r for r in rows if r["ok"] is not None]      # variables with enough points
-low, high = min(judged, key=lambda r: r["nrmse"]), max(judged, key=lambda r: r["nrmse"])
 if prof.meta.get("status", "ok") != "ok" or prof.meta.get("converged") is False:
     st.error("The model run did not finish normally, so this comparison is not valid.")
-else:
-    st.info(f"**Error against the journal: {low['nrmse']:.1f} to {high['nrmse']:.1f} %** over {len(judged)} variables. "
-            f"Largest: {VARS[high['variable']][0].lower()}.")
 
 left, right = st.columns([1.5, 1], gap="medium")
 with left:
