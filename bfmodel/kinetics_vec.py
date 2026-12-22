@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .kinetics import ore_diameter
 from . import properties as pr
 
 EPS = 1e-9
@@ -76,7 +77,7 @@ def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     Rk, Ra = kin["gas_constant_kcal"], kin["gas_constant_atm"]
     out = {}
     # R1
-    dp, N, phi = env["dp"], env["N_ore"], env["phi_ore"]
+    dp, N, phi = ore_diameter(env), env["N_ore"], env["phi_ore"]
     kf = _film(dp, D_CO(T, kin), T, rho, p, G)
     Ds = D_CO(t, kin) * env["eps_v"] * env["xi"]
     k1 = kin["R1"]["k1"]["A"] * np.exp(-kin["R1"]["k1"]["Ea_over_R"] / t)

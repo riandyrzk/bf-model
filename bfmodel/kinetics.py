@@ -59,6 +59,11 @@ def _film_coeff(d: float, D: float, s: LocalState) -> float:
     return pr.sherwood(Re, Sc) * D / d
 
 
+def ore_diameter(env: dict) -> float:
+    """Diameter of the ore particles in Eqs. (6) and (48); the mean burden diameter dp (Eq. 82, with coke) if none is given."""
+    return env.get("d_ore") or env["dp"]
+
+
 def _eff_factor(m: float) -> float:
     """Eq. (26): E = 3 (m coth m - 1) / m^2."""
     if m < 1e-4:
@@ -132,7 +137,7 @@ def K7(T: float, kin: dict) -> float:
 def rate_R1(s: LocalState, env: dict, kin: dict, opts: dict) -> float:
     """Eq. (6): indirect reduction by CO (unreacted-core model)."""
     fs = _clip01(s.fs)
-    dp, N, phi = env["dp"], env["N_ore"], env["phi_ore"]
+    dp, N, phi = ore_diameter(env), env["N_ore"], env["phi_ore"]
     T_gas_D = s.T
     kf = _film_coeff(dp, D_CO(T_gas_D, kin), s)
     Ds = D_CO(s.t, kin) * env["eps_v"] * env["xi"]                 # Eq. (9) with t
@@ -196,7 +201,7 @@ def rate_R4(s: LocalState, env: dict, kin: dict, opts: dict) -> float:
 def rate_R5(s: LocalState, env: dict, kin: dict, opts: dict) -> float:
     """Eq. (48): indirect reduction by H2."""
     fs = _clip01(s.fs)
-    dp, N, phi = env["dp"], env["N_ore"], env["phi_ore"]
+    dp, N, phi = ore_diameter(env), env["N_ore"], env["phi_ore"]
     kf = _film_coeff(dp, D_H2(s.T, kin), s)
     Ds = D_H2(s.t, kin) * env["eps_v"] * env["xi"]                 # Eq. (50)
     K, k5 = K5_k5(s.t, kin)

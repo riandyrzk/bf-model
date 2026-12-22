@@ -40,3 +40,13 @@ def test_page(f, m, monkeypatch):
     at.run()
     assert not at.exception and not at.error
     assert "variables are within the tolerance" in (at.warning or at.success)[0].value
+
+
+def test_proposed_settings_and_ore_diameter_option():
+    from bfmodel import load_case
+    from bfmodel.model1d import Furnace1D
+    assert Furnace1D(*load_case("A")).env["d_ore"] is None          # default unchanged: dp
+    v = {c["label"]: c for c in validation_settings()["cases"]["A"]["variants"]}["Proposed, ore size fitted (2.1 cm)"]
+    r = {x["variable"]: x for x in assess(simulate("A", {"top": {"w0": 0.044}, **v["overrides"]}, v["kinetics"], dz=0.04), "A")}
+    assert all(x["ok"] for x in r.values())
+    assert r["fs"]["nrmse"] < 10 and r["y"]["nrmse"] < 10

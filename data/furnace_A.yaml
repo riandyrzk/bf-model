@@ -45,6 +45,7 @@ operation:
 
 burden:
   dp: 2.97e-2             # mean particle diameter [m], Table 2 (Eq. 82)
+  d_ore: null             # ore particle diameter for R1 and R5 [m]; null = dp (option, see README "Why the ore reduces too early")
   N_ore: 4.49e4           # number of ore particles per m3 bed (paper, Sec. II-1)
   dc: 5.30e-2             # coke diameter [m], Table 1
   dL: 3.31e-2             # limestone diameter [m], Table 1

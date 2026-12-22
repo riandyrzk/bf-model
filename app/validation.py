@@ -28,10 +28,10 @@ SHORT = {"T": "Gas temp.", "t": "Solid temp.", "fl": "Limestone"}
 
 
 @st.cache_data(show_spinner="Running the model...")
-def run(furnace: str, model: str, overrides: str):
+def run(furnace: str, model: str, overrides: str, kinetics: str):
     if model == "2D":
-        return simulate2d(furnace, json.loads(overrides)).mean_profile()
-    return simulate(furnace, json.loads(overrides))
+        return simulate2d(furnace, json.loads(overrides), json.loads(kinetics)).mean_profile()
+    return simulate(furnace, json.loads(overrides), json.loads(kinetics))
 
 
 def panels_figure(prof, points: dict) -> go.Figure:
@@ -67,12 +67,18 @@ cfg = validation_settings()
 tol, cases = cfg["tolerance"], cfg["cases"]
 
 st.markdown("#### Validation against the journal")
-c = st.columns([1.3, 2, 1.5], vertical_alignment="bottom")
+c = st.columns([1.1, 1.7, 1.7], vertical_alignment="bottom")
 furnace = c[0].selectbox("Furnace", list(cases), format_func=lambda f: cases[f]["label"], key="val_furnace")
 model = c[1].radio("Model", ["1D", "2D"], horizontal=True, key="val_model",
                    format_func={"1D": "1D (same type as the journal)", "2D": "2D (used by the simulator), mean over the radius"}.get)
 case = cases[furnace]
-prof = run(furnace, model, json.dumps(case["overrides"]))
+variants = [{"label": "Current model"}, *case.get("variants", [])]
+variant = c[2].selectbox("Settings", variants, format_func=lambda v: v["label"], key=f"val_set_{furnace}",
+                         help="The proposed settings are only compared here. The simulator keeps the current model.")
+over = {b: dict(v) for b, v in case["overrides"].items()}
+for block, v in variant.get("overrides", {}).items():
+    over.setdefault(block, {}).update(v)
+prof = run(furnace, model, json.dumps(over), json.dumps(variant.get("kinetics", {})))
 points = load_paper_points(furnace)
 rows = assess(prof, furnace, tol)
 judged = [r for r in rows if r["ok"] is not None]
@@ -112,7 +118,7 @@ with right:
                f"good, 20 to 30 % fair, above 30 % poor ({tol['source']}). Good or better counts as within the tolerance; that "
                "limit is our choice. **% of range** divides by the span of the curve instead: it is stricter for curves that hardly "
                "change, such as gas flow and H2.")
-    st.caption(case["note"] + (" Gas density and flow are not compared in 2D." if model == "2D" else ""))
+    st.caption(" ".join(filter(None, [variant.get("note"), case["note"] if furnace == "A" or not variant.get("note") else ""])) + (" Gas density and flow are not compared in 2D." if model == "2D" else ""))
     pts = pd.DataFrame([dict(variable=VARS[r["variable"]][0], unit=VARS[r["variable"]][1], depth_m=a, journal=b * VARS[r["variable"]][2],
                              model=m * VARS[r["variable"]][2]) for r in rows for a, b, m in r["points"]])
     st.download_button("Download the comparison (CSV)", pts.to_csv(index=False).encode(), "validation.csv", key="val_dl")

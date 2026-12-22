@@ -68,7 +68,7 @@ class Furnace1D:
         eps_vL = 0.702 * eps_pL + 0.298                                  # Eq. (43)
         self.env = dict(
             void=void,
-            dp=bu["dp"], N_ore=bu["N_ore"], phi_ore=asu["phi_ore"],
+            dp=bu["dp"], d_ore=bu.get("d_ore"), N_ore=bu["N_ore"], phi_ore=asu["phi_ore"],
             dc=bu["dc"], phi_coke=asu["phi_coke"], rho_coke=asu["rho_coke"],
             dL=bu["dL"], phi_lime=asu["phi_lime"],
             # number of coke / limestone particles per m3 bed from the charge volumes
