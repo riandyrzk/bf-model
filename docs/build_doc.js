@@ -406,6 +406,15 @@ c.push(table(["Item", "Value used", "Reason"], [
   ["Split of reduction per cell", "direct = R3 + min(R1 + R5, max(R2 + R6 − R4, 0)); indirect = rest of R1 + R5; rd = direct / all", "CO₂/H₂O from reduction regasified by coke = FeO + C → Fe + CO; limestone CO₂ is not ore oxygen"],
 ], [2300, 3700, 3026]));
 
+c.push(P("Combined panels (bfmodel/combined.py, layout of Spirin, Yaroshenko & Lavrov, IOP Conf. Ser.: Mater. Sci. Eng. 150 (2016) 012022, Fig. 5; display only):"));
+c.push(table(["Item", "Value used", "Reason"], [
+  ["Iron phases", "From f_s alone, one stage at a time (1/9 = Fe₃O₄, 1/3 = FeO); mass % without gangue; pure hematite at the top; FeO shown also below 848 K", "The model has one conversion f_s; same stages as its heats of reaction"],
+  ["m = W_m/W_g", "Heat-capacity flows of Eqs. 66–67, without heat of reaction", "Spirin et al. Eq. 1"],
+  ["m_app", "W_m − A·q_chem/(dt/dz) in place of W_m; not shown where dt/dz < 10 K/m", "Apparent heat capacity with the heat of reaction; infinite where the burden is not heated"],
+  ["Q_chem, q_g", "Heat of R1–R7 per m of height, positive = released; coke carbon of R2, R3 and R6 summed from the stock line down", "Local or summed q_g is not stated by Spirin et al."],
+  ["Boundary between thermal zones", "First depth where R2 + R3 + R6 ≥ 10% of R1 + R3 + R5 (A 20.8 m, D 22.1 m)", "Start of coke gasification (Spirin et al.); the 10% is assumed"],
+], [2300, 3700, 3026]));
+
 c.push(H2("6.4 Awaiting yann's approval (added 18 Dec 2026)"));
 c.push(table(["#", "Assumption", "Where"], [
   ["1", "2D: solution loss and coke + steam happen at once above solid t = 1273 K; kinetic R2 deferred (Section 9)", "6.3"],

@@ -292,6 +292,12 @@ class Furnace1D:
                    R1=src["R1"], R2=src["R2"], R3=src["R3"], R4=src["R4"], R5=src["R5"],
                    R6=src["R6"], R7=src["R7"], q3=src["q3"], q4=src["q4"], hp=src["hp"],
                    melted=float(melted))
+        # heat-capacity flows of burden and gas [kcal/hr K], the denominators of Eqs. (66)-(67),
+        # and the heat of all reactions (gas + solid share) [kcal/m3 hr]
+        Cs, dCs = pr.solid_cp(row["t"], *self.Cs_ab)
+        row.update(Wm=row["rho_b"] * self.Fs * (Cs + row["t"] * dCs),
+                   Wg=src["rho"] * src["F"] * (src["C"] + row["T"] * src["dC"]),
+                   qchem=src["q1"] + src["q4"])
         return row
 
 

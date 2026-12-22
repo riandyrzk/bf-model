@@ -232,13 +232,20 @@ fig_tab, geo_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view", 
 
 with fig_tab:
     import figure6
-    st.markdown(f"All profiles in one plot, laid out like **Fig. {6 if furnace == 'A' else 7}** of Muchi (1967). "
-                "Lines are this model (they follow the sliders); open circles are points read from the paper's "
-                "figure. Each variable has its own scale below the plot, the gas density ρ on top.")
-    names = {k: lab for k, _, lab, *_ in figure6.VARS}
-    show = st.multiselect("Variables to show", list(names), default=figure6.DEFAULT_ON,
-                          format_func=lambda k: names[k])
-    st.plotly_chart(figure6.build(df, meta, paper, furnace, show), width="stretch", key="fig6")
+    import tabcombined
+    muchi_view = f"Muchi (1967), Fig. {6 if furnace == 'A' else 7}: one plot"
+    view = st.radio("Layout", [muchi_view, "Spirin, Yaroshenko & Lavrov (2016), Fig. 5: panels"],
+                    horizontal=True, key="fig_view")
+    if view != muchi_view:
+        tabcombined.render(df, meta)
+    else:
+        st.markdown(f"All profiles in one plot, laid out like **Fig. {6 if furnace == 'A' else 7}** of Muchi (1967). "
+                    "Lines are this model (they follow the sliders); open circles are points read from the paper's "
+                    "figure. Each variable has its own scale below the plot, the gas density ρ on top.")
+        names = {k: lab for k, _, lab, *_ in figure6.VARS}
+        show = st.multiselect("Variables to show", list(names), default=figure6.DEFAULT_ON,
+                              format_func=lambda k: names[k])
+        st.plotly_chart(figure6.build(df, meta, paper, furnace, show), width="stretch", key="fig6")
 
 with geo_tab:
     from bfmodel.geometry import ShaftGeometry

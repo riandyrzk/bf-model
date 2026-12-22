@@ -15,6 +15,7 @@ pip install -r requirements.txt
 streamlit run app/streamlit_app.py      # interactive app in the browser
 python scripts/run_case.py A            # CSV + PNG in results/, prints validation
 python scripts/run_case_2d.py A         # 2D model: CSV per cell + maps in results/
+python scripts/run_combined.py            # combined panels for A and D (temperature, m, gas, iron phases) in results/
 python scripts/run_mass_balance.py A     # mass balance: tables (CSV) + Sankey/pies (HTML) in results/
 python -m pytest -q tests               # checks
 ```
@@ -64,6 +65,8 @@ scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
 bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
 app/tabmass.py           app tab Mass balance
+bfmodel/combined.py      combined panels in the layout of Spirin et al. (2016), Fig. 5: derived quantities + figure
+app/tabcombined.py       the same in the app (first tab, Layout); scripts/run_combined.py from the command line
 scripts/run_case.py      command-line run, CSV + PNG
 tests/test_model.py      geometry, N2/H/C balances, shift equilibrium, paper agreement
 tests/test_model2d.py    2D: one column = 1D, conservation, paper agreement, radial effects
@@ -195,6 +198,19 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions |
 | Split of reduction per cell | direct = R3 + min(R1 + R5, max(R2 + R6 - R4, 0)); indirect = the rest of R1 + R5; rd = direct / all over the furnace | CO2/H2O from ore reduction regasified by coke = FeO + C -> Fe + CO overall; limestone CO2 (R4) is not ore oxygen |
 
+**3d. Combined panels (derived from the 1D result, `bfmodel/combined.py`; no model result uses them)**
+
+| Item | Value | Reason |
+|---|---|---|
+| Iron phases Fe2O3, Fe3O4, FeO, Fe | from f_s alone, one stage at a time (f_s = 1/9 all Fe3O4, 1/3 all FeO), mass % of the iron phases without gangue | The model has one conversion f_s, not separate phases; same stages as its heats of reaction. In a real furnace the phases overlap. The charge is taken as pure hematite (f_s = 0 at the top) although the ore contains FeO |
+| FeO below 848 K (575 C) | still shown | Wustite is unstable there, but the model's stage heats use it too |
+| phi | f_s | "Degree of materials reduction" (Spirin et al., Fig. 4) |
+| m = W_m / W_g | W_m = rho_b Fs (Cs + t dCs/dt), W_g = rho F (C + T dC/dT): the denominators of Eqs. 66-67 | Spirin et al. Eq. 1: W = flow x heat capacity, without heat of reaction |
+| m_app | W_m - A q_chem / (dt/dz) in place of W_m; not shown where dt/dz < 10 K/m | Apparent ("seeming") heat capacity, which includes the heat of reaction. Goes to infinity where the burden is not heated. Which of the two Fig. 5 of Spirin et al. plots is not stated in the text we could read |
+| Q_chem | heat of R1-R7 per m of height, positive = released; axis cut at -100 x 10^2 kW/m | The R3 peak at the melting level (A -739, D -633) would flatten the rest |
+| q_g | carbon of coke gasified by R2, R3 and R6, summed from the stock line down | Spirin et al.: "consumption of the gasified coke carbon"; local or summed is not stated |
+| Boundary between the thermal zones | first depth where R2 + R3 + R6 >= 10 % of the oxygen removal R1 + R3 + R5 (A 20.8 m, D 22.1 m) | Spirin et al. put it between the start of coke gasification and the start of direct reduction; in the 1D model both are where CO2 runs out. The 10 % is ours |
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -315,6 +331,22 @@ fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
 | 13 | Dolomite default analysis is pure CaMg(CO3)2 (CaO 30.4 %, MgO 21.9 %); the paper charges no dolomite | stoichiometry; replace with plant analysis |
 | 14 | Flux CaO and MgO are charged as CaCO3 and MgCO3 | as for limestone (R4) |
 | 15 | Target basicity: Si in hot metal stays at the Table 3 analysis when the flux changes (no Si partition model) | the paper gives no Si partition; basicity affects Si in hot metal in reality |
+
+## Combined panels: heat transfer and reduction along the height (Dec 2026)
+
+![B.F. (A)](docs/figures/combined_A.png)
+
+Same layout as Fig. 5 of N. A. Spirin, Yu. G. Yaroshenko, V. V. Lavrov, *Development of heat-transfer circuits in the
+blast furnace*, IOP Conf. Ser.: Mater. Sci. Eng. 150 (2016) 012022. In the app: first tab, *Layout*. All curves come
+from this model; their furnace and data are different, so compare shapes only (assumptions: list 3d).
+
+- Similar: CO falls and CO2 rises towards the top, Fe2O3 -> Fe3O4 -> FeO -> Fe follow one another, and coke
+  gasification and the strong heat demand start at the zone boundary.
+- Different: the boundary is lower (20.8 / 22.1 m against about 15.5 m), because the 1D model gasifies coke only once
+  CO2 is used up (k2 as printed is slow, future work 1). m stays at 0.62-0.69 because the heat of reaction is not in it;
+  m_app exceeds 1 just below the boundary and at the melting level.
+- At about 3-5 m the burden is up to 7.5 K (A) / 5.6 K (D) hotter than the gas, from the heat of Fe2O3 -> Fe3O4. Fig. 5 of
+  Spirin et al. is their case without such overheating.
 
 ## Future work (pekerjaan berikutnya)
 
