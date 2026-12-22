@@ -16,6 +16,7 @@ streamlit run app/streamlit_app.py      # interactive app in the browser
 python scripts/run_case.py A            # CSV + PNG in results/, prints validation
 python scripts/run_case_2d.py A         # 2D model: CSV per cell + maps in results/
 python scripts/run_mass_balance.py A     # mass balance: tables (CSV) + Sankey/pies (HTML) in results/
+python scripts/validate_yagi1970.py      # stage-by-stage check against Yagi & Muchi (1970)
 python -m pytest -q tests               # checks
 ```
 
@@ -316,6 +317,60 @@ fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
 | 14 | Flux CaO and MgO are charged as CaCO3 and MgCO3 | as for limestone (R4) |
 | 15 | Target basicity: Si in hot metal stays at the Table 3 analysis when the flux changes (no Si partition model) | the paper gives no Si partition; basicity affects Si in hot metal in reality |
 
+## Validation against Yagi & Muchi (1970), stage by stage (Dec 22, 2026)
+
+J. Yagi, I. Muchi, *Improved Mathematical Model for Estimating Process Variables in Blast Furnace*,
+Trans. ISIJ 10 (1970) 181-187. Code `bfmodel/yagi1970.py`, `bfmodel/specific_heat.py`; data `data/yagi1970.yaml`;
+figure readings `validation/yagi1970_points.csv`; run `python scripts/validate_yagi1970.py` or open the app tab
+**Yagi 1970**. The new physics are options: the 1967 validation of furnaces A and D and the 2D model are unchanged.
+
+| Stage (paper) | What is compared | Model | Paper | Verdict |
+|---|---|---|---|---|
+| 1. Silica in slag (Sec. II, Fig. 1) | f_Si at the tuyeres, melt 1822 / 1872 / 1922 K | 0.061 / 0.082 / 0.109 | 0.049 / 0.065 / 0.087 | same temperature effect, level 25% high (Si 0.32 vs 0.25%) |
+| 2. Shift kinetics (Sec. III, Eqs. 6-8) | no figure of its own | H2 flat in the upper shaft | same (Fig. 2) | consistent, tested only through Fig. 2 |
+| 3. H2 utilisation (Sec. IV, Fig. 3) | pig iron and carbon ratio from the top gas | W_p 148-156 t/hr, C_r 426-451 kg/t | 153-160, 419-443 | within 3.2% and 1.8% |
+| 3. H2 utilisation (Fig. 2) | H2 along z, mean error | 0.3 (0.30), 0.4 (0.20), 0.7 mol% (0.42, z <= 18 m) | | trend right; for 0.20 H2 rises about 4 m too low |
+| 4. Heat transfer (Sec. V, Table 1) | h_p by Eqs. 12, 13, 14, 16, 17 | 41, 116, 167, 148, 134 | 41, 116, 166, 148, 134 | match |
+| 4. Table 1, Eq. 15 | h_p | 255 | 221 | Eq. 15 as printed does not give the table value; not used |
+| 4. Table 2 | T0 with Eq. 12 / Eq. 13 | 570 / 557 K | 577 / 559 K | within 7 K (melting level matched) |
+| 5. Specific heat (Sec. VI, Eqs. 18-38) | no figure to compare | C_s 0.20-0.26 | 1967 Eq. 79: 0.21-0.24 | implemented, not independently validated |
+| 6. Rates (Sec. VII, Fig. 5, A) | R1 / f_s mean error | 0.59 kgmol/m3 hr / 0.036 | peaks 3-4.5 / 0-1 | good |
+| 6. Rates (Fig. 6, D) | R1 / f_s mean error | 0.93 kgmol/m3 hr / 0.061 | peaks 2-4 / 0-1 | fair; limestone (R4) about 4 m too low |
+
+**Main finding: gas concentrations at the actual pressure.** With T, t, CO, CO2, f_s and p read from Fig. 4, the R1 equation
+gives the rates of Fig. 5 only when concentrations use the actual pressure (mean error 0.44 kgmol/m3 hr);
+with the 1 atm form printed in 1967 the rate is 2-4 times too low (1.65). This check does not depend on the integration.
+It also supports D_CO ~ T^1.78: with T^2 the error at actual pressure is 1.99. The 1967 profiles are the
+opposite: there the 1 atm form fits (gas T error 27 / 14 K) and actual pressure does not (250 / 264 K), so it is used for the 1970 cases only.
+
+**What does not match: the zone below the melting level.** T0 can be set to match one end only.
+Matching the melting level puts the shaft close to Fig. 4 (gas T error 98 K for z <= 18 m) but the gas is then far too hot at the
+tuyeres (2870-2930 K against about 2290 K; for utilisation 0.42 the run overheats and stops at 21-22 m).
+Matching 2290 K at the tuyeres keeps the lower zone but leaves the shaft 157 K off and melting at 22.4 m instead of 19 m.
+In the model the burden reaches the melting point with 19-26% of its oxygen left (A), which R3 then removes within about
+1 m (peak R3 24-30 kgmol/m3 hr against about 1.3 in Fig. 5) while the solids almost reach the gas temperature; the paper keeps a 170-300 K difference.
+
+**8. Assumptions of the 1970 validation** (part of the single assumptions list above)
+
+| # | Assumption | Why |
+|---|---|---|
+| 1 | Stock line 1.7 m lower than in 1967 for A (tuyeres at z = 23.0 m) and 1.2 m for D (24.0 m), same shaft angle | z axes of Figs. 1-6; geometry not printed |
+| 2 | Gas concentrations at the actual pressure (R1, R2, R4, R5, R6) | fits Fig. 5; Eqs. 6-7 of the paper use P explicitly |
+| 3 | Shift kinetic below t = 1173 K, equilibrium above | the paper starts the coke reactions at 900 C and Fig. 2 shows H2 jumping there; a fast steam-consuming reaction cannot be integrated downward |
+| 4 | T0 adjusted so melting starts at the level in the figure (A 19.0 / 20.0 / 20.7 m, D 22.0 m); this level is therefore not a prediction | see above; the tuyere closure is reported too |
+| 5 | Limestone, Mn ore, slag and heat of fusion scale with the ore rate W_o; bed volume with coke and ore; oil as in 1967 | only W_o, W_c are printed |
+| 6 | f_s at the top 0.049 (A), from the FeO in the ore analysis (Muchi Table 5) | Figs. 4-5 start at 0.04-0.05 |
+| 7 | Utilisation 0.20 and 0.30: x0, y0, W_p, C_r read from Fig. 3, H2 + H2O = 0.0588 kept, W_o in proportion to W_p | not printed |
+| 8 | t0 500 / 475 / 455 K and tuyere gas 2290 K read from Figs. 2 and 4 | not printed |
+| 9 | D: operating data of 1967, H2O from utilisation 0.42, tuyere gas 2200 K | "practical operating conditions", not printed |
+| 10 | R2 of Figs. 5-6 is in kgmol CO, i.e. 2 x the model's R2 | the nomenclature gives kgmol(CO); the peak then equals 2(R1 + R4) |
+| 11 | R4 axis of Fig. 6 read as x10, not x10^3 as printed | x10^3 would decompose about 1% of the limestone |
+| 12 | Silica: coke area as for R3 (1967 Eq. 35), slag flow W_s / 2600 kg/m3, no fitting | A / V_B not printed; it sets the 25% offset |
+| 13 | Text on p. 182 gives f_Si 0.48; 0.048 used | Fig. 1 |
+| 14 | C_s: Eqs. 18-38 are mean values from 0 C, so heat capacity is c + t dc/dt; slag and pig iron expressions used as heat capacities; carbon closes the mass | unanalysed charge counts as carbon |
+| 15 | Solids held at 1673 K until the heat of fusion is absorbed | vertical step in t in Figs. 2 and 4 |
+| 16 | Figure points read by eye, about +/-0.3 m and +/-2% of the axis | |
+
 ## Future work (pekerjaan berikutnya)
 
 The single list of what is still to be done; keep it current together with the assumptions above.
@@ -333,6 +388,8 @@ The single list of what is still to be done; keep it current together with the a
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.
 13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part; check D slag rate (observed 42.9 vs calculated 48.8 t/h).
+14. **Zone below the melting level (1970 cases)**: gas 600 K too hot at the tuyeres when the melting level is matched. Check R3 (Eqs. 31-35), gas-solid heat transfer in the dripping zone (Eq. 81 assumes solid particles) and R2 above 900 C.
+15. **Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. Decide which form the thesis furnace should use.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

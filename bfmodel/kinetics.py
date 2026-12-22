@@ -220,6 +220,28 @@ def rate_R6(s: LocalState, env: dict, kin: dict, opts: dict) -> float:
     return math.pi * dc ** 2 / phi * Nc * _conc(max(s.v, 0.0), s, opts) / res
 
 
+def rate_R7(s: LocalState, void: float, kin: dict) -> tuple[float, float]:
+    """Water-gas shift kinetics, Yagi & Muchi (1970) Eqs. (6)-(7): (forward, backward).
+
+    Net rate R7 = forward - backward (Eq. 8), positive for CO + H2O -> CO2 + H2.
+    """
+    R = kin["gas_constant_kcal"]
+    f, b = kin["R7"]["forward"], kin["R7"]["backward"]
+    x, y, w, v = (max(q, 0.0) for q in (s.x, s.y, s.w, s.v))
+    c = s.p / s.T
+    fwd = (f["A"] * math.exp(-f["Ea"] / (R * s.T)) * math.sqrt(x) * v * c ** 1.5 * void
+           / math.sqrt(1.0 + f["inhibition"] * w * c))
+    bwd = (b["A"] * math.exp(-b["Ea"] / (R * s.T)) * y * math.sqrt(w) * c ** 1.5 * void
+           / (1.0 + b["inhibition"] * x * c))
+    return fwd, bwd
+
+
+def k8_silica(t: float, kin: dict) -> float:
+    """Rate constant of SiO2 + 2C = Si + 2CO, Yagi & Muchi (1970) Eq. (4) [m/hr]."""
+    c = kin["R8"]["k8"]
+    return c["A"] * math.exp(-c["Ea"] / (kin["gas_constant_kcal"] * t))
+
+
 def shift_equilibrium(x: float, y: float, w: float, v: float, T: float, kin: dict,
                       mode: str = "consistent") -> tuple[float, float, float, float]:
     """Bring CO + H2O = CO2 + H2 to equilibrium at T (Eqs. 63, 64, 77).

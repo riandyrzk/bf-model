@@ -228,7 +228,7 @@ def figure(panels, height=650):
 fig_tab, geo_tab, *tabs = st.tabs([f"Figure {6 if furnace == 'A' else 7} view", "Geometry",
                 "Temperatures and conversion", "Gas composition", "Reaction rates",
                 "Pressure, density, flow", "Validation", "Reaction validation (R1-R7)", "Data",
-                "2D model (r, z)", "Mass balance"])
+                "2D model (r, z)", "Mass balance", "Yagi 1970"])
 
 with fig_tab:
     import figure6
@@ -398,3 +398,7 @@ with tabs[7]:
 with tabs[8]:
     import tabmass
     tabmass.render(furnace)
+
+with tabs[9]:
+    import tabyagi
+    tabyagi.render()

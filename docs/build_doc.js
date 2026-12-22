@@ -76,7 +76,7 @@ function figure(file, caption, widthIn = 6.2) {
 const c = [];
 c.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("1D and 2D Blast Furnace Model after Muchi (1967)")] }));
 c.push(P("**Reactions, assumptions and validation**", { alignment: AlignmentType.LEFT }));
-c.push(P("Prepared for yann · Model version: GitHub riandyrzk/bf-model, main branch · 8 December 2026"));
+c.push(P("Prepared for yann · Model version: GitHub riandyrzk/bf-model, main branch · updated 22 December 2026"));
 c.push(P("Reference: I. Muchi, “Mathematical Model of Blast Furnace”, ~Transactions ISIJ~ 7 (1967) 223–237. Equation, table and figure numbers in this document refer to that paper unless stated otherwise."));
 
 // 1
@@ -408,7 +408,7 @@ c.push(table(["Item", "Value used", "Reason"], [
 
 c.push(H2("6.4 Awaiting yann's approval (added 18 Dec 2026)"));
 c.push(table(["#", "Assumption", "Where"], [
-  ["1", "2D: solution loss and coke + steam happen at once above solid t = 1273 K; kinetic R2 deferred (Section 9)", "6.3"],
+  ["1", "2D: solution loss and coke + steam happen at once above solid t = 1273 K; kinetic R2 deferred (Section 10)", "6.3"],
   ["2", "Hearth and throat above the stock line are not modelled; volume only", "6.1"],
   ["3", "Operating data are not scaled when the geometry changes", "6.1"],
   ["4", "Wall loss Eq. 83 for other shapes: D_b = largest diameter, D₁ = diameter at the tuyeres", "6.1"],
@@ -447,7 +447,7 @@ c.push(...figure("maps_A_2d.png", "Figure 10. B.F. (A), 2D model: maps over the 
 c.push(...figure("profiles_D_2d.png", "Figure 11. B.F. (D), 2D model: cross-section means against the 1D model and Fig. 7, and radial profiles.", 6.3));
 c.push(H2("7.1 Zones: cohesive zone, direct and indirect reduction"));
 c.push(P("bfmodel/zones2d.py classifies every cell by its solid temperature: lumpy zone with indirect reduction (below the solution-loss start, 1273 K), lumpy zone with direct reduction (coke regasifies CO₂/H₂O), cohesive zone between 1473 K and 1673 K, and dripping zone. The cohesive-zone window and its three layers follow Dong, Yu, Chew et al., Metall. Mater. Trans. B 41 (2010) 330–349 (“the CZ was defined to start and finish within the temperature range 1473–1673 K”; softening for normalised shrinkage 0–0.5, softening + melting 0.5–0.7, molten 0.7–1.0); Yu et al., Powder Technol. 407 (2022) 117646 use the same window, and 1673 K is Muchi's melting point. Dissected furnaces (Fan, Jiao, Zhang, Wang, ISIJ Int. 61 (2021) 1758–1767) show that the real range depends on the burden, so for an Indonesian burden the two temperatures should come from its softening–melting test. The ore oxygen removal is split into indirect (gas) and direct (carbon) reduction, which gives the degree of direct reduction rd. For B.F. (A) rd = 0.40. With a uniform burden the cohesive zone is nearly flat (21.8–24 m); with less ore at the centre (0.4 / 1.1 / 1.1) it becomes the inverted V of a real furnace, apex at 13 m (Figure 12). The cohesive zone is a display only: softening, layer structure and its pressure drop are not modelled."));
-c.push(P("Why the cohesive zone sits low and flat (checked 20 Dec 2026): the geometry is not the cause. For B.F. (A) the cohesive zone (21.8–24.0 m) lies in the bosh (21.2–24.7 m), and dissected furnaces also have the root near the tuyeres (Fan et al. 2021: Fangda 1050 m³ from the lower stack to just above the tuyeres; Laigang root 0.5 m above the raceway; LKAB about one quarter of the working height). The flat, thin shape comes from Muchi's own temperature field (Fig. 6: gas 1390 K at 22 m), gas entering over the whole section, and one void fraction for ore and coke. With the raceway option the wall side gets hotter and the centre colder. In real furnaces the central gas flow that lifts the inverted V comes from the permeability of coke layers and central coke (Dong et al. 2010), which is not yet in the model (Section 9.1). Journals give the radial ore/coke ratio only qualitatively (low or zero at the centre: Dong et al. 2010; Li et al., Processes 8 (2020) 239), so a numerical profile must come from the plant."));
+c.push(P("Why the cohesive zone sits low and flat (checked 20 Dec 2026): the geometry is not the cause. For B.F. (A) the cohesive zone (21.8–24.0 m) lies in the bosh (21.2–24.7 m), and dissected furnaces also have the root near the tuyeres (Fan et al. 2021: Fangda 1050 m³ from the lower stack to just above the tuyeres; Laigang root 0.5 m above the raceway; LKAB about one quarter of the working height). The flat, thin shape comes from Muchi's own temperature field (Fig. 6: gas 1390 K at 22 m), gas entering over the whole section, and one void fraction for ore and coke. With the raceway option the wall side gets hotter and the centre colder. In real furnaces the central gas flow that lifts the inverted V comes from the permeability of coke layers and central coke (Dong et al. 2010), which is not yet in the model (Section 10.1). Journals give the radial ore/coke ratio only qualitatively (low or zero at the centre: Dong et al. 2010; Li et al., Processes 8 (2020) 239), so a numerical profile must come from the plant."));
 c.push(P("Ore and coke layers: with the layer voids of Dong et al. (2010) (ore 0.45, coke 0.53 for A) a coke-rich centre becomes only about 11% less resistant, so the cohesive-zone shape hardly changes. The large effect in a real furnace comes from the softening ore layers in the cohesive zone, which force the gas sideways through the coke slits; this is included as an experimental option. It lifts the cohesive zone (top about 20.7 m instead of 21.8 m) but raises the tuyere pressure to 5.2 kg/cm² against the paper's 2.96, so it does not fit Muchi's calibration as it is."));
 c.push(...figure("zones_A_2d_raceway.png", "Figure 12b. B.F. (A), 2D model with a raceway of 1.35 m (Wei & Chen 2015) and uniform burden.", 6.4));
 c.push(...figure("zones_A_2d_centre_coke.png", "Figure 12. B.F. (A), 2D model with less ore at the centre: zones, indirect and direct reduction rates; dashed and solid lines = cohesive zone top (1473 K) and bottom (1673 K), dotted = solution-loss start.", 6.4));
@@ -478,12 +478,49 @@ c.push(...figure("mass_balance_A.png", "Figure 13. B.F. (A): overall mass balanc
 c.push(...figure("mass_balance_D.png", "Figure 14. B.F. (D): overall mass balance (t/h), top gas and slag composition.", 6.3));
 
 // 9 gaps
-c.push(H1("9. Known gaps and next steps"));
+
+// 9 Yagi 1970
+c.push(H1("9. Validation against Yagi & Muchi (1970), stage by stage"));
+c.push(P("J. Yagi and I. Muchi, “Improved Mathematical Model for Estimating Process Variables in Blast Furnace”, ~Trans. ISIJ~ 10 (1970) 181–187. Equation and figure numbers in this section refer to that paper. The new physics are options; the 1967 validation and the 2D model are unchanged."));
+c.push(table(["Stage", "Model", "Paper", "Verdict"], [
+  ["1. Silica in slag (Fig. 1): f_Si at the tuyeres for melt 1822 / 1872 / 1922 K", "0.061 / 0.082 / 0.109", "0.049 / 0.065 / 0.087", "Same temperature effect, level 25% high"],
+  ["2. Shift kinetics (Eqs. 6–8)", "H₂ flat in the upper shaft", "Same (Fig. 2)", "Consistent; tested only through Fig. 2"],
+  ["3. H₂ utilisation (Fig. 3): W_p and C_r from the top gas", "148–156 t/h, 426–451 kg/t", "153–160 t/h, 419–443 kg/t", "Within 3.2% and 1.8%"],
+  ["4. Heat transfer (Table 1), Eqs. 12, 13, 14, 16, 17", "41, 116, 167, 148, 134", "41, 116, 166, 148, 134", "Match; Eq. 15 as printed gives 255, the table 221 (not used)"],
+  ["4. Top gas temperature (Table 2), Eq. 12 / 13", "570 / 557 K", "577 / 559 K", "Within 7 K (melting level matched)"],
+  ["5. Specific heat (Eqs. 18–38)", "Implemented", "No figure", "Not independently validated"],
+  ["6. Fig. 5, B.F. (A): mean error of R1 and f_s", "0.59 kgmol/m³h, 0.036", "peaks 3–4.5; 0–1", "Good"],
+  ["6. Fig. 6, B.F. (D): mean error of R1 and f_s", "0.93 kgmol/m³h, 0.061", "peaks 2–4; 0–1", "Fair; limestone about 4 m too low"],
+], [3300, 1900, 1900, 1926]));
+c.push(...figure("yagi1970_stages.png", "Figure Y1. Stage-by-stage checks against Yagi & Muchi (1970).", 6.2));
+c.push(...figure("yagi1970_furnace.png", "Figure Y2. Whole-furnace runs against Figs. 4–6 of Yagi & Muchi (1970).", 6.2));
+c.push(P("**Main finding.** With T, t, CO, CO₂, f_s and p read from Fig. 4, the R1 equation gives the rates of Fig. 5 only when gas concentrations use the actual pressure (mean error 0.44 kgmol/m³h); with 1 atm the rate is 2–4 times too low (1.65). The 1967 figures are the opposite: 1 atm fits them and actual pressure does not. Actual pressure is therefore used for the 1970 cases only."));
+c.push(P("**What does not match.** Below the melting level the gas is too hot: 2870–2930 K at the tuyeres against about 2290 K when the melting level is matched, and for utilisation 0.42 the run overheats and stops at 21–22 m. Matching 2290 K instead leaves the shaft gas 157 K off on average and melting at 22.4 m instead of 19 m."));
+c.push(H2("9.1 Assumptions of the 1970 validation (added 22 Dec 2026)"));
+c.push(table(["#", "Assumption", "Why"], [
+  ["1", "Stock line 1.7 m lower for A (tuyeres at 23.0 m) and 1.2 m for D (24.0 m), same shaft angle", "z axes of the figures; geometry not printed"],
+  ["2", "Gas concentrations at the actual pressure (R1, R2, R4, R5, R6)", "Fits Fig. 5; Eqs. 6–7 use P explicitly"],
+  ["3", "Shift kinetic below t = 1173 K, equilibrium above", "Coke reactions start at 900 °C in the paper; H₂ jumps there in Fig. 2; downward integration of a fast steam-consuming reaction is unstable"],
+  ["4", "T₀ adjusted so melting starts at the level in the figure (not a prediction)", "T₀ can match one end only; tuyere closure reported too"],
+  ["5", "Limestone, Mn ore, slag, heat of fusion ∝ W_o; oil as in 1967", "Only W_o and W_c are printed"],
+  ["6", "f_s at the top 0.049 (A), from the FeO of the ore", "Figs. 4–5 start at 0.04–0.05"],
+  ["7", "Utilisation 0.20 and 0.30: x₀, y₀, W_p, C_r from Fig. 3; H₂ + H₂O = 0.0588; W_o ∝ W_p", "Not printed"],
+  ["8", "t₀ 500 / 475 / 455 K, tuyere gas 2290 K", "Read from Figs. 2 and 4"],
+  ["9", "D: operating data of 1967, H₂O from utilisation 0.42, tuyere gas 2200 K", "Not printed"],
+  ["10", "R2 of Figs. 5–6 in kgmol CO = 2 × the model's R2", "Nomenclature; the peak equals 2(R1 + R4)"],
+  ["11", "R4 axis of Fig. 6 read as ×10, not ×10³", "×10³ would decompose about 1% of the limestone"],
+  ["12", "Silica: coke area as for R3 (1967 Eq. 35), slag 2600 kg/m³, no fitting; f_Si 0.48 in the text read as 0.048", "A/V_B not printed; Fig. 1"],
+  ["13", "C_s: Eqs. 18–38 are means from 0 °C (heat capacity c + t dc/dt); slag and pig iron as heat capacities; carbon closes the mass", "Interpretation"],
+  ["14", "Solids held at 1673 K until the heat of fusion is absorbed", "Vertical step in t in Figs. 2 and 4"],
+  ["15", "Figure points read by eye", "±0.3 m, ±2% of axis"],
+], [600, 5000, 3426]));
+
+c.push(H1("10. Known gaps and next steps"));
 c.push(B("**Temperature of B.F. D depends on an assumed value.** N for B.F. D is calibrated (6.0×10⁴), not given in the paper. With 7.62×10⁴ the lower shaft runs about 100–200 K cold. A k₂ larger than printed was also tested: it lowers CO in the shaft but cools the furnace and leaves CO₂ and unreduced FeO at the tuyeres, while k₂ as printed gives a tuyere gas (CO 0.35, H₂ 0.03 for D) close to what the blast gives (about CO 0.36, H₂ 0.034). So k₂ stays as printed."));
 c.push(B("**Limestone** now decomposes at about 19 m (A) and 17.7 m (D), close to the paper."));
 c.push(B("**Pressure drop depends on a calibrated value.** Eq. 74 and its constants match the paper. ε = 0.30 (one value for both furnaces) reproduces the tuyere pressure and the traced Fig. 6 pressure curve within 0.03 kg/cm². With 0.40 it was 2.1 kg/cm²."));
 c.push(B("**Solution-loss kinetics (R2) cannot be validated** from the paper and, as printed, are almost inactive; the closure carries the reaction."));
-c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
+c.push(H2("10.1 Future work (pekerjaan berikutnya)"));
 [
   "**Kinetic solution loss in 2D** (deferred by yann, 18 Dec): replace the 1273 K switch by R2/R6 kinetics; k₂ as printed is too slow, so a validated rate is needed.",
   "**Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.",
@@ -498,17 +535,20 @@ c.push(H2("9.1 Future work (pekerjaan berikutnya)"));
   "**Si partition between slag and hot metal** as a function of basicity and temperature (now fixed), and a slag viscosity / liquidus check for the chosen basicity.",
   "**Close the basicity gap** (deferred by yann, 18 Dec): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature to replace the unanalysed part; check the D slag rate (observed 42.9 vs calculated 48.8 t/h).",
   "**Mass balance for Indonesian operation:** pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
+  "**Zone below the melting level (1970 cases):** check R3, heat transfer in the dripping zone and R2 above 900 °C.",
+  "**Pressure in the concentrations:** 1 atm fits the 1967 figures, actual pressure the 1970 figures; decide which form the thesis furnace uses.",
 ].forEach(t => c.push(B(t)));
 
 // 8 reproduce
-c.push(H1("10. How to reproduce"));
+c.push(H1("11. How to reproduce"));
 c.push(P("From the repository folder (see README.md):"));
 c.push(B("python scripts/run_mass_balance.py A (or D, --observed, --computed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
 c.push(B("streamlit run app/streamlit_app.py — interactive profiles, Validation tab and Reaction validation (R1–R7) tab."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
 c.push(B("python scripts/run_case_2d.py A (or D) — 2D model: CSV per cell, maps and profiles in results/; in the app, tab 2D model (r, z)."));
-c.push(B("python -m pytest -q tests — 21 checks: geometry (sections, free profile, other shapes), N₂/H/C balances, shift equilibrium, agreement with the paper's figures, and the 2D model (one column = 1D, conservation, radial effects)."));
+c.push(B("python scripts/validate_yagi1970.py — stage-by-stage check against Yagi & Muchi (1970); in the app, tab Yagi 1970."));
+c.push(B("python -m pytest -q tests — checks: geometry (sections, free profile, other shapes), N₂/H/C balances, shift equilibrium, agreement with the paper's figures, and the 2D model (one column = 1D, conservation, radial effects)."));
 
 const doc = new Document({
   creator: "bf-model", title: "1D and 2D Blast Furnace Model after Muchi (1967)",
