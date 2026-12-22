@@ -22,7 +22,7 @@ K0 = 273.15
 CONFIG = {"displayModeBar": False}
 st.markdown("""<style>
 .block-container, [data-testid="stMainBlockContainer"] {padding:3.6rem 1.2rem .5rem; max-width:none}
-.st-key-p_in, .st-key-p_mid, .st-key-p_out {height:calc(100vh - 5rem) !important; min-height:520px}
+.st-key-p_in, .st-key-p_mid, .st-key-p_out {height:calc(100vh - 8.4rem) !important; flex:0 0 auto !important; min-height:520px}
 .st-key-p_in [data-testid="stNumberInput"] label p {font-size:.82rem}
 .cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); gap:8px; margin:2px 0 10px}
 .card {border:1px solid #e1e4e8; border-radius:8px; padding:6px 10px; line-height:1.3}

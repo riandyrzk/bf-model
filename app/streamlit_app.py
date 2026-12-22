@@ -18,10 +18,13 @@ for p in (str(APP.parent), str(APP)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-st.set_page_config(page_title="Blast furnace model", layout="wide")
+st.set_page_config(page_title="Blast Furnace Simulator", layout="wide")
 for k in list(st.session_state):        # keep the inputs of the model page while the other page is open
     if str(k).startswith("in_"):
         st.session_state[k] = st.session_state[k]
 
-st.navigation([st.Page("simple.py", title="Model", default=True),
-               st.Page("details.py", title="Details and validation")], position="top").run()
+page = st.navigation([st.Page("simple.py", title="Model", default=True),
+                      st.Page("details.py", title="Details and validation")], position="top")
+st.markdown('<div style="line-height:1.15"><div style="font-size:1.45rem;font-weight:700">Blast Furnace Simulator</div>'
+            '<div style="font-size:.8rem;font-weight:300;color:#666">Mathematical Model</div></div>', unsafe_allow_html=True)
+page.run()

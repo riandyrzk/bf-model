@@ -173,7 +173,7 @@ df, meta = _run(furnace, json.dumps(overrides, sort_keys=True), json.dumps(kin_o
                 closure, dz)
 
 # ----------------------------------------------------------------------------- header
-st.title(f"1D blast furnace model: {meta.get('name', furnace)}")
+st.subheader(f"1D blast furnace model: {meta.get('name', furnace)}")
 st.caption("After I. Muchi, *Mathematical Model of Blast Furnace*, Trans. ISIJ 7 (1967) 223. "
            "Steady state, stock line (z = 0) to tuyere level, 7 reactions, Runge-Kutta-Gill.")
 if meta["status"] != "ok":
