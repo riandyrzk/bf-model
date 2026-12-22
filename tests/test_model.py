@@ -62,8 +62,8 @@ def test_shift_equilibrium_holds(prof):
 def test_gas_composition_matches_paper(prof):
     f, p = prof
     err = {r["variable"]: r["mae"] for r in compare(p, f)}
-    assert err["y"] < (0.027 if f == "A" else 0.02)     # A: all points of the curve traced Dec 22 2026 (was 7 points by eye)
-    assert err["x"] < 0.03
+    assert err["y"] < 0.015
+    assert err["x"] < 0.015
 
 
 def test_reaction_lab_data():
@@ -79,10 +79,10 @@ def test_reaction_lab_data():
 
 
 def test_dco_exponent_option_raises_shaft_temperature():
-    """Default n_high=1.78 (vs Eq. 12 as printed, T^2) slows R1 above 848 K and warms the shaft."""
+    """n_high=1.78 (vs the default T^2, Eq. 12 as printed) slows R1 above 848 K and warms the shaft."""
     from bfmodel.model1d import simulate
-    base = simulate("A", kinetics_overrides={"R1": {"D_CO": {"n_high": 2.0}}}, dz=0.05)
-    alt = simulate("A", dz=0.05)
+    base = simulate("A", dz=0.05)
+    alt = simulate("A", kinetics_overrides={"R1": {"D_CO": {"n_high": 1.78}}}, dz=0.05)
     assert alt.meta["T0_used"] > base.meta["T0_used"] + 15
 
 

@@ -74,7 +74,7 @@ model = c[1].radio("Model", ["1D", "2D"], horizontal=True, key="val_model",
 case = cases[furnace]
 variants = [{"label": "Current model"}, *case.get("variants", [])]
 variant = c[2].selectbox("Settings", variants, format_func=lambda v: v["label"], key=f"val_set_{furnace}",
-                         help="The proposed settings are only compared here. The simulator keeps the current model.")
+                         help="Current model = the settings of the simulator. The others are only compared here.")
 over = {b: dict(v) for b, v in case["overrides"].items()}
 for block, v in variant.get("overrides", {}).items():
     over.setdefault(block, {}).update(v)
@@ -123,5 +123,5 @@ with right:
                              model=m * VARS[r["variable"]][2]) for r in rows for a, b, m in r["points"]])
     st.download_button("Download the comparison (CSV)", pts.to_csv(index=False).encode(), "validation.csv", key="val_dl")
 st.caption(f"Data: Muchi (1967), {case['data']}, Trans. ISIJ 7, 223. The journal's figure shows the result of Muchi's own calculation, "
-           "not measurements in the furnace. The void fraction (both furnaces) and the ore particle number (furnace D) were "
-           "calibrated to these figures, so pressure is not an independent check.")
+           "not measurements in the furnace. The void fraction (both furnaces) and the ore size (furnace A) were "
+           "calibrated to these figures, so furnace A is not a fully independent check.")

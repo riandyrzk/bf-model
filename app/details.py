@@ -126,6 +126,7 @@ with st.sidebar.expander("Top gas composition"):
 with st.sidebar.expander("Burden and bed"):
     void = st.slider("Bed void fraction", 0.25, 0.55, float(asu["void"]), 0.01)
     dp = st.slider("Mean particle diameter dp [cm]", 1.0, 5.0, float(bu["dp"]) * 100, 0.01) / 100
+    d_ore = st.slider("Ore particle diameter for the reduction [cm]", 1.0, 5.0, float(bu.get("d_ore") or bu["dp"]) * 100, 0.01) / 100
     N_ore = st.slider("Ore particles N [1/m3 bed]", 1e4, 2e5, float(bu["N_ore"]), 1e3)
     eps_p = st.slider("Ore porosity", 0.05, 0.50, float(asu["eps_p_ore"]), 0.01)
     rho_c = st.slider("Coke apparent density [kg/m3]", 800.0, 1200.0, float(asu["rho_coke"]), 10.0)
@@ -135,10 +136,9 @@ with st.sidebar.expander("Kinetics and options"):
                                options=[1e-2, 1e-1, 1.0, 1e1, 1e2, 1e4, 1e6, 1e8, 1e10],
                                value=float(kin["R2"]["k2"].get("multiplier", 1.0)))
     n_hi = st.selectbox(
-        "CO diffusivity exponent above 848 K (Eq. 12)", [1.78, 2.0],
-        index=0 if float(kin["R1"]["D_CO"]["n_high"]) == 1.78 else 1,
-        help="1.78 (default) = same law as Eq. 8 below 848 K; brings shaft temperatures close to Figs. 6-7. "
-             "2.0 = Eq. 12 as printed (D_CO = 2.592e-6 T^2), likely a misprint.")
+        "CO diffusivity exponent above 848 K (Eq. 12)", [2.0, 1.78],
+        index=0 if float(kin["R1"]["D_CO"]["n_high"]) == 2.0 else 1,
+        help="2.0 (default) = Eq. 12 as printed (D_CO = 2.592e-6 T^2). 1.78 = same law as Eq. 8 below 848 K, used until Dec 22, 2026.")
     t_melt = st.slider("Melting temperature of ore [K]", 1500.0, 1800.0, float(opt["t_melt"]), 1.0)
     shift_mode = st.selectbox("Water-gas shift (R7)", ["consistent", "paper"],
                               index=0 if opt.get("shift_mode") == "consistent" else 1)
@@ -154,7 +154,7 @@ overrides = {
     "geometry": geo_over,
     "top": {"T0": T0, "t0": t0, "p0_gauge": p0, "x0": x0, "y0": y0, "w0": w0},
     "assumed": {"void": void, "eps_p_ore": eps_p, "rho_coke": rho_c},
-    "burden": {"dp": dp, "N_ore": N_ore},
+    "burden": {"dp": dp, "d_ore": d_ore, "N_ore": N_ore},
     "options": {"t_melt": t_melt, "shift_mode": shift_mode, "pressure_in_concentration": p_conc,
                 "wustite_unstable_heat": wus, "latent_heat_plateau": plateau},
 }

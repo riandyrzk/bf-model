@@ -91,6 +91,7 @@ def overrides_A(name: str) -> dict:
               "vol_frac_limestone": bu["vol_frac_limestone"] * kO / fv}
     # FmH and cH0 count all iron as Fe2O3 (as Table 2 of 1967); fs0 is the part already reduced
     burden["charge"] = ch
+    burden["d_ore"] = cfg["reduction_settings"]["d_ore"]
     return {
         "geometry": shorten_shaft(case["geometry"], cfg["geometry_A"]["H_tuyere"]),
         "top": dict(T0=c.get("T0", 575.0), t0=c["t0"], x0=c["x0"], y0=c["y0"], w0=w0, v0=v0, p0_gauge=2.033 - 1.0332,
@@ -113,7 +114,8 @@ def overrides_D() -> dict:
         "geometry": shorten_shaft(case["geometry"], d["H_tuyere"]),
         "top": dict(v0=w0 * e / (1 - e), fs0=initial_reduction(case)),
         "operation": dict(T_tuyere_gas=d["T_tuyere_gas"]),
-        "burden": {"charge": _charge(case, 1.0, case["mass_balance"]["inputs"]["coke"])},
+        "burden": {"charge": _charge(case, 1.0, case["mass_balance"]["inputs"]["coke"]),
+                   "d_ore": cases()["reduction_settings"]["d_ore"], "N_ore": cases()["reduction_settings"]["N_ore_D"]},
         "assumed": dict(Pr=cases()["common"]["Pr"]),
         "options": dict(shift_mode=d["shift_mode"], hp_eq=12, latent_heat_plateau=True,
                         pressure_in_concentration=True),
@@ -143,6 +145,11 @@ def shoot_melt_level(case: dict, kin: dict, z_target: float, dz: float = 0.02,
     return best[0]
 
 
+def r1_settings(n_high: float | None = None) -> dict:
+    """Kinetics overrides of the 1970 cases (data/yagi1970.yaml, reduction_settings)."""
+    return {"R1": {"D_CO": {"n_high": n_high or cases()["reduction_settings"]["D_CO_n_high"]}}}
+
+
 def run_case(name: str, dz: float = 0.02, extra: dict | None = None, closure: str = "melt"):
     """Run one case (one of A_CASES, or "D"); `extra` = further overrides.
 
@@ -152,9 +159,9 @@ def run_case(name: str, dz: float = 0.02, extra: dict | None = None, closure: st
     f = "D" if name == "D" else "A"
     ov = deep_merge(overrides_D() if f == "D" else overrides_A(name), extra)
     if closure == "tuyere":
-        return simulate(f, ov, dz=dz)
+        return simulate(f, ov, r1_settings(), dz=dz)
     cfg = cases()
-    return shoot_melt_level(*load_case(f, ov), (cfg["D_case"] if f == "D" else cfg["A_cases"][name])["z_melt"], dz)
+    return shoot_melt_level(*load_case(f, ov, r1_settings()), (cfg["D_case"] if f == "D" else cfg["A_cases"][name])["z_melt"], dz)
 
 
 # --------------------------------------------------------------------- stage 1
@@ -222,7 +229,7 @@ def r1_on_paper_profiles(pressure: bool, n_high: float = 1.78, z=np.arange(5.0, 
     """
     e = "eta42_eq12"
     case, kin = load_case("A", deep_merge(overrides_A(e), {"options": {"pressure_in_concentration": pressure}}),
-                          {"R1": {"D_CO": {"n_high": n_high}}})
+                          r1_settings(n_high))
     m, P, top = Furnace1D(case, kin), points(), case["top"]
     out = []
     for a in z:

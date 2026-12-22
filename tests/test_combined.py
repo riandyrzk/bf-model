@@ -47,7 +47,7 @@ def test_heat_capacity_flows_reproduce_solid_heating(prof):
     cs = load_case("A" if "(A)" in prof.meta["name"] else "D")[0]["burden"]["Cs"]
     rhs = r["A"] * (r["q3"] + r["qchem"] + (cs["a"] + cs["b"] * r["t"]) * r["t"] * q5) / r["Wm"]
     slope = np.gradient(r["t"], prof.z)
-    mid = (prof.z > 6.0) & (prof.z < 13.0)               # smooth part, away from stage changes
+    mid = (prof.z > 7.0) & (prof.z < 13.0)               # smooth part; Fe2O3 -> Fe3O4 ends at 6.4-6.6 m
     assert np.allclose(rhs[mid], slope[mid], rtol=0.15, atol=1.5)
 
 

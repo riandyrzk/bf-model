@@ -46,8 +46,8 @@ operation:
 
 burden:
   dp: 2.59e-2             # mean particle diameter [m], Table 2 (Eq. 82)
-  d_ore: null             # ore particle diameter for R1 and R5 [m]; null = dp (option, see README "Why the ore reduces too early")
-  N_ore: 6.0e4            # ASSUMED (not in paper): calibrated to Fig. 7 gas temperature (T error 15 K, T0 580 vs paper 575). Scaling A by ore volume and ore size gives 6.6e4.
+  d_ore: 1.77e-2          # ore particle diameter for R1 and R5 [m], from Table 1 (sinter 1.73, lump ore 2.11, Mn ore 2.19 cm). null = dp
+  N_ore: 6.616e4          # ASSUMED (not in paper): furnace A value scaled by ore volume / size^3 (Table 1), not fitted
   dc: 5.63e-2             # coke diameter [m], Table 1
   dL: 1.85e-2             # limestone diameter [m], Table 1
   vol_frac_coke: 0.4603   # 15.951 / 34.655 m3(bed), Table 1

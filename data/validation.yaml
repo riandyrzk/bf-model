@@ -8,26 +8,25 @@ cases:
       top: {w0: 0.044}      # H2 at the top as drawn in Fig. 6 (= observed value of Table 4); data/furnace_A.yaml has the calculated 0.056
     note: >-
       The top gas H2 is set to 4.4 %, the value where the journal's curve starts (the observed value in Table 4).
-      The simulator's base case uses the calculated value of the same table, 5.6 %; with that value 7 of the 11 variables (1D) are within the tolerance (CO2 and H2 fall outside too).
-    variants:               # options to compare; the first run is always the current model
-      - label: "Proposed: journal's CO diffusivity, ore size of Table 1"
-        overrides: {burden: {d_ore: 1.935e-2}}   # 17.20 m3 / (12.22/1.85 + 4.98/2.18), sinter and lump ore, as Eq. (82)
-        kinetics: {R1: {D_CO: {n_high: 2.0}}}    # Eq. (12) as printed, T^2 above 848 K
-        note: "Option, not the default. CO diffusivity as printed in the journal, and the ore reacts with its own size, 1.94 cm, instead of the mean size of ore and coke, 2.97 cm. Nothing is fitted."
-      - label: "Proposed, ore size fitted (2.1 cm)"
-        overrides: {burden: {d_ore: 2.10e-2}}     # fitted to Fig. 6
-        kinetics: {R1: {D_CO: {n_high: 2.0}}}
-        note: "Option, not the default. As above, with the ore size fitted to the journal's curves: 2.1 cm, between sinter (1.85 cm) and lump ore (2.18 cm)."
+      The simulator's base case uses the calculated value of the same table, 5.6 %; with that value 9 of the 11 variables (1D) are within the tolerance.
+    variants:               # settings to compare; the first run on the page is always the current model
+      - label: "Ore size of Table 1 (1.94 cm), not fitted"
+        overrides: {burden: {d_ore: 1.935e-2}}   # 17.20 m3 / (12.22/1.85 + 4.98/2.18), as Eq. (82)
+        note: "As the current model, with the mean ore size of Table 1 instead of the fitted 2.1 cm."
+      - label: "Previous settings (before Dec 22, 2026)"
+        overrides: {burden: {d_ore: null}}
+        kinetics: {R1: {D_CO: {n_high: 1.78}}}
+        note: "The ore had the mean size of ore and coke, 2.97 cm, and the CO diffusivity rose with T^1.78 above 848 K instead of the printed T^2."
   D:
     label: "Furnace D (Muchi 1967)"
     data: "Fig. 7"
     overrides: {}
-    note: "The ore particle number of the current model was fitted to the gas temperature of this furnace."
-    variants:               # options to compare; the first run is always the current model
-      - label: "Proposed: journal's CO diffusivity, ore size of Table 1"
-        overrides: {burden: {d_ore: 1.77e-2, N_ore: 6.616e4}}   # Table 1; N scaled from furnace A by ore volume / size^3
-        kinetics: {R1: {D_CO: {n_high: 2.0}}}    # Eq. (12) as printed, T^2 above 848 K
-        note: "Option, not the default. CO diffusivity as printed in the journal, ore size 1.77 cm from Table 1, ore particle number scaled from furnace A (66 160 per m3) instead of fitted. Nothing is fitted."
+    note: "Ore size from Table 1; ore particle number scaled from furnace A, not fitted to this furnace."
+    variants:               # settings to compare; the first run on the page is always the current model
+      - label: "Previous settings (before Dec 22, 2026)"
+        overrides: {burden: {d_ore: null, N_ore: 6.0e4}}
+        kinetics: {R1: {D_CO: {n_high: 1.78}}}
+        note: "The ore had the mean size of ore and coke, 2.59 cm, and the CO diffusivity rose with T^1.78 above 848 K instead of the printed T^2."
 tolerance:                  # nRMSE = RMSE / mean of the journal's points [%]
   # Classes of Jamieson, Porter & Wilson, Field Crops Research 27 (1991) 337-350: < 10 excellent, 10-20 good, 20-30 fair, > 30 poor.
   source: "Jamieson, Porter & Wilson, Field Crops Research 27 (1991) 337-350"

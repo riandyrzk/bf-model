@@ -10,6 +10,11 @@ common:
 geometry_A:                 # Figs. 1-5 put the tuyere level at z = 23.0 m (24.7 m in the 1967 paper): the stock
   H_tuyere: 23.0            # line lies lower in the same furnace. Shaft shortened by 1.7 m at its own angle. # ASSUMED
 
+reduction_settings:         # R1 settings this validation was made with (before Dec 22 2026); kept so that its results stay valid  # ASSUMED
+  D_CO_n_high: 1.78
+  d_ore: null               # null = mean burden diameter dp
+  N_ore_D: 6.0e4
+
 A_cases:                    # B.F.(A): Fb 2942.2 Nm3/min, P0 2.033e4 kg/m2 (Fig. 2 caption, Table 2)
   eta42_eq12: {eta_H2: 0.42, z_melt: 19.0, x0: 0.2206, y0: 0.1966, w0: 0.0341, v0: 0.0247, Wo: 252.0e3, Wc: 67.00e3, Wp: 158.6e3, Cr: 421.3, T0: 576.7, t0: 500.0, hp_eq: 12}   # Table 2 No. 1; t0 from Fig. 4
   eta42_eq13: {eta_H2: 0.42, z_melt: 19.0, x0: 0.2198, y0: 0.1978, w0: 0.0342, v0: 0.0247, Wo: 254.0e3, Wc: 67.20e3, Wp: 159.9e3, Cr: 419.3, T0: 559.2, t0: 500.0, hp_eq: 13}   # Table 2 No. 2; t0 from Fig. 4
