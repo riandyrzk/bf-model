@@ -20,7 +20,7 @@ from . import kinetics as kn
 from . import properties as pr
 from .config import DATA_DIR, deep_merge, load_case, load_yaml
 from .geometry import ShaftGeometry
-from .model1d import Furnace1D, simulate
+from .model1d import Furnace1D, Profile, simulate
 
 POINTS = Path(__file__).resolve().parent.parent / "validation" / "yagi1970_points.csv"
 TABLE1 = {12: 41, 13: 116, 14: 166, 15: 221, 16: 148, 17: 134}          # h_p [kcal/m2 hr C]
@@ -222,13 +222,16 @@ def table1() -> list[dict]:
 
 
 # --------------------------------------------------------------------- stage 6: R1 on the paper's own profiles
-def r1_on_paper_profiles(pressure: bool, n_high: float = 1.78, z=np.arange(5.0, 18.0)) -> dict:
+def r1_on_paper_profiles(pressure: bool, n_high: float = 1.78, z=np.arange(5.0, 18.0),
+                         d_ore: float | None = None) -> dict:
     """R1 evaluated with T, t, x, y, f_s, p read from Fig. 4 (Eq. 12), next to R1 of Fig. 5.
 
     Independent of the integration and of the top-gas closure, so it tests the rate equation alone.
+    d_ore: ore diameter [m]; None = the mean burden diameter, as in the other 1970 cases.
     """
     e = "eta42_eq12"
-    case, kin = load_case("A", deep_merge(overrides_A(e), {"options": {"pressure_in_concentration": pressure}}),
+    case, kin = load_case("A", deep_merge(overrides_A(e), {"options": {"pressure_in_concentration": pressure},
+                                                       "burden": {"d_ore": d_ore}}),
                           r1_settings(n_high))
     m, P, top = Furnace1D(case, kin), points(), case["top"]
     out = []
@@ -248,6 +251,19 @@ UNITS = {"R2": 2.0}      # figures give R2 in kgmol CO: C + CO2 = 2CO makes 2 CO
 
 def series(prof, var: str) -> np.ndarray:
     return prof[var] * UNITS.get(var, 1.0)
+
+
+PAGE_CASES = {"eta30_eq12": ("2", "5"), "eta42_eq12": ("4",), "D": ("6",)}      # figures shown on the page Validation
+
+
+def page_points(case: str) -> dict:
+    """{variable: (z, value)} of one of PAGE_CASES, all its figures together."""
+    return {v: q for (f, c, v), q in points().items() if c == case and f in PAGE_CASES[case] and v != "hp"}
+
+
+def in_figure_units(prof) -> Profile:
+    """The profile with every rate in the unit of the paper's figures (R2 in kgmol CO)."""
+    return Profile({k: series(prof, k) for k in prof.data}, prof.meta)
 
 
 def compare(prof, figure: str, case: str) -> list[dict]:

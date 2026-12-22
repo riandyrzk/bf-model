@@ -37,3 +37,15 @@ silica:                     # Fig. 1: melt level 20.5 m (1673 K) -> tuyere level
   z_tuyere: 23.0
   t_melt: 1673.0
   t1: [1822.0, 1872.0, 1922.0]
+
+page:                       # app page Validation
+  cases:
+    eta30_eq12: {label: "Furnace A, H2 utilisation 0.30", data: "Figs. 2 and 5"}
+    eta42_eq12: {label: "Furnace A, H2 utilisation 0.42", data: "Fig. 4"}
+    D: {label: "Furnace D, H2 utilisation 0.42", data: "Fig. 6"}
+  closures: {melt: "Melting level of the journal", tuyere: "Gas temperature at the tuyeres of the journal"}
+  note: >-
+    The top gas temperature is adjusted until the model matches the journal at one level: where the ore melts, or at the tuyeres.
+    It cannot match both. These runs use the journal's own operating data, gas concentrations at the actual pressure and the ore size
+    and CO diffusivity used before Dec 22, 2026, which fit this journal better than the current settings of the simulator.
+  rates: "R2 is counted in kmol CO, as in the journal."

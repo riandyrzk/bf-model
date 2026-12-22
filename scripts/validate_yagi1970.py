@@ -126,9 +126,9 @@ def furnace_figure(runs, out):
         style(a, t, "kgmol/m3 hr")
         a.set_xlim(0, 12)
     a = ax[1, 2]
-    pair(a, runs[("eta30_eq12", "melt")], ("5", "eta30_eq12", "fs"), "fs", C[0], "A (Fig. 5)")
+    pair(a, runs[("eta30_eq12", "melt")], ("2", "eta30_eq12", "fs"), "fs", C[0], "A (Fig. 2)")
     pair(a, runs[("D", "melt")], ("6", "D", "fs"), "fs", C[1], "D (Fig. 6)")
-    style(a, "Figs. 5-6: ore reduction f_s", "fraction")
+    style(a, "Figs. 2 and 6: ore reduction f_s", "fraction")
     for q in ax.flat:
         q.legend(fontsize=8, frameon=False)
     fig.suptitle("Whole-furnace runs against Yagi & Muchi (1970). Lines: model. Open circles: paper.", fontsize=11)

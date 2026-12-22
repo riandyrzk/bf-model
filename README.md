@@ -24,7 +24,7 @@ python -m pytest -q tests               # checks
 **The app has three pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
 pellet, coke and limestone, blast, furnace size, radial burden), middle the 2D furnace (layers, solid and
 gas temperature, gas utilisation, reduction, zones), right the results (key figures, height profiles, mass and heat
-balance). It starts from the *Base case*, which you change freely. *Validation* compares the model with the journal,
+balance). It starts from the *Base case*, which you change freely. *Validation* compares the model with Muchi (1967) and Yagi & Muchi (1970),
 variable by variable, with the error (see below). *Details* has every slider and model option and the
 reaction checks; it has its own inputs.
 
@@ -72,7 +72,7 @@ bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
 app/streamlit_app.py     interactive app: menu with the three pages below
 app/simple.py            page Model: inputs, 2D furnace and results on one screen; app/furnacefig.py its figures
-app/validation.py        page Validation: model against the journal, error per variable (data/validation.yaml)
+app/validation.py        page Validation: model against the two journals, error per variable (data/validation.yaml, data/yagi1970.yaml)
 app/details.py           page Details: all sliders and options (app/tab2d.py: the 2D tab)
 bfmodel/operating.py     plant inputs (t/h, blast) -> model parameters
 bfmodel/heatbalance.py   heat balance of a 2D result
@@ -179,13 +179,15 @@ bring reduction and temperature in line together. Two inputs of R1 did:
 | D 1D, before / now | 2.9 / 5.1 | 5.8 / 1.5 | 12.6 / 4.1 | 17.3 / 23.7 | 18.8 / 20.2 | 11 / 10 of 12 |
 | D 2D, before / now | 6.6 / 3.1 | 14.2 / 10.5 | 25.0 / 13.1 | 25.5 / 10.4 | 41.8 / 24.2 | 6 / 8 of 10 |
 
-- **Independent support:** R1 calculated on the profiles of the 1970 paper (Yagi & Muchi, Figs. 4-5, at actual pressure) has an error of 0.29 with T^2 and
-  2.1 cm, against 0.44 before and 1.99 with T^2 and the old size. That paper was not used for the fit.
+- **No independent decision from the 1970 paper.** R1 calculated on the profiles of Yagi & Muchi (Figs. 4-5, at actual pressure) has a mean
+  error of 0.39 kgmol/m3 hr with T^2 and 2.1 cm and 0.38 with the previous settings (T^1.78, mean size); T^2 with the mean size gives 1.83. On Dec 22 this was
+  reported as support (0.29 against 0.44); that came from points read by eye and is withdrawn after tracing the curves (Dec 23, 2026).
 - Open: in furnace D (1D) f_s lags in the lower part (0.69 instead of 0.84 at 24 m).
 - Limestone reacts strongly to 20-40 K of shaft temperature, so its error swings with any change.
 - Fig. 2 (single particles, 1173 K) fits as well with T^2, with a test gas of 26 % CO instead of 35 % (`x_CO`). The paper does not state the gas.
 - Reading check: the oxygen balance of the journal's own CO2 and gas flow curves gives its f_s curve within 0.02 (A, down to 15 m).
-- The 1970 validation keeps the earlier R1 settings (`reduction_settings` in `data/yagi1970.yaml`), so its results are unchanged.
+- The 1970 validation keeps the earlier R1 settings (`reduction_settings` in `data/yagi1970.yaml`): the whole-furnace runs fit that paper better
+  with them (A, utilisation 0.30: f_s 18 % off instead of 34 %).
 - The earlier settings can be compared on the page Validation, *Settings*.
 
 ### Notes on the comparison
@@ -444,34 +446,50 @@ fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
 
 J. Yagi, I. Muchi, *Improved Mathematical Model for Estimating Process Variables in Blast Furnace*,
 Trans. ISIJ 10 (1970) 181-187. Code `bfmodel/yagi1970.py`, `bfmodel/specific_heat.py`; data `data/yagi1970.yaml`;
-figure readings `validation/yagi1970_points.csv`; run `python scripts/validate_yagi1970.py` or open the app tab
-**Yagi 1970**. The new physics are options: the 1967 validation of furnaces A and D and the 2D model are unchanged.
+figure readings `validation/yagi1970_points.csv`; run `python scripts/validate_yagi1970.py` or open the app page
+**Validation**, *Yagi & Muchi (1970)* (stage checks 1 and 4: page *Details*, tab *Yagi 1970*). The new physics are options: the 1967 validation of furnaces A and D and the 2D model are unchanged.
 
 | Stage (paper) | What is compared | Model | Paper | Verdict |
 |---|---|---|---|---|
 | 1. Silica in slag (Sec. II, Fig. 1) | f_Si at the tuyeres, melt 1822 / 1872 / 1922 K | 0.061 / 0.082 / 0.109 | 0.049 / 0.065 / 0.087 | same temperature effect, level 25% high (Si 0.32 vs 0.25%) |
 | 2. Shift kinetics (Sec. III, Eqs. 6-8) | no figure of its own | H2 flat in the upper shaft | same (Fig. 2) | consistent, tested only through Fig. 2 |
 | 3. H2 utilisation (Sec. IV, Fig. 3) | pig iron and carbon ratio from the top gas | W_p 148-156 t/hr, C_r 426-451 kg/t | 153-160, 419-443 | within 3.2% and 1.8% |
-| 3. H2 utilisation (Fig. 2) | H2 along z, mean error | 0.3 (0.30), 0.4 (0.20), 0.7 mol% (0.42, z <= 18 m) | | trend right; for 0.20 H2 rises about 4 m too low |
+| 3. H2 utilisation (Fig. 2) | H2 along z, mean error | 0.2 (0.30), 0.4 (0.20), 0.7 mol% (0.42, z <= 18 m) | | trend right; for 0.20 H2 rises about 4 m too low |
 | 4. Heat transfer (Sec. V, Table 1) | h_p by Eqs. 12, 13, 14, 16, 17 | 41, 116, 167, 148, 134 | 41, 116, 166, 148, 134 | match |
 | 4. Table 1, Eq. 15 | h_p | 255 | 221 | Eq. 15 as printed does not give the table value; not used |
 | 4. Table 2 | T0 with Eq. 12 / Eq. 13 | 570 / 557 K | 577 / 559 K | within 7 K (melting level matched) |
 | 5. Specific heat (Sec. VI, Eqs. 18-38) | no figure to compare | C_s 0.20-0.26 | 1967 Eq. 79: 0.21-0.24 | implemented, not independently validated |
-| 6. Rates (Sec. VII, Fig. 5, A) | R1 / f_s mean error | 0.59 kgmol/m3 hr / 0.036 | peaks 3-4.5 / 0-1 | good |
-| 6. Rates (Fig. 6, D) | R1 / f_s mean error | 0.93 kgmol/m3 hr / 0.061 | peaks 2-4 / 0-1 | fair; limestone (R4) about 4 m too low |
+| 6. Rates (Sec. VII, Fig. 5, A) | R1 / f_s mean error | 0.57 kgmol/m3 hr / 0.041 (f_s from Fig. 2) | peaks 3-4.5 / 0-1 | good |
+| 6. Rates (Fig. 6, D) | R1 / f_s mean error | 0.92 kgmol/m3 hr / 0.051 | peaks 2-4 / 0-1 | fair; limestone (R4) about 4 m too low |
 
 **Main finding: gas concentrations at the actual pressure.** With T, t, CO, CO2, f_s and p read from Fig. 4, the R1 equation
-gives the rates of Fig. 5 only when concentrations use the actual pressure (mean error 0.44 kgmol/m3 hr);
-with the 1 atm form printed in 1967 the rate is 2-4 times too low (1.65). This check does not depend on the integration.
-With the old ore size (2.97 cm) it seemed to support D_CO ~ T^1.78 (T^2: 1.99); with 2.1 cm ore T^2 is best (0.29). The 1967 profiles are the
+gives the rates of Fig. 5 only when concentrations use the actual pressure (mean error 0.38 kgmol/m3 hr);
+with the 1 atm form printed in 1967 the rate is 2-4 times too low (1.71). This check does not depend on the integration.
+It does not decide between T^1.78 with the mean size and T^2 with 2.1 cm ore (0.38 and 0.39). The 1967 profiles are the
 opposite: there the 1 atm form fits (gas T error 27 / 14 K) and actual pressure does not (250 / 264 K), so it is used for the 1970 cases only.
 
 **What does not match: the zone below the melting level.** T0 can be set to match one end only.
-Matching the melting level puts the shaft close to Fig. 4 (gas T error 98 K for z <= 18 m) but the gas is then far too hot at the
+Matching the melting level puts the shaft close to Fig. 4 (gas T error 79 K for z <= 18 m) but the gas is then far too hot at the
 tuyeres (2870-2930 K against about 2290 K; for utilisation 0.42 the run overheats and stops at 21-22 m).
-Matching 2290 K at the tuyeres keeps the lower zone but leaves the shaft 157 K off and melting at 22.4 m instead of 19 m.
+Matching 2290 K at the tuyeres keeps the lower zone but leaves the shaft 154 K off and melting at 22.4 m instead of 19 m.
 In the model the burden reaches the melting point with 19-26% of its oxygen left (A), which R3 then removes within about
 1 m (peak R3 24-30 kgmol/m3 hr against about 1.3 in Fig. 5) while the solids almost reach the gas temperature; the paper keeps a 170-300 K difference.
+
+**Page Validation, tab Yagi & Muchi (1970).** Error % = RMSE / mean of the journal's values, melting level matched:
+
+| Variable | A, utilisation 0.30 (Figs. 2, 5) | A, 0.42 (Fig. 4), down to 21.9 m | D (Fig. 6) |
+|---|---|---|---|
+| Gas / solid temperature | 22 / 30 | 42 / 49 | |
+| CO / CO2 / H2 | 2.8 / 8.6 / 6.0 | 22 / 13 / 40 | |
+| Ore reduced / limestone | 18 / 37 | 15 / 112 | 15 / 110 |
+| Gas flow / pressure | 1.1 / - | 4.2 / 1.6 | |
+| R1 / R2 / R3 | 29 / 103 / 1700 | | 52 / 109 / 363 |
+| R4 / R5 / R6 | 90 / 105 / - | | 118 / 71 / 61 |
+
+Above about 18 m the profiles follow the journal; the large errors come from the zone below the melting level and from narrow rate peaks that lie 1-2 m
+(A) or up to 4 m (D) lower than in the journal. For 0.42 the run stops at 21.9 m, so its errors depend on the last few points.
+
+![Page Validation, Yagi & Muchi (1970)](docs/figures/app_validation_1970.png)
 
 **8. Assumptions of the 1970 validation** (part of the single assumptions list above)
 
@@ -492,7 +510,9 @@ In the model the burden reaches the melting point with 19-26% of its oxygen left
 | 13 | Text on p. 182 gives f_Si 0.48; 0.048 used | Fig. 1 |
 | 14 | C_s: Eqs. 18-38 are mean values from 0 C, so heat capacity is c + t dc/dt; slag and pig iron expressions used as heat capacities; carbon closes the mass | unanalysed charge counts as carbon |
 | 15 | Solids held at 1673 K until the heat of fusion is absorbed | vertical step in t in Figs. 2 and 4 |
-| 16 | Figure points read by eye, about +/-0.3 m and +/-2% of the axis | |
+| 16 | Figs. 2 (0.30), 4 (Eq. 12), 5 and 6 traced from the 300 dpi scan on Dec 23, 2026, about +/-0.1 m and +/-0.5% of the axis; Fig. 1, the other H2 curves of Fig. 2, h_p and Eq. 13 still read by eye, about +/-0.3 m and +/-2% | |
+| 17 | Case 0.30: profiles of Fig. 2 (dotted) and rates of Fig. 5 taken as one calculation | p. 185 says so |
+
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)
 
 ![B.F. (A)](docs/figures/combined_A.png)
@@ -529,7 +549,7 @@ The single list of what is still to be done; keep it current together with the a
 14. **Zone below the melting level (1970 cases)**: gas 600 K too hot at the tuyeres when the melting level is matched. Check R3 (Eqs. 31-35), gas-solid heat transfer in the dripping zone (Eq. 81 assumes solid particles) and R2 above 900 C.
 15. **Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. Decide which form the thesis furnace should use.
 16. **Tuyere level**: end the model at the tuyeres of Fig. 5 (25.25 m A, 26.05 m D) instead of the bottom of the bosh, and recalibrate.
-17. **Early reduction in the shaft**: solved Dec 22, 2026 (ore size and CO diffusivity in R1). Still to do: run the whole 1970 validation with the new R1 settings.
+17. **Early reduction in the shaft**: solved Dec 22, 2026 (ore size and CO diffusivity in R1). The 1970 whole-furnace runs fit better with the earlier settings; find out why.
 18. **Furnace D, lower part**: f_s lags below 16 m in 1D.
 
 ## 2D axisymmetric model (r, z), Dec 2026

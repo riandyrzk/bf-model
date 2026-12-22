@@ -1,4 +1,4 @@
-"""Page "Validation": the model against the curves of Muchi (1967), variable by variable."""
+"""Page "Validation": the model against the curves of Muchi (1967) and Yagi & Muchi (1970), variable by variable."""
 from __future__ import annotations
 
 import json
@@ -11,6 +11,7 @@ from plotly.subplots import make_subplots
 
 import figure6
 from bfmodel import simulate, simulate2d
+from bfmodel import yagi1970 as yg
 from bfmodel.validation import assess, load_paper_points, validation_settings
 from furnacefig import BLUE, FONT, GRID, ORANGE
 
@@ -22,9 +23,13 @@ VARS = {  # key: name, unit, scale, decimals
     "x": ("CO", "vol %", 100, 1), "y": ("CO2", "vol %", 100, 1), "w": ("H2", "vol %", 100, 2),
     "v": ("H2O", "vol %", 100, 2), "fs": ("Ore reduced", "%", 100, 1), "fl": ("Limestone decomposed", "%", 100, 1),
     "p": ("Pressure", "kg/cm²", 1e-4, 2), "rho_b": ("Bulk density", "kg/m³ bed", 1, 0),
-    "rho": ("Gas density", "kg/Nm³", 1, 3), "F": ("Gas flow", "1000 Nm³/h", 1e-3, 1)}
-PANELS = [("T", "t"), ("x", "y"), ("w", "v"), ("fs", "fl"), ("p",), ("rho_b",), ("rho",), ("F",)]
-SHORT = {"T": "Gas temp.", "t": "Solid temp.", "fl": "Limestone"}
+    "rho": ("Gas density", "kg/Nm³", 1, 3), "F": ("Gas flow", "1000 Nm³/h", 1e-3, 1),
+    "R1": ("R1 ore + CO", "kmol/m³h", 1, 2), "R2": ("R2 coke + CO2", "kmol/m³h", 1, 2), "R3": ("R3 molten ore + C", "kmol/m³h", 1, 2),
+    "R4": ("R4 limestone", "kmol/m³h", 1, 3), "R5": ("R5 ore + H2", "kmol/m³h", 1, 2), "R6": ("R6 coke + H2O", "kmol/m³h", 1, 3)}
+PANELS = [("T", "t"), ("x", "y"), ("w", "v"), ("fs", "fl"), ("p",), ("rho_b",), ("rho",), ("F",),
+          ("R1",), ("R2",), ("R3",), ("R4",), ("R5", "R6")]
+SHORT = {"T": "Gas temp.", "t": "Solid temp.", "fl": "Limestone",
+         "R1": "R1", "R2": "R2", "R3": "R3", "R4": "R4", "R5": "R5", "R6": "R6"}
 
 
 @st.cache_data(show_spinner="Running the model...")
@@ -32,6 +37,11 @@ def run(furnace: str, model: str, overrides: str, kinetics: str):
     if model == "2D":
         return simulate2d(furnace, json.loads(overrides), json.loads(kinetics)).mean_profile()
     return simulate(furnace, json.loads(overrides), json.loads(kinetics))
+
+
+@st.cache_data(show_spinner="Running the model...")
+def run_1970(case: str, closure: str):
+    return yg.in_figure_units(yg.run_case(case, dz=0.04, closure=closure))
 
 
 def panels_figure(prof, points: dict) -> go.Figure:
@@ -43,7 +53,7 @@ def panels_figure(prof, points: dict) -> go.Figure:
     titles = [" · ".join(f'<span style="color:{colour(i)}"><b>{SHORT.get(k, VARS[k][0])}</b></span>'
                          for i, k in enumerate(p)) + f" [{VARS[p[0]][1]}]" for p in shown]
     fig = make_subplots(rows=rows, cols=cols, shared_yaxes=True, subplot_titles=titles, horizontal_spacing=0.03,
-                        vertical_spacing=0.13)
+                        vertical_spacing=0.26 / rows)
     for n, p in enumerate(shown):
         at = dict(row=n // cols + 1, col=n % cols + 1)
         for i, k in enumerate(p):
@@ -63,56 +73,86 @@ def panels_figure(prof, points: dict) -> go.Figure:
     return fig
 
 
-cfg = validation_settings()
-tol, cases = cfg["tolerance"], cfg["cases"]
+def comparison(prof, points: dict, furnace: str, two_d: bool = False, note: str = "") -> None:
+    """Graphs on the left, error table on the right."""
+    rows = sorted(assess(prof, furnace, points=points), key=lambda r: list(VARS).index(r["variable"]))
+    left, right = st.columns([1.5, 1], gap="medium")
+    with left:
+        one, combined = st.tabs(["Each variable", "All in one plot (layout of the journal)"])
+        with one:
+            st.caption("Line: this model. Circles: read from the journal.")
+            st.plotly_chart(panels_figure(prof, points), width="stretch", theme=None, config=CONFIG, key="val_panels")
+        with combined:
+            df = pd.DataFrame({k: np.asarray(v) for k, v in prof.data.items()})
+            show = [k for k, *_ in figure6.VARS if k in points and k in df]
+            st.plotly_chart(figure6.build(df, prof.meta, points, furnace, show, 820), width="stretch", key="val_all")
+    with right:
+        table = []
+        for r in rows:
+            name, unit, sc, dec = VARS[r["variable"]]
+            table.append({"Variable": f"{name} [{unit}]", "Error %": round(r["nrmse"], 1),
+                          "Typical error": f"{r['rmse'] * sc:.{dec}f}",
+                          "Largest error": f"{r['max_abs'] * sc:.{dec}f} at {r['z_max']:.0f} m",
+                          "% of range": round(r["nrmse_range"], 1), "Points": r["n"]})
+        st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", height=35 * len(table) + 38, column_config={
+            "Error %": st.column_config.NumberColumn(
+                format="%.1f", help="Typical error (RMSE) divided by the mean of the journal's values."),
+            "% of range": st.column_config.NumberColumn(
+                format="%.1f", help="Typical error divided by the span of the journal's curve. Stricter for curves that hardly "
+                                    "change, such as gas flow and H2.")})
+        st.caption("**Error %**: typical difference from the journal, relative to its mean value.")
+        if two_d:
+            st.caption("Gas density and flow are not compared in 2D.")
+        if note:
+            st.caption(note)
+        pts = pd.DataFrame([dict(variable=VARS[r["variable"]][0], unit=VARS[r["variable"]][1], depth_m=a,
+                                 journal=b * VARS[r["variable"]][2], model=m * VARS[r["variable"]][2])
+                            for r in rows for a, b, m in r["points"]])
+        st.download_button("Download the comparison (CSV)", pts.to_csv(index=False).encode(), "validation.csv", key="val_dl")
+
+
+def muchi_1967() -> None:
+    cases = validation_settings()["cases"]
+    c = st.columns([1.1, 1.7, 1.7], vertical_alignment="bottom")
+    furnace = c[0].selectbox("Furnace", list(cases), format_func=lambda f: cases[f]["label"], key="val_furnace")
+    model = c[1].radio("Model", ["1D", "2D"], horizontal=True, key="val_model",
+                       format_func={"1D": "1D (same type as the journal)",
+                                    "2D": "2D (used by the simulator), mean over the radius"}.get)
+    case = cases[furnace]
+    variants = [{"label": "Current model"}, *case.get("variants", [])]
+    variant = c[2].selectbox("Settings", variants, format_func=lambda v: v["label"], key=f"val_set_{furnace}",
+                             help="\n\n".join(["**Current model**: the settings of the simulator. " + case["note"],
+                                               *(f"**{v['label']}**: {v['note']}" for v in variants[1:])]))
+    over = {b: dict(v) for b, v in case["overrides"].items()}
+    for block, v in variant.get("overrides", {}).items():
+        over.setdefault(block, {}).update(v)
+    prof = run(furnace, model, json.dumps(over), json.dumps(variant.get("kinetics", {})))
+    if prof.meta.get("status", "ok") != "ok" or prof.meta.get("converged") is False:
+        st.error("The model run did not finish normally, so this comparison is not valid.")
+    comparison(prof, load_paper_points(furnace), furnace, model == "2D")
+    st.caption(f"Data: Muchi (1967), {case['data']}, Trans. ISIJ 7, 223. The journal's figure shows the result of Muchi's own "
+               "calculation, not measurements in the furnace. The void fraction (both furnaces) and the ore size (furnace A) were "
+               "calibrated to these figures, so furnace A is not a fully independent check.")
+
+
+def yagi_1970() -> None:
+    cases = yg.cases()["page"]
+    c = st.columns([1.1, 1.7, 1.7], vertical_alignment="bottom")
+    case = c[0].selectbox("Furnace", list(cases["cases"]), format_func=lambda k: cases["cases"][k]["label"], key="val70_case")
+    c[1].radio("Model", ["1D (same type as the journal)"], key="val70_model")
+    closure = c[2].selectbox("Top gas temperature set to match", list(cases["closures"]), format_func=cases["closures"].get,
+                             key="val70_closure", help=cases["note"])
+    prof = run_1970(case, closure)
+    if prof.meta["status"] != "ok":
+        st.warning(f"The calculation stops at {prof.z[-1]:.1f} m, because the gas overheats below the melting level. "
+                   "Only the part above is compared.")
+    comparison(prof, yg.page_points(case), "1970", note=cases["rates"])
+    st.caption(f"Data: Yagi & Muchi (1970), {cases['cases'][case]['data']}, Trans. ISIJ 10, 181. The journal's figures show the "
+               "result of the authors' own calculation, not measurements in the furnace.")
+
 
 st.markdown("#### Validation against the journal")
-c = st.columns([1.1, 1.7, 1.7], vertical_alignment="bottom")
-furnace = c[0].selectbox("Furnace", list(cases), format_func=lambda f: cases[f]["label"], key="val_furnace")
-model = c[1].radio("Model", ["1D", "2D"], horizontal=True, key="val_model",
-                   format_func={"1D": "1D (same type as the journal)", "2D": "2D (used by the simulator), mean over the radius"}.get)
-case = cases[furnace]
-variants = [{"label": "Current model"}, *case.get("variants", [])]
-variant = c[2].selectbox("Settings", variants, format_func=lambda v: v["label"], key=f"val_set_{furnace}",
-                         help="\n\n".join(["**Current model**: the settings of the simulator. " + case["note"],
-                                           *(f"**{v['label']}**: {v['note']}" for v in variants[1:])]))
-over = {b: dict(v) for b, v in case["overrides"].items()}
-for block, v in variant.get("overrides", {}).items():
-    over.setdefault(block, {}).update(v)
-prof = run(furnace, model, json.dumps(over), json.dumps(variant.get("kinetics", {})))
-points = load_paper_points(furnace)
-rows = assess(prof, furnace, tol)
-if prof.meta.get("status", "ok") != "ok" or prof.meta.get("converged") is False:
-    st.error("The model run did not finish normally, so this comparison is not valid.")
-
-left, right = st.columns([1.5, 1], gap="medium")
-with left:
-    one, combined = st.tabs(["Each variable", "All in one plot (layout of the journal)"])
-    with one:
-        st.caption("Line: this model. Circles: read from the journal.")
-        st.plotly_chart(panels_figure(prof, points), width="stretch", theme=None, config=CONFIG, key="val_panels")
-    with combined:
-        df = pd.DataFrame({k: np.asarray(v) for k, v in prof.data.items()})
-        show = [k for k, *_ in figure6.VARS if k in points and k in df]
-        st.plotly_chart(figure6.build(df, prof.meta, points, furnace, show, 820), width="stretch", key="val_all")
-with right:
-    table = []
-    for r in rows:
-        name, unit, sc, dec = VARS[r["variable"]]
-        table.append({"Variable": f"{name} [{unit}]", "Error %": round(r["nrmse"], 1),
-                      "Typical error": f"{r['rmse'] * sc:.{dec}f}", "Largest error": f"{r['max_abs'] * sc:.{dec}f} at {r['z_max']:.0f} m",
-                      "% of range": round(r["nrmse_range"], 1), "Points": r["n"]})
-    st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", height=35 * len(table) + 38,
-                 column_config={"Error %": st.column_config.NumberColumn(format="%.1f", help="Typical error (RMSE) divided by the mean of the journal's values."),
-                                "% of range": st.column_config.NumberColumn(format="%.1f", help=(
-                                    "Typical error divided by the span of the journal's curve. Stricter for curves that hardly "
-                                    "change, such as gas flow and H2."))})
-    st.caption("**Error %**: typical difference from the journal, relative to its mean value.")
-    if model == "2D":
-        st.caption("Gas density and flow are not compared in 2D.")
-    pts = pd.DataFrame([dict(variable=VARS[r["variable"]][0], unit=VARS[r["variable"]][1], depth_m=a, journal=b * VARS[r["variable"]][2],
-                             model=m * VARS[r["variable"]][2]) for r in rows for a, b, m in r["points"]])
-    st.download_button("Download the comparison (CSV)", pts.to_csv(index=False).encode(), "validation.csv", key="val_dl")
-st.caption(f"Data: Muchi (1967), {case['data']}, Trans. ISIJ 7, 223. The journal's figure shows the result of Muchi's own calculation, "
-           "not measurements in the furnace. The void fraction (both furnaces) and the ore size (furnace A) were "
-           "calibrated to these figures, so furnace A is not a fully independent check.")
+PAGES = {"Muchi (1967)": muchi_1967, "Yagi & Muchi (1970)": yagi_1970}
+paper = st.segmented_control("Journal", list(PAGES), default="Muchi (1967)", required=True, key="val_paper",
+                             label_visibility="collapsed")
+PAGES[paper]()

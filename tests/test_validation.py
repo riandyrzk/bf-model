@@ -53,11 +53,21 @@ def test_ore_diameter_null_is_mean_diameter_and_previous_settings_fit_worse():
     assert not r["fs"]["ok"]
 
 
-def test_yagi1970_rate_supports_the_new_settings(monkeypatch):
-    """R1 on the 1970 profiles: printed T^2 with the 2.1 cm ore fits better than the settings of that validation."""
+def test_yagi1970_rate_does_not_decide_the_ore_size():
+    """R1 on the 1970 profiles: T^2 with 2.1 cm ore fits as well as T^1.78 with the mean size, T^2 with the mean size does not."""
     from bfmodel import yagi1970 as yg
-    old = yg.r1_on_paper_profiles(True)["mae"]
-    c = yg.cases()
-    c["reduction_settings"]["d_ore"] = 2.1e-2
-    monkeypatch.setattr(yg, "cases", lambda: c)
-    assert yg.r1_on_paper_profiles(True, 2.0)["mae"] < old
+    old, new = yg.r1_on_paper_profiles(True)["mae"], yg.r1_on_paper_profiles(True, 2.0, d_ore=2.1e-2)["mae"]
+    assert old < 0.5 and new < 0.5 and abs(new - old) < 0.05
+    assert yg.r1_on_paper_profiles(True, 2.0)["mae"] > 1.2
+
+
+@pytest.mark.parametrize("case", ["eta30_eq12", "eta42_eq12", "D"])
+def test_page_1970(case, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.syspath_prepend(str(APP))
+    at = AppTest.from_file(str(APP / "validation.py"), default_timeout=90)
+    at.session_state["val_paper"], at.session_state["val70_case"] = "Yagi & Muchi (1970)", case
+    at.run()
+    assert not at.exception and not at.error
+    assert bool(at.warning) == (case == "eta42_eq12")       # this run stops below the melting level
+    assert len(at.dataframe[0].value) >= 8

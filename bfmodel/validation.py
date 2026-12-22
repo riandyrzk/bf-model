@@ -27,10 +27,13 @@ def load_paper_points(furnace: str) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     return {k: (np.array([a for a, _ in v]), np.array([b for _, b in v])) for k, v in pts.items()}
 
 
-def compare(profile, furnace: str) -> list[dict]:
-    """Per-variable error table: mean absolute error between model and paper points."""
+def compare(profile, furnace: str, points: dict | None = None) -> list[dict]:
+    """Per-variable error table: mean absolute error between model and paper points.
+
+    points: {variable: (z, value)}; default = the points of Muchi (1967) for this furnace.
+    """
     out = []
-    for var, (z, val) in load_paper_points(furnace).items():
+    for var, (z, val) in (load_paper_points(furnace) if points is None else points).items():
         if var not in profile.data:
             continue
         inside = z <= profile.z[-1] + 0.15          # no comparison below the end of the model
@@ -58,14 +61,14 @@ def validation_settings() -> dict:
     return load_yaml(DATA_DIR / "validation.yaml")
 
 
-def assess(profile, furnace: str, tol: dict | None = None) -> list[dict]:
+def assess(profile, furnace: str, tol: dict | None = None, points: dict | None = None) -> list[dict]:
     """``compare`` plus nrmse (RMSE / mean of the paper's points, %), nrmse_range (RMSE / range, %), grade and verdict.
 
     ok is True / False, or None where there are too few points to judge.
     """
     tol = tol or validation_settings()["tolerance"]
     out = []
-    for r in compare(profile, furnace):
+    for r in compare(profile, furnace, points):
         val = np.array([b for _, b, _ in r["points"]])
         mean, span = float(np.mean(np.abs(val))), float(np.ptp(val))
         n = 100 * r["rmse"] / mean if mean else float("inf")

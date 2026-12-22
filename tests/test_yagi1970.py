@@ -42,9 +42,9 @@ def test_r1_needs_actual_pressure():
 
 
 def test_furnace_profiles(run30):
-    err = {r["variable"]: r["mae"] for r in yg.compare(run30, "5", "eta30_eq12")}
-    assert err["fs"] < 0.06 and err["R1"] < 0.8
-    assert {r["variable"]: r["mae"] for r in yg.compare(run30, "2", "eta30_eq12")}["w"] < 0.006
+    assert {r["variable"]: r["mae"] for r in yg.compare(run30, "5", "eta30_eq12")}["R1"] < 0.8
+    err = {r["variable"]: r["mae"] for r in yg.compare(run30, "2", "eta30_eq12")}
+    assert err["fs"] < 0.06 and err["w"] < 0.006 and err["x"] < 0.01 and err["y"] < 0.01
 
 
 def test_kinetic_shift_conserves_elements(run30):
