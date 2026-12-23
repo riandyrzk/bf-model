@@ -317,7 +317,7 @@ def yagi_1982() -> None:
         st.caption("**Error %**: typical difference from the journal, relative to its mean value. For pressure: relative to the mean "
                    "pressure drop from the top of the bed.")
         st.caption("This is the journal's own model: gas flow through each ore and coke layer, with heat exchange and without "
-                   "reactions. The simulator does not use it yet.")
+                   "reactions. In the simulator its layers are an option (Across the radius).")
         out = [dict(variable=v, r_m=a, z_m=b, journal=q, model=m) for v, p in run_1982(case)[3].items()
                for (a, b, q), m in zip(p, run_1982(case)[4][v])]
         st.download_button("Download the comparison (CSV)", pd.DataFrame(out).to_csv(index=False).encode(), "validation_1982.csv", key="val82_dl")
