@@ -131,6 +131,19 @@ with left, st.container(border=True, height=760, key="p_in"):
         race = st.checkbox("Gas enters only near the wall (raceway 1.35 m)", key=rk,
                            help="Depth measured at Baosteel No. 3 BF: Wei & Chen, ISIJ Int. 55 (2015) 586. "
                                 "Off: gas enters over the whole section, as in Muchi (1967).")
+        lk = pre + "layers"
+        st.session_state.setdefault(lk, False)
+        layered = st.checkbox("Gas flows through ore and coke layers", key=lk,
+                              help="Layered bed and cohesive zone of Yagi et al., Trans. ISIJ 22 (1982) 884, with the reactions of "
+                                   "Muchi (1967). Best used together with the raceway. Off: one mixed bed, as in Muchi (1967), "
+                                   "which fits that journal better.")
+        angles = None
+        if layered:
+            c = st.columns(2)
+            angles = {k: num(c[i], f"ang_{k}", f"{lab} angle (°)", v, 0, 45, 1, "%.0f",
+                             help="Slope of the layer surface at the stock line. The larger the ore angle against the coke "
+                                  "angle, the less ore in the centre. Start values: Yagi et al. (1982), Table 3.")
+                      for i, (k, lab, v) in enumerate([("ore", "Ore", 35.0), ("coke", "Coke", 30.0)])}
 
 # ----------------------------------------------------------------------------- model
 settings = {}
@@ -138,6 +151,8 @@ if len(set(rel)) > 1:
     settings["ore_profile"] = {"r": [0.0, 0.5, 1.0], "rel": rel}
 if race:
     settings["raceway_depth"] = 1.35
+if layered:
+    settings.update(gas_flow="layers", layer_angles=angles)
 error = None
 try:
     over = model_overrides(case0, inp)
@@ -177,8 +192,9 @@ with mid, st.container(border=True, height=760, key="p_mid"):
     view = st.segmented_control("View", views, key="in_view", label_visibility="collapsed", required=True)
     if view == "Layers":
         st.iframe(build_html(payload(case, f), compact=600), height=650)
-        st.caption("Layer heights follow the charge. Layers are a drawing: the model calculates with a mixed bed. "
-                   "Colours follow the solid temperature.")
+        st.caption("Layer heights follow the charge. " + (
+                       "The model calculates with layers too, but sloping ones; the drawing shows them flat. " if layered else
+                       "Layers are a drawing: the model calculates with a mixed bed. ") + "Colours follow the solid temperature.")
     else:
         notes = dict(charge=f"Charge<br>{charge:,.0f} t/h",
                      gas=f"Top gas {tg['T'] - K0:.0f} °C<br>CO {100 * tg['x']:.1f} %, CO2 {100 * tg['y']:.1f} %",

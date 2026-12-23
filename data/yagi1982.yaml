@@ -1,0 +1,67 @@
+# J. Yagi, K. Takeda and Y. Omori, "Two-dimensional Simulation on the Gas Flow and Heat Transfer in the Blast Furnace",
+# Trans. ISIJ 22 (1982) 884-892. Used by bfmodel/yagi1982.py. `# ASSUMED` = not printed in the paper.
+
+furnace:                      # Fig. 1 [m], z upward from the hearth bottom
+  profile: [[0.0, 6.7], [6.8, 6.7], [10.7, 7.3], [13.8, 7.3], [31.9, 4.75], [33.9, 4.75]]   # [z, radius]; bosh bottom as drawn in Fig. 2 (Fig. 1 prints 6.07)
+  z_centre: 30.05             # bed surface on the axis, Figs. 2 and 8
+
+operation:                    # Table 1
+  ore_charge: 1.152e5         # sinter [kg/charge]
+  coke_charge: 0.277e5        # coke [kg/charge]
+  charges: 1.395e-3           # number of charges [1/s]
+  P_top: 0.167e6              # [Pa] printed in Figs. 4, 8 and 9 (Table 1 prints 0.275 MPa)
+  T_top: 386.0                # top gas [K]
+  T_solid_in: 298.0           # charged burden [K]                                            # ASSUMED
+  T_gas_in: 1800.0            # gas at the tuyeres [K]: just above the highest isotherm (1795 K) of Figs. 8-9   # ASSUMED
+
+layers:                       # Table 2: particle diameter [m], shape factor, voidage
+  ore: {d: 0.0214, phi: 0.84, void: 0.36}
+  coke: {d: 0.0477, phi: 0.90, void: 0.45}
+  cohesive: {d: 0.0214, phi: 0.84, void: 0.10}
+  raceway: {d: 0.0477, phi: 0.90, void: 0.80}
+angles: {coke: 30.0, ore: 35.0, z_equal: 18.0, z_flat: 10.0}     # surface angles [deg], Table 3 cases 3-8; levels from Sec. III
+
+size_distribution:            # Fig. 6, traced: dimensionless radius and diameter [cm]
+  A:
+    r: [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95]
+    coke: [9.00, 8.32, 7.64, 6.93, 6.24, 5.55, 4.86, 4.18, 3.50, 2.84]
+    ore: [3.95, 3.63, 3.13, 2.83, 2.53, 2.25, 2.06, 1.96, 1.88, 1.81]
+  B:
+    r: [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95]
+    coke: [8.20, 6.85, 5.80, 5.10, 4.62, 4.48, 4.45, 4.55, 4.66, 4.74]
+    ore: [2.32, 2.32, 2.28, 2.22, 2.05, 1.88, 1.84, 1.93, 2.07, 2.47]
+
+meshes:                       # traced from the element drawings
+  fig2:                       # Case (4)
+    V_ore: 62.0               # layer volumes [m3]
+    V_coke: 62.0
+    raceway: {z: [4.56, 5.88], columns: 4}
+    cohesive:                 # layer number (1 = ore layer at the top): first and last column (1 = axis)
+      {25: [1, 2], 27: [2, 3], 29: [3, 4], 31: [4, 5], 33: [5, 6], 35: [6, 7], 37: [7, 8], 39: [8, 9], 41: [8, 10], 43: [9, 10], 45: [10, 10]}
+  fig8:                       # Figs. 8 and 9
+    V_ore: 62.0
+    V_coke: 57.0
+    raceway: {z: [5.25, 6.60], columns: 3}   # three layers high as drawn (there 5.54-6.72)
+    dead_zone: 8.6            # no solid flow below the line from this height on the axis to the foot of the raceway [m], from Figs. 8(F)-9(F)
+    cohesive:
+      {25: [1, 1], 27: [2, 3], 29: [3, 4], 31: [3, 5], 33: [4, 6], 35: [4, 7], 37: [5, 8], 39: [5, 9], 41: [6, 9], 43: [6, 9],
+       45: [7, 10], 47: [7, 10], 49: [7, 10], 51: [9, 10]}
+
+gas:
+  ergun_heat: component       # Figs. 8-9: Ergun per component as in cases 3-6 (Table 3), or vector (cases 2, 7, 8); not stated  # ASSUMED
+  W: 205.0                    # gas flow [kg/s]  # ASSUMED: fitted to Fig. 4 only; Table 1 prints 93.75 Nm3/s of blast = 121 kg/s
+  CO: 0.35                    # for the specific heat of the gas, rest N2                                      # ASSUMED
+  M: 28.0                     # molar mass [g/mol]                                                            # ASSUMED
+
+heat:                         # none of these is printed in the paper
+  exchange: 0.18              # factor on the gas-solid heat transfer of Ranz (Nu = 2 + 0.6 Re^0.5 Pr^(1/3))     # ASSUMED: fitted to Fig. 8
+  cs_factor: 1.18             # factor on the heat capacity of the burden, Muchi (1967) Eq. (79)              # ASSUMED: fitted to Fig. 8
+  Cs: {a: 0.1897, b: 3.147e-5}   # Muchi (1967) Eq. (79) [kcal/kg K]
+  k_solid: 1.5                # effective conductivity of the bed [W/m K]; 0.5 to 15 changes the errors by at most 1 K   # ASSUMED
+  h_wall: 0.0                 # heat loss coefficient at the wall [W/m2 K]                                      # ASSUMED
+  T_ambient: 300.0            # [K], used only with h_wall
+
+views:                        # page Validation
+  "4": {label: "Gas flow only (Figs. 4-5)", figure: F4}
+  A: {label: "Gas flow and heat, size distribution A (Fig. 8)", figure: F8}
+  B: {label: "Gas flow and heat, size distribution B (Fig. 9)", figure: F9}

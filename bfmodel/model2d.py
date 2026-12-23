@@ -60,12 +60,22 @@ DEFAULTS_2D = dict(
     layered_voids=False,  # True: ore and coke layers with their own void and size (Dong et al. 2010, Table V)
     cz_softening=False,   # True (with layered_voids): ore layers lose void/size in the cohesive zone (Dong 2010);
                           # EXPERIMENTAL: strong feedback, may not converge, raises the pressure drop
+    gas_flow="mixed",     # "mixed": one bed with the calibrated void (Muchi 1967); "layers": sloping ore and coke layers and a
+                          # cohesive zone with the properties of Yagi et al., Trans. ISIJ 22 (1982) 884, see LAYERS_1982
+    layer_angles=None,    # {"ore": deg, "coke": deg}: surface angles at the stock line; they set the radial ore share
+    layers={},            # changes to LAYERS_1982. "layers" replaces layered_voids and cz_softening
     raceway_depth=None,   # m: gas enters only through the annulus R1 - depth .. R1 at tuyere level (raceway);
                           # None = whole cross-section (as in Muchi's 1D model). Measured depth: 1.35 m
                           # (1.05-1.65 m), Wei & Chen, ISIJ Int. 55 (2015) 586 (Baosteel No. 3 BF)
     descent_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},  # relative burden descent velocity vs r/R
     gas_T_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},    # relative gas T at tuyere level vs r/R
 )
+
+LAYERS_1982 = dict(       # Yagi, Takeda & Omori (1982): Table 2 and Sec. III
+    void_ore=0.36, void_coke=0.45, void_cohesive=0.10, phi_ore=0.84, phi_coke=0.90,
+    f_equal=0.50, f_flat=0.83,       # share of the height at which both slopes are equal / the layers are flat (18 and 10 m there)
+    t_soft=1473.0,                   # K, start of the cohesive zone (Dong et al. 2010); it ends at t_melt
+    relax=0.05)                      # per iteration, for the permeability
 
 VARS = ["T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "G", "Nz", "Nr",
         "R1", "R2", "R3", "R4", "R5", "R6", "R7", "q3", "q4", "melted"]
@@ -131,6 +141,8 @@ class Furnace2D:
         s.update(case.get("model2d", {}) or {})
         s.update(settings or {})
         self.s = s
+        if s["gas_flow"] not in ("mixed", "layers"):
+            raise ValueError(f'gas_flow must be "mixed" or "layers", not {s["gas_flow"]!r}')
         self.m1 = Furnace1D(case, kin)          # shared constants: env, psi, U, top state
         self.geo = ShaftGeometry.from_dict(case["geometry"])
         self.opts = self.m1.opts
@@ -144,6 +156,8 @@ class Furnace2D:
         phiC = bu["vol_frac_coke"]
         phiO = 1.0 - phiC - phiL
         m = _profile(s["ore_profile"], self.xi_c)
+        if s["layer_angles"]:
+            m = m * self._ore_share_from_angles(phiO + phiL)
         # a column with no ore at all (central coke) would divide by zero in the conversion;
         # keep 1 % of the mean ore share there (numerical floor, recorded in the README)
         m = np.maximum(m, 0.01)
@@ -158,6 +172,9 @@ class Furnace2D:
         rho_b0_j = rho_coke_bulk * phiC_j / phiC + (op["rho_b0"] - rho_coke_bulk) * m
         self.m_ore, self.dp_j, self.phiC_j = m, dp_j, phiC_j
         self._layer_factors(d_ore, bu["dc"], phiO * m, phiC_j, phiL, phiO, phiC, void, bu["dp"])
+        self._lay = {**LAYERS_1982, **s["layers"]}
+        self._lay_d = (d_ore, bu["dc"], phiO * m + phiL)           # sizes and ore-layer share of the bed volume
+        self._lay_K = None
         self.env = []
         for j in range(nr):
             e = dict(self.m1.env)
@@ -458,9 +475,67 @@ class Furnace2D:
         self.fa_r, self.fb_r = ar / self._az0 * self._corr_a, br / self._bz0 * self._corr_b
         self.eps_layers = dict(ore=e_o, coke=e_c, d_ore=d_ore, d_coke=d_coke)
 
+    def _ore_share_from_angles(self, fo: float) -> np.ndarray:
+        """Relative ore share of each column when ore and coke are charged with different surface angles.
+
+        A steeper ore surface makes the ore layer thin in the centre and thick at the wall (Yagi et al. 1982, case 3).
+        Layer thickness at radius r: mean +/- (tan a_ore - tan a_coke) (r - 2 R / 3)."""
+        a = self.s["layer_angles"]
+        ch = self.case.get("charge")
+        if not ch:
+            raise ValueError("layer_angles needs the `charge:` block (volumes per charge) of the furnace file")
+        R = self.Rf[0]
+        h = sum(float(q["vol"]) for q in ch["materials"].values()) / (math.pi * R ** 2)       # one ore + coke pair [m]
+        d = (math.tan(math.radians(a["ore"])) - math.tan(math.radians(a["coke"]))) * R * (self.xi_c - 2.0 / 3.0)
+        share = fo + d / h
+        if np.any(share < 0.02) or np.any(share > 0.95):
+            raise ValueError("with these layer angles the ore or coke layer vanishes at some radius; bring the two angles closer")
+        return share / fo
+
+    def _layer_slope(self) -> np.ndarray:
+        """tan of the slope of the layers in every row; they rise towards the wall and flatten on the way down."""
+        a = self.s["layer_angles"] or {"ore": 0.0, "coke": 0.0}
+        q, low, mean = self._lay, min(a.values()), (a["ore"] + a["coke"]) / 2
+        f = self.zc / self.geo.H
+        return np.tan(np.radians(np.interp(f, [0.0, q["f_equal"], q["f_flat"]], [mean, low, 0.0])))
+
+    def _ergun_layers(self, st: dict, rho: np.ndarray):
+        """Permeability of the layered bed: (vertical, radial, cross) [kg/m2 hr per kgf/m3], gas_flow = "layers".
+
+        Ergun equation in each layer; across the layers the resistances add up, along them the permeabilities do.
+        The layers are thinner than the furnace is wide, so the bed acts as one anisotropic medium turned by the slope."""
+        q = self._lay
+        d_o, d_c, fo = self._lay_d
+        T, p, t = st["T"], st["p"], st["t"]
+        rho_act = rho * (pr.T_STD / T) * (p / pr.P_STD)
+        mu = pr.viscosity(T)
+        s = self._layer_slope()[:, None]
+        cos, sin = 1 / np.sqrt(1 + s * s), s / np.sqrt(1 + s * s)
+        Gz, Gr = rho * st["Nz"], rho * st["Nr"]
+        Gn, Gt = np.abs(Gz * cos - Gr * sin), np.abs(Gz * sin + Gr * cos)      # mean flow across and along the layers
+        sh = np.clip((t - q["t_soft"]) / max(self.t_melt - q["t_soft"], 1e-6), 0.0, 1.0)
+        fo = np.broadcast_to(fo[None, :], t.shape) * (1.0 - self._melt_fraction(t))              # molten: coke only
+        eo = q["void_ore"] + (q["void_cohesive"] - q["void_ore"]) * sh
+
+        def ab(e, d):
+            return (150.0 * (1 - e) ** 2 * mu / (pr.GC * e ** 3 * d ** 2 * rho_act), 1.75 * (1 - e) / (pr.GC * e ** 3 * d * rho_act))
+        (ao, bo), (ac, bc) = ab(eo, d_o * q["phi_ore"]), ab(q["void_coke"], d_c * q["phi_coke"])
+        prev = self._lay_K
+        # flow along the layers: the same pressure gradient in both, so the coke carries more of it
+        ko, kc = (1.0 / (ao + bo * np.hypot(Gn, Gt)), 1.0 / (ac + bc * np.hypot(Gn, Gt))) if prev is None else prev[2:]
+        kt = fo * ko + (1 - fo) * kc
+        ko, kc = 1.0 / (ao + bo * np.hypot(Gn, Gt * ko / kt)), 1.0 / (ac + bc * np.hypot(Gn, Gt * kc / kt))
+        new = [1.0 / (fo / ko + (1 - fo) / kc), fo * ko + (1 - fo) * kc, ko, kc]
+        if prev is not None:
+            w = q["relax"]
+            new = [a ** (1 - w) * b ** w for a, b in zip(prev, new)]
+        self._lay_K = new
+        kn_, kt = new[:2]
+        return kn_ * cos ** 2 + kt * sin ** 2, kn_ * sin ** 2 + kt * cos ** 2, (kt - kn_) * sin * cos
+
     def _ergun(self, st: dict, rho: np.ndarray):
         """Cell permeability K [kg/m2 hr per kgf/m3]: G = K |grad p| (Eq. 74 in vector form).
-        Returns (K for vertical flow, K for radial flow); equal unless layered_voids is on."""
+        Returns (K for vertical flow, K for radial flow); equal unless layered_voids is on. gas_flow = "mixed" only."""
         eps = self.void
         dp = self.dp_j[None, :]
         T, p = st["T"], st["p"]
@@ -498,12 +573,31 @@ class Furnace2D:
         return az / self._az0 * ca, bz / self._bz0 * cb, ar / self._az0 * ca, br / self._bz0 * cb
 
     # ------------------------------------------------------------------ transport solves
+    def _gradients(self):
+        """Sparse d/dz (downward) and d/dr at the cell centres; one-sided at the edges."""
+        if getattr(self, "_grad", None) is None:
+            nz, nr, idx = self.nz, self.nr, self.idx
+
+            def diff(lo, hi, h):
+                i = np.r_[np.arange(self.N), np.arange(self.N)]
+                return sp.csr_matrix((np.r_[1 / h, -1 / h], (i, np.r_[hi.ravel(), lo.ravel()])), shape=(self.N, self.N))
+            k, j = np.arange(nz), np.arange(nr)
+            z0, z1, r0, r1 = np.maximum(k - 1, 0), np.minimum(k + 1, nz - 1), np.maximum(j - 1, 0), np.minimum(j + 1, nr - 1)
+            hz = np.repeat(((z1 - z0) * self.dz)[:, None], nr, axis=1).ravel()
+            hr = ((self.xi_c[r1] - self.xi_c[r0])[None, :] * self.Rc[:, None]).ravel()
+            self._grad = diff(idx[z0], idx[z1], hz), diff(idx[:, r0], idx[:, r1], hr)
+        return self._grad
+
     def _flow(self, st: dict, S_tot: np.ndarray):
         """Pressure and molar gas flow. Total moles conserved per cell; Ergun in vector form.
         Bottom: uniform pressure p_b (unknown) with the total inflow fixed; top: p = p_top."""
         nz, nr, N = self.nz, self.nr, self.N
         rho = pr.gas_density_std(st["y"], st["w"], st["v"])
-        Kz, Kr = self._ergun(st, rho)
+        Kx = None
+        if self.s["gas_flow"] == "layers":
+            Kz, Kr, Kx = self._ergun_layers(st, rho)
+        else:
+            Kz, Kr = self._ergun(st, rho)
         Km = (Kz / rho).ravel()                             # molar permeability, vertical
         Kmr = (Kr / rho).ravel()                            # molar permeability, radial
         hm = lambda a, b: 2 * a * b / (a + b)               # noqa: E731
@@ -529,12 +623,27 @@ class Furnace2D:
         add(np.full(nr, N), bot, -Tb), add(np.array([N]), np.array([N]), np.array([Tb.sum()]))
         b[:N] += 22.4 * (self.V * S_tot).ravel()
         b[N] = self.gas_in["F"]
+        cross = None
+        if Kx is not None and np.any(Kx) and nr > 1:
+            # sloping layers: a pressure gradient along r also drives gas along z, and the other way round
+            Dz, Dr = self._gradients()
+            X = sp.diags((Kx / rho).ravel())
+            one = lambda i: sp.csr_matrix((np.full(len(i), 0.5), (np.arange(len(i)), i)), shape=(len(i), N))      # noqa: E731
+            Fv = sp.diags(self.Ah[1:-1].ravel()) @ (one(u) + one(l)) @ (-X @ Dr)        # upward through the vertical faces
+            Fr = sp.diags(self.Ar.ravel()) @ (one(rI) + one(rO)) @ (X @ Dz)             # outward (z counts downward)
+            cross = (Fv, Fr)
         A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(N + 1, N + 1))
+        if cross is not None:
+            inc = lambda out, into: 2 * (one(out) - one(into)).T                         # noqa: E731
+            C = (inc(l, u) @ Fv + inc(rI, rO) @ Fr).tocsr()
+            C.resize(N + 1, N + 1)
+            A = A + C
         sol = spla.spsolve(A, b)
         p, pb = sol[:N], sol[N]
+        cv, cr = (cross[0] @ p, cross[1] @ p) if cross else (0.0, 0.0)
         flows = dict(
-            v=Tv * (p[l] - p[u]),             # upward, lower -> upper cell
-            r=Tr * (p[rI] - p[rO]),           # outward, inner -> outer
+            v=Tv * (p[l] - p[u]) + cv,        # upward, lower -> upper cell
+            r=Tr * (p[rI] - p[rO]) + cr,      # outward, inner -> outer
             top=Tt * (p[top] - self.p_top),   # out of the top
             bot=Tb * (pb - p[bot]),           # in at the bottom
         )

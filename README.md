@@ -18,13 +18,14 @@ python scripts/run_case_2d.py A         # 2D model: CSV per cell + maps in resul
 python scripts/run_combined.py            # combined panels for A and D (temperature, m, gas, iron phases) in results/
 python scripts/run_mass_balance.py A     # mass balance: tables (CSV) + Sankey/pies (HTML) in results/
 python scripts/validate_yagi1970.py      # stage-by-stage check against Yagi & Muchi (1970)
+python scripts/validate_yagi1982.py      # 2D gas flow and heat transfer against Yagi et al. (1982)
 python -m pytest -q tests               # checks
 ```
 
 **The app has three pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
 pellet, coke and limestone, blast with its temperature, added oxygen, PCI and oil, furnace size, radial burden), middle the 2D furnace (layers, solid and
 gas temperature, gas utilisation, reduction, zones), right the results (key figures, height profiles, mass and heat
-balance). It starts from the *Base case*, which you change freely. *Validation* compares the model with Muchi (1967) and Yagi & Muchi (1970),
+balance). It starts from the *Base case*, which you change freely. *Validation* compares the model with Muchi (1967), Yagi & Muchi (1970) and Yagi et al. (1982),
 variable by variable, with the error (see below). *Details* has every slider and model option and the
 reaction checks; it has its own inputs.
 
@@ -72,7 +73,7 @@ bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
 app/streamlit_app.py     interactive app: menu with the three pages below
 app/simple.py            page Model: inputs, 2D furnace and results on one screen; app/furnacefig.py its figures
-app/validation.py        page Validation: model against the two journals, error per variable (data/validation.yaml, data/yagi1970.yaml)
+app/validation.py        page Validation: model against the journals, error per variable (data/validation.yaml, data/yagi1970.yaml, data/yagi1970b.yaml, data/yagi1982.yaml)
 app/details.py           page Details: all sliders and options (app/tab2d.py: the 2D tab)
 bfmodel/operating.py     plant inputs (t/h, blast) -> model parameters
 bfmodel/heatbalance.py   heat balance of a 2D result
@@ -265,6 +266,10 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Raceway (option, off by default) | gas enters at tuyere level only through the annulus R1 - d_R .. R1, d_R = 1.35 m; same composition and 2200 K | d_R measured 1.35 m (1.05-1.65 m) with a blowpipe antenna at Baosteel No. 3 BF: Wei & Chen, ISIJ Int. 55 (2015) 586-591; model values 1.66-1.69 m for a 2500 m3 BF: Tang et al., ISIJ Int. 62 (2022) 477-486. Raceway shape, flame temperature (Muchi Eq. 91) and deadman are not modelled |
 | Ore and coke layers (option `layered_voids`, off by default) | layer voids from Dong, Yu, Chew, Zulli, Metall. Mater. Trans. B 41 (2010) 330, Table V: ore 0.403(100 d_ore)^0.14 = 0.45, coke 0.153 log10(d_coke) + 0.724 = 0.53 (A); layers in series for vertical flow, in parallel for radial flow | Only the radial distribution comes from the layers: factors are normalised by the uniform burden, so the calibrated void 0.30 and the A/D validation stay. log taken as log10 (ln gives an impossible 0.25 for coke) |
 | Cohesive-zone softening (option `cz_softening`, experimental) | in the CZ the ore-layer void falls to 20 % and size to 40 % (Dong et al. 2010), linear in Sh* (assumed); molten ore leaves coke only; layer temperature relaxed (0.1 per iteration) | Strong feedback: for A uniform it converges in ~760 iterations but the tuyere pressure becomes 5.2 kg/cm2 (paper 2.96), so the calibrated void would have to change; with a radial burden it may not converge |
+| Layered gas flow (option `gas_flow="layers"`, off by default) | Ergun equation in each layer with the sizes of the case and the voids and shape factors of Yagi et al. (1982), Table 2: ore 0.36 / 0.84, coke 0.45 / 0.90, cohesive 0.10. Resistances add up across the layers, permeabilities along them; the result is one bed whose easy direction follows the slope. Replaces the calibrated void 0.30 | Yagi et al. calculate every layer with finite elements. The simplification was checked against that model: see *Layered gas flow with the reactions*. Nothing fitted |
+| Layer slope and radial ore share (option `layer_angles`) | ore 35 deg, coke 30 deg at the stock line (Yagi et al. 1982, Table 3); equal slopes from 50 % of the height, flat from 83 % (their 18 and 10 m). Layer thickness at the stock line gives the ore share: A 0.53 of the mean on the axis, 1.21 at the wall | Muchi (1967) gives no angles. Each column keeps its ore share on the way down (plug flow); in Yagi et al. the thickness evens out where the slopes become equal, so the simulator sends up to 15 % more gas to the axis of the lower shaft |
+| Cohesive zone in the layered flow | void of the ore layers falls linearly from 0.36 at 1473 K to 0.10 at the melting point, then coke only | End values: Yagi et al. (1982); temperatures: Dong et al. (2010). Yagi et al. prescribe the place of the cohesive layers, here it follows from the temperature. The linear course is assumed |
+| Permeability of the layered flow | 5 % of the change taken over per iteration | the cohesive zone and the temperature feed back on each other (numerical) |
 | Ore share floor | at least 1 % of the mean ore share in every column | a column with no ore divides by zero in the conversion (numerical) |
 | Sh* versus temperature | linear, Sh* = 0 at 1473 K and 1 at 1673 K | Dong et al. state a linear relation (their Fig. 9a) but print no equation: the end points are assumed |
 | Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions |
@@ -617,6 +622,55 @@ of the 2D model on Figs. 6-7, and CO / CO2 in the dry top gas; the plant observe
 | 7 | Curves traced from the 300 dpi scan, about 1 % of the axis; where dashed curves cross others, up to about 3 % | |
 | 8 | Not compared: pre-reduced ore (Figs. 10-11) and the parameter studies (Figs. 12-17) | the 2D model has no pre-reduction of the charge yet |
 
+## Validation against Yagi, Takeda & Omori (1982), 2D gas flow and heat transfer (Dec 23, 2026)
+
+J. Yagi, K. Takeda, Y. Omori, *Two-dimensional Simulation on the Gas Flow and Heat Transfer in the Blast Furnace*,
+Trans. ISIJ 22 (1982) 884-892. A different furnace (hearth 13.4 m, 99.97 kg/s of pig iron) and a different kind of model: the gas flows
+through every single ore and coke layer, solved with finite elements, together with the heat exchange with the burden. There are
+**no reactions** in it. App: page *Validation*, fourth tab. Data and settings: `data/yagi1982.yaml`; code:
+`bfmodel/yagi1982.py`; errors: `python scripts/validate_yagi1982.py` (seconds). The simulator uses its layers as an option, see
+*Layered gas flow with the reactions*.
+
+![Yagi et al. 1982, Fig. 9](docs/figures/app_validation_1982.png)
+
+**Method.** The paper's model was rebuilt: multi-dimensional Ergun equation (Eqs. 1-12), potential flow of the burden (Eqs. 19-20), heat
+balances of gas and burden (Eqs. 13-16), layers of constant volume whose slope flattens on the way down (Sec. III), the cohesive layers
+and raceway of Figs. 2 and 8, and the size and voidage distributions of Figs. 6-7 (Eqs. 21-22).
+
+Error = RMSE / mean of the journal's values at 805 points on its contour lines (plus Fig. 5); pressure: RMSE / mean drop from the top.
+
+| Figure | Pressure | Gas flow | Gas temperature | Burden temperature | Role |
+|---|---|---|---|---|---|
+| 4 | 1.7 % | not printed | - | - | gas flow rate **fitted** here |
+| 5, wall (case 4) | 1.8 % | - | - | - | same case as Fig. 4, not used in the fit |
+| 8, size distribution A | 12.4 % | 6.0 % | 3.7 % (44 K) | 4.5 % (47 K) | two heat values **fitted** to its temperatures |
+| 9, size distribution B | 24.4 % | 5.3 % | 6.8 % (80 K) | 8.0 % (85 K) | **independent check**, nothing fitted |
+
+- Fig. 9 comes out about 60 K too hot on average.
+- Confirmed without fitting: vector instead of component Ergun equation raises the pressure drop by 7 kPa (paper: about 10 kPa); steeper
+  ore layers send more gas to the centre (case 3); cohesive layers that do not touch the wall lower the pressure (case 5); layer
+  numbers of shaft, belly and bosh in Fig. 5.
+- **Weak point: pressure in Figs. 8-9 is too high**, by 2.4 and 5.5 kPa on average. The flow rate that fits Fig. 4 is also right for the
+  gas flow in Figs. 8-9, so the resistance or the gas density used there must differ. Not found in the paper.
+- With all three values unfitted in the heat part (Ranz equation, Muchi's specific heat) the temperature errors are 36-56 %.
+
+| # | Assumption or departure | Reason |
+|---|---|---|
+| 1 | Gas flow **205 kg/s, fitted to Fig. 4** | Table 1 prints a blast of 93.75 Nm³/s = 121 kg/s, which gives less than half the pressure drop of Fig. 4. Rough estimate of the real top gas (blast + carbon + oxygen of the ore): about 190 kg/s. +-5 % changes the error of Fig. 4 from 1.7 to 9-10 % |
+| 2 | Gas-solid heat transfer **0.18 x Ranz, fitted to Fig. 8** | not printed. Moving beds are known to exchange less heat than Ranz: Akiyama, Takahashi & Yagi, ISIJ Int. 33 (1993) 703 measured 0.39 instead of 0.6 in front of Re^0.5; the fit is lower still, so it also covers other unknowns |
+| 3 | Heat capacity of the burden **1.18 x Muchi (1967) Eq. (79), fitted to Fig. 8** | not printed. Only the ratio to the heat capacity of the gas matters |
+| 4 | Gas at the tuyeres 1800 K | not printed; highest isotherm of Figs. 8-9 is 1795 K |
+| 5 | Top pressure 0.167 MPa | printed in Figs. 4, 8, 9; Table 1 prints 0.275 MPa |
+| 6 | Figs. 8-9 use the Ergun equation per component, as cases 3-6 | not stated; chosen because it fits better. With the vector form the pressure errors are 26.5 and 39.5 %, the rest is unchanged |
+| 7 | Bosh ends at 6.8 m as drawn in Figs. 2 and 5 | Fig. 1 prints 6.07 m; its angles (73.4, 75.5 deg) do not agree with its own diameters and heights, so the latter are used |
+| 8 | Layer volumes 62 + 62 m³ (Fig. 2) and 62 + 57 m³ (Fig. 8) | read from the element drawings; the charge of Table 1 with the bulk densities of Muchi (1967) gives 67 + 58 m³ |
+| 9 | No heat loss at the wall; charged burden 298 K; conductivity of the bed 1.5 W/mK; gas 35 % CO + 65 % N2 | not printed. 5 W/m²K at the wall: A 47 / 51 K, B 61 / 63 K, so a small loss is likely but cannot be separated. Conductivity 0.5-15: at most 2 K |
+| 10 | Burden leaves through the raceway; no burden flow below the line from 8.6 m on the axis to the foot of the raceway | read from Figs. 8(F) and 9(F), where gas and burden have the same temperature below that line |
+| 11 | Streamline upwinding in the heat balance | the plain Galerkin method of the paper is unstable for this flow; the wiggles in its 1795 K isotherm may be that |
+| 12 | Same element size as the paper | with sides divided by 3 the errors are: pressure 3.5 (Fig. 4), 17.1, 31.9 %; gas temperature 4.2, 9.5 %; burden 5.6, 11.0 % |
+| 13 | Heat given by the gas and taken up by the burden differ by 3 % (1 % with sides divided by 3) | discretisation |
+| 14 | Curves traced from the 600 dpi scan, about 0.1 m; not compared: gas flow around the cohesive zone, case 6 (place of the dead zone not printed), cases 7-8 (no figures) | |
+
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)
 
 ![B.F. (A)](docs/figures/combined_A.png)
@@ -656,6 +710,7 @@ The single list of what is still to be done; keep it current together with the a
 17. **Early reduction in the shaft**: solved Dec 22, 2026 (ore size and CO diffusivity in R1). The 1970 whole-furnace runs fit better with the earlier settings; find out why.
 19. **Productivity paper**: find why the top gas holds more CO2 than in the journal at low pressure, which weakens the effect of pressure and blast temperature; pre-reduced ore (Figs. 10-11).
 18. **Furnace D, lower part**: f_s lags below 16 m in 1D.
+20. **Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. Left: the pressure drop comes out low (A 2.29 instead of 2.96 kg/cm2 at the tuyeres), smaller particles or voids from plant data would be needed; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8-9 of the 1982 paper comes out too high.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 
@@ -696,8 +751,43 @@ ring (wall loss) 200-300 K colder. Checks (`tests/test_model2d.py`): one column 
 gas reproduces the 1D profiles (top gas within 25 K and 0.01; fs within 0.04); N2 and H conserved;
 less ore in the centre makes the centre hotter and better reduced.
 
-Not modelled yet: cohesive zone shape and its layer structure, deadman and raceway, ore/coke
-layers with different void, solid flow other than plug flow, radial gas inlet profile.
+Not modelled in the default run: cohesive zone and its layer structure, raceway, ore/coke
+layers with different void (options, list 3b). Not modelled at all: deadman, solid flow other than plug flow, radial gas inlet profile.
+
+### Layered gas flow with the reactions (Dec 23, 2026)
+
+Option that joins two journals: the gas flows through sloping ore and coke layers and a cohesive zone as in Yagi, Takeda & Omori (1982),
+and reacts as in Muchi (1967). App: page *Model*, *Across the radius*, "Gas flows through ore and coke layers", with the two layer angles.
+In Python: `simulate2d("A", settings=dict(gas_flow="layers", layer_angles={"ore": 35, "coke": 30}, raceway_depth=1.35))`.
+Assumptions: list 3b.
+
+![Layered gas flow in the app](docs/figures/app_layered_flow.png)
+
+**Check of the flow** (`python scripts/check_layered_flow.py`): same furnace, layers and gas as the finite element model of the 1982 paper,
+without cohesive zone and reactions; five rings at five levels.
+
+| Ore / coke angle | Gas flow | Pressure |
+|---|---|---|
+| 35 / 30 deg | 4.6 % | 5.3 % |
+| 30 / 30 deg | 5.1 % | 4.1 % |
+| flat | 0.3 % | 3.1 % |
+
+**Fit to Muchi (1967)**, RMSE / mean [%], cross-section means:
+
+| | Gas T | Burden T | CO2 | CO | Ore reduction | Pressure | Tuyere pressure [kg/cm2] |
+|---|---|---|---|---|---|---|---|
+| A, mixed bed (default) | 3.6 | 4.4 | 19.5 | 8.7 | 17.3 | 2.3 | 2.99 |
+| A, flat layers | 6.1 | 5.8 | 21.9 | 8.4 | 22.0 | 19.0 | 2.45 |
+| A, 35 / 30 deg, raceway | 4.7 | 5.3 | 24.1 | 8.6 | 20.3 | 22.7 | 2.29 |
+| A, 35 / 30 deg | 11.0 | 9.1 | 32.0 | 11.6 | 37.2 | 22.7 | 2.18 |
+| D, mixed bed (default) | 3.1 | 4.2 | 13.1 | 10.5 | 10.4 | 3.3 | 2.82 |
+| D, 35 / 30 deg, raceway | 8.5 | 8.4 | 28.5 | 15.4 | 20.2 | 16.2 | 2.21 |
+
+- The mixed bed stays the default: it fits the 1967 journal better, which calculated with a mixed bed itself. Its void (0.30) was calibrated
+  to the pressure of that journal; the layers use the voids of 1982 without any fitting, hence the lower pressure.
+- With 35 / 30 deg the cohesive zone becomes an inverted V by itself: for A with the raceway it starts at 19.8 m on the axis and 23.3 m at the wall.
+- Without the raceway hot gas enters on the axis as well and the zone climbs to 15 m there; single cells then still move by 2 to 12 K per
+  iteration after 800 iterations, while top gas and zone stay put. The app says so when it happens.
 
 ### Zones: cohesive zone, direct and indirect reduction (Dec 2026)
 
@@ -779,7 +869,7 @@ changes. The amounts are Muchi's (Table 1, volumes per charge):
 | Charge volume x charges per day, against Fs (Table 2) | 267.8, 271.7 m3/hr | 223.8, 223.8 m3/hr |
 
 Pellet was almost absent in these furnaces ("Metal, pellet" in Table 1), so a visible pellet layer needs an own mix.
-To let layers affect the gas flow, use the 2D options `layered_voids` and `cz_softening` (list 3b).
+To let layers affect the gas flow, use the 2D option `gas_flow="layers"` (or `layered_voids` and `cz_softening`), list 3b.
 A new furnace file needs a `charge:` block for this view.
 
 ## Checking R1 (indirect reduction by CO) on its own

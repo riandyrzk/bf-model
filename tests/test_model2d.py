@@ -125,3 +125,40 @@ def test_layered_voids_keep_uniform_and_open_centre():
     fc = Furnace2D(case, kin, {"layered_voids": True, "ore_profile": {"r": [0, 0.5, 1], "rel": [0.4, 1.1, 1.1]}})
     assert fc.fa_z[0] < 1.0 < fc.fa_z[-1] + 1e-9
     assert np.all(fc.fa_r < fc.fa_z)          # layers are easier to cross sideways (parallel)
+
+
+def test_layered_flow_matches_the_finite_element_model():
+    """Sloping layers as one directional bed (simulator) against the flow through every layer (Yagi et al. 1982)."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "scripts" / "check_layered_flow.py"
+    spec = importlib.util.spec_from_file_location("check_layered_flow", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for angles, limit in (((35.0, 30.0), 10.0), ((0.01, 0.01), 3.0)):
+        rows = mod.compare(*angles, refine=2)
+        err = mod.errors(rows)
+        assert err["gas flow"] < limit and err["pressure"] < 10.0
+    steep = mod.compare(35.0, 30.0, refine=2)[1]
+    assert steep["G"][0] > 1.1 * steep["G"][-1] and steep["G_fem"][0] > 1.1 * steep["G_fem"][-1]     # more gas in the centre
+
+
+def test_layered_flow_with_reactions():
+    """gas_flow = "layers" with the reactions: moles close, and less ore in the centre gives an inverted-V cohesive zone."""
+    from bfmodel.zones2d import boundary_depth
+    f = simulate2d("A", settings=dict(gas_flow="layers", layer_angles={"ore": 35.0, "coke": 30.0}, raceway_depth=1.35))
+    assert f.meta["converged"]
+    assert f.meta["m_ore"][0] < 0.7 < 1.1 < f.meta["m_ore"][-1]
+    assert np.sum(f.area_frac * np.array(f.meta["m_ore"])) == pytest.approx(1.0, abs=1e-6)
+    top = boundary_depth(f, 1473.0)
+    assert np.all(np.diff(top) > 0) and top[-1] - top[0] > 2.0
+    tg = f.meta["top_gas"]
+    N2_in = f.meta["gas_in"]["F"] * (1 - sum(f.meta["gas_in"][k] for k in "xywv"))
+    assert tg["F"] * (1 - sum(tg[k] for k in "xywv")) == pytest.approx(N2_in, rel=1e-6)
+
+
+def test_layer_options_are_checked():
+    with pytest.raises(ValueError):
+        simulate2d("A", settings=dict(gas_flow="layer"))
+    with pytest.raises(ValueError):
+        simulate2d("A", settings=dict(gas_flow="layers", layer_angles={"ore": 45.0, "coke": 20.0}))
