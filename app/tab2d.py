@@ -176,7 +176,7 @@ def render(furnace, overrides, kin_over, paper_prof=None):
     czs = c[1].checkbox("Cohesive-zone softening (experimental)", value=False, disabled=not lay,
                         help="Ore layers in the cohesive zone lose void (to 20 %) and size (to 40 %) as in "
                              "Dong et al. (2010); molten ore leaves coke only. Strong feedback: may not converge "
-                             "and raises the tuyere pressure well above the paper's (5.2 vs 2.96 kg/cm2 for A).")
+                             "and raises the tuyere pressure well above the paper's (6.3 vs 2.96 kg/cm2 for A).")
     warm = st.checkbox("Warm start: begin from the previous 2D result (faster when moving a slider)", value=True,
                        help="Starts the iteration from the last 2D result of this furnace on the same grid "
                             "instead of from the 1D solution. It converges to the same solution within the "
