@@ -1,4 +1,4 @@
-"""Page "Validation": the model against the curves of Muchi (1967) and Yagi & Muchi (1970), variable by variable."""
+"""Page "Validation": the model against Muchi (1967), Yagi & Muchi (1970) and Yagi, Takeda & Omori (1982), variable by variable."""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,7 @@ import figure6
 from bfmodel import simulate, simulate2d
 from bfmodel import yagi1970 as yg
 from bfmodel import yagi1970b as yb
+from bfmodel import yagi1982 as y82
 from bfmodel.validation import assess, load_paper_points, validation_settings
 from furnacefig import BLUE, FONT, GRID, ORANGE
 
@@ -225,9 +226,108 @@ def yagi_1970_productivity() -> None:
     st.caption(f"Data: Yagi & Muchi (1970), {figs}, furnace A, Trans. ISIJ 10, 392. {source}")
 
 
+@st.cache_data(show_spinner="Running the model...")
+def run_1982(case: str):
+    res = y82.solve(case)
+    r, z = np.linspace(0, 7.3, 74), np.linspace(0, 33.5, 336)
+    grid = {v: res.at(v, *np.meshgrid(r, z)) for v in (("P", "G") if res.Ts is None else ("P", "G", "Tg", "Ts"))}
+    pts = y82.field_points(y82.config()["views"][case]["figure"])
+    at = {v: res.at(v, p[:, 0], p[:, 1]) for v, p in pts.items()}
+    return res.mesh, grid, (r, z), pts, at, y82.wall_pressure(res), y82.errors(res), bool(res.meta["converged"])
+
+
+VARS82 = {"P": ("Pressure", "MPa", 4), "G": ("Gas flow", "kg/m²s", 2), "Tg": ("Gas temperature", "K", 0),
+          "Ts": ("Solid temperature", "K", 0), "P_wall": ("Pressure at the wall", "MPa", 4)}
+BED = [("Ore", "#8a5a44"), ("Coke", "#c9ced4"), ("Cohesive ore", "#191919"), ("Raceway", ORANGE)]
+LEVELS82 = {"G": [1.5, 2, 2.5, 3, 4, 5]}        # where the journal gives no points
+
+
+def fields_1982(case: str) -> go.Figure:
+    """Layers of the model, then one map per variable: contour lines of the model and points on the journal's lines."""
+    mesh, grid, (r, z), pts, at, wall, _, _ = run_1982(case)
+    names = list(grid)
+    wide = case in y82.wall_points()
+    titles = ["<b>Layers in the model</b>"] + [f"<b>{VARS82[v][0]}</b> [{VARS82[v][1]}]" for v in names]
+    n = 1 + len(names) + wide
+    fig = make_subplots(rows=1, cols=n, subplot_titles=titles + ["<b>Pressure at the wall</b> [MPa]"] * wide,
+                        column_widths=[1] * (n - wide) + [1.7] * wide, horizontal_spacing=0.045)
+    edge = np.r_[mesh.wall[:, 0], mesh.wall[-1:, 1]]
+    for k, (label, colour) in enumerate(BED):
+        tri = mesh.tri[mesh.kind == k]
+        if len(tri):
+            x, y = (np.c_[q[tri], q[tri[:, 0]], np.full(len(tri), np.nan)].ravel() for q in (mesh.r, mesh.z))
+            fig.add_trace(go.Scatter(x=x, y=y, fill="toself", mode="lines", line=dict(width=0.4, color=colour), fillcolor=colour,
+                                     name=label, hoverinfo="skip"), row=1, col=1)
+    for c, v in enumerate(names, 2):
+        name, unit, dec = VARS82[v]
+        levels = sorted(set(pts[v][:, 2])) if v in pts else LEVELS82[v]
+        for q in levels:
+            label = v == "P" or v == "G" or q % 200 == 0 or q > 1600
+            fig.add_trace(go.Contour(x=r, y=z, z=grid[v], contours=dict(start=q, end=q, size=1, coloring="none", showlabels=bool(label),
+                                                                        labelfont=dict(size=10, color=BLUE), labelformat=f".{3 if v == 'P' else 1 if v == 'G' else 0}f"),
+                                     line=dict(color=BLUE, width=1.8), showscale=False, showlegend=False, hoverinfo="skip"), row=1, col=c)
+        if v in pts:
+            p = pts[v]
+            fig.add_trace(go.Scatter(x=p[:, 0], y=p[:, 1], mode="markers", showlegend=False, customdata=np.c_[p[:, 2], at[v]],
+                                     marker=dict(symbol="circle-open", size=5, color=ORANGE, line=dict(width=1.3)),
+                                     hovertemplate=f"{name} [{unit}]<br>journal %{{customdata[0]:.{dec}f}}, model %{{customdata[1]:.{dec}f}}"
+                                                   "<br>r %{x:.1f} m, height %{y:.1f} m<extra></extra>"), row=1, col=c)
+    for c in range(1, 2 + len(names)):
+        order = np.argsort(mesh.z[edge])
+        fig.add_trace(go.Scatter(x=np.r_[0, mesh.r[edge][order], mesh.r[mesh.top][::-1], 0], y=np.r_[0, mesh.z[edge][order], mesh.z[mesh.top][::-1], 0],
+                                 mode="lines", line=dict(color="#666666", width=1.2), hoverinfo="skip", showlegend=False), row=1, col=c)
+        fig.update_xaxes(range=[-0.3, 7.6], title=dict(text="Radius [m]", font=dict(size=12)), showgrid=False, dtick=2, row=1, col=c)
+        fig.update_yaxes(range=[-0.5, 34], showgrid=False, dtick=5, row=1, col=c)
+    if wide:
+        k, p = y82.wall_points()[case]
+        at_wall = dict(row=1, col=n)
+        fig.add_trace(go.Scatter(x=k, y=wall[k - 1], mode="lines", line=dict(color=BLUE, width=2.2), showlegend=False,
+                                 hovertemplate="model %{y:.4f} MPa<br>layer %{x}<extra></extra>"), **at_wall)
+        fig.add_trace(go.Scatter(x=k, y=p, mode="markers", marker=dict(symbol="circle-open", size=6, color=ORANGE, line=dict(width=1.5)), showlegend=False,
+                                 hovertemplate="journal %{y:.4f} MPa<br>layer %{x}<extra></extra>"), **at_wall)
+        fig.update_xaxes(title=dict(text="Layer number from the top", font=dict(size=12)), gridcolor=GRID, **at_wall)
+        fig.update_yaxes(gridcolor=GRID, **at_wall)
+    fig.update_xaxes(zeroline=False)
+    fig.update_yaxes(zeroline=False)
+    fig.update_yaxes(title=dict(text="Height above the hearth bottom [m]", font=dict(size=12)), row=1, col=1)
+    fig.update_annotations(font_size=13)
+    fig.update_layout(height=640, margin=dict(t=34, b=70, l=50, r=10), font=FONT, plot_bgcolor="white", paper_bgcolor="white",
+                      legend=dict(orientation="h", y=-0.11, x=0))
+    return fig
+
+
+def yagi_1982() -> None:
+    views = y82.config()["views"]
+    case = st.columns([1.5, 3])[0].selectbox(
+        "Compare", list(views), index=1, format_func=lambda k: views[k]["label"], key="val82_case",
+        help="**Fitted**: the gas flow to Fig. 4; heat transfer and heat capacity of the burden to Fig. 8. "
+             "The journal does not print these three values.\n\n**Not fitted**: gas flow in Figs. 8 and 9, the wall pressure in Fig. 5 and "
+             "all of Fig. 9.")
+    err, ok = run_1982(case)[-2:]
+    if not ok:
+        st.error("The model run did not finish normally, so this comparison is not valid.")
+    left, right = st.columns([2.6, 1], gap="medium")
+    with left:
+        st.caption("Lines: this model. Circles: points on the journal's lines of the same values. They should lie on the lines.")
+        st.plotly_chart(fields_1982(case), width="stretch", theme=None, config=CONFIG, key="val82_fig")
+    with right:
+        st.dataframe(pd.DataFrame([{"Variable": f"{VARS82[e['variable']][0]} [{VARS82[e['variable']][1]}]", "Error %": e["nrmse"],
+                                    "Typical error": f"{e['rmse']:.{VARS82[e['variable']][2]}f}", "Points": e["n"]} for e in err]),
+                     hide_index=True, width="stretch", column_config={"Error %": st.column_config.NumberColumn(format="%.1f")})
+        st.caption("**Error %**: typical difference from the journal, relative to its mean value. For pressure: relative to the mean "
+                   "pressure drop from the top of the bed.")
+        st.caption("This is the journal's own model: gas flow through each ore and coke layer, with heat exchange and without "
+                   "reactions. The simulator does not use it yet.")
+        out = [dict(variable=v, r_m=a, z_m=b, journal=q, model=m) for v, p in run_1982(case)[3].items()
+               for (a, b, q), m in zip(p, run_1982(case)[4][v])]
+        st.download_button("Download the comparison (CSV)", pd.DataFrame(out).to_csv(index=False).encode(), "validation_1982.csv", key="val82_dl")
+    st.caption("Data: Yagi, Takeda & Omori (1982), Trans. ISIJ 22, 884. The journal's figures show the result of the authors' own "
+               "calculation, not measurements in the furnace.")
+
+
 st.markdown("#### Validation against the journal")
 PAGES = {"Muchi (1967)": muchi_1967, "Yagi & Muchi (1970)": yagi_1970,
-         "Yagi & Muchi (1970), productivity": yagi_1970_productivity}
+         "Yagi & Muchi (1970), productivity": yagi_1970_productivity, "Yagi et al. (1982), 2D": yagi_1982}
 paper = st.segmented_control("Journal", list(PAGES), default="Muchi (1967)", required=True, key="val_paper",
                              label_visibility="collapsed")
 PAGES[paper]()
