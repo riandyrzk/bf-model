@@ -729,7 +729,7 @@ Single changes (RMSE, in brackets the mean difference):
 **In the simulator**
 
 - **Drawing.** The page Model now shows the 2D result in the layout of the journal: a vertical plane and horizontal slices in the journal's colours, with the limits of the cohesive zone as grey surfaces (`app/furnace3d.py`). It can be turned. It is the 2D result turned about the axis, not a 3D calculation; below the tuyeres nothing is calculated. *Flat section with values* brings back the earlier drawing.
-- **Equations.** The switch *Equations: Muchi (1967) / Shen et al. (2015)* calculates the simulator's furnace with the settings above (Eq. 83 for the wall stays on). Muchi stays the start setting, because the 2015 equations fit the 1967 profiles worse:
+- **Equations.** The switch *Equations: Muchi (1967) / Shen et al. (2015)* calculates the simulator's furnace with the settings above (Eq. 83 for the wall stays on). Muchi stays the start setting (decided by yann, Dec 23, 2026), because the 2015 equations fit the 1967 profiles worse:
 
 | Fit to Muchi (1967), 2D | Gas temperature | CO2 | CO | Ore reduced | Limestone | Pressure |
 |---|---|---|---|---|---|---|
@@ -802,7 +802,6 @@ The single list of what is still to be done; keep it current together with the a
 20. **Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. The pressure drop was corrected on Dec 24, 2026 (voids of Ichikawa et al. 2017). Left: layer angles, voids and particle sizes from plant data; temperatures of furnace D with sloping layers; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8-9 of the 1982 paper comes out too high.
 
 21. **2D model against Shen et al. (2015)**: burden flow towards the raceway with a slow deadman, instead of plug flow (cohesive zone too thick, coke below it too cold); liquid phase; constants of Hatano et al. (1980) for coke gasification.
-22. **Decide with yann whether the equations of Shen et al. (2015) become the start setting of the simulator.** They fit the 1967 profiles worse.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

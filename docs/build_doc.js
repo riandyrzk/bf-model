@@ -744,7 +744,7 @@ c.push(table(["Change", "Solid temperature", "Gas utilisation", "Reduction"], [
 c.push(gap());
 c.push(H2("12.1 In the simulator"));
 c.push(B("**Drawing.** The page Model now shows the 2D result in the layout of the journal: a vertical plane and horizontal slices in the journal's colours, with the limits of the cohesive zone as grey surfaces (app/furnace3d.py). It can be turned. It is the 2D result turned about the axis, not a 3D calculation; below the tuyeres nothing is calculated. ~Flat section with values~ brings back the earlier drawing."));
-c.push(B("**Equations.** The switch ~Equations: Muchi (1967) / Shen et al. (2015)~ calculates the simulator's furnace with the settings above (Eq. 83 for the wall stays on). Muchi stays the start setting, because the 2015 equations fit the 1967 profiles worse:"));
+c.push(B("**Equations.** The switch ~Equations: Muchi (1967) / Shen et al. (2015)~ calculates the simulator's furnace with the settings above (Eq. 83 for the wall stays on). Muchi stays the start setting (decided by yann, Dec 23, 2026), because the 2015 equations fit the 1967 profiles worse:"));
 c.push(table(["Fit to Muchi (1967), 2D", "Gas temperature", "CO₂", "CO", "Ore reduced", "Limestone", "Pressure"], [
   ["A, current settings", "3.6%", "19.5%", "8.7%", "17.3%", "27.6%", "2.3%"],
   ["A, equations of 2015", "15.9%", "12.7%", "6.2%", "41.8%", "65.1%", "29.8%"],
@@ -798,7 +798,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Furnace D, lower part**: f_s lags below 16 m in 1D.",
   "**Productivity paper**: find why the top gas holds more CO₂ than in the journal at low pressure, which weakens the effect of pressure and blast temperature; pre-reduced ore (Figs. 10–11).",
   "**Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. The pressure drop was corrected on 24 December 2026 (voids of Ichikawa et al. 2017). Left: layer angles, voids and particle sizes from plant data; temperatures of furnace D with sloping layers; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8–9 of the 1982 paper comes out too high.",
-  "**2D model against Shen et al. (2015)**: burden flow towards the raceway with a slow deadman instead of plug flow; liquid phase; constants of Hatano et al. (1980) for coke gasification. Decide whether these equations become the start setting of the simulator.",
+  "**2D model against Shen et al. (2015)**: burden flow towards the raceway with a slow deadman instead of plug flow; liquid phase; constants of Hatano et al. (1980) for coke gasification.",
   "**1970 cases and R1 settings:** find out why the 1970 whole-furnace runs fit better with the earlier R1 settings (T^1.78, mean size).",
 ].forEach(t => c.push(B(t)));
 
