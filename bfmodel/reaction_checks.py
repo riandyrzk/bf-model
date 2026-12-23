@@ -143,8 +143,8 @@ def check_R1(kin, profiles) -> ReactionCheck:
         c.panels.append(p); c.metrics += m
     c.verdict = ("k1 reproduces Fig. 1 (activation energy 6.88 kcal/mol vs 6.9). Fig. 2 agrees at all four "
                  "conditions with the paper's constants unchanged. The paper does not state the test gas; "
-                 "refs. 21-22 are taken as pure CO, refs. 23-24 (900 C, 2 cm) as 35% CO / 65% N2 (assumed, "
-                 "the usual reducibility-test gas). With pure CO, refs. 23-24 come out 2-3 times too fast.")
+                 "refs. 21-22 are taken as pure CO, refs. 23-24 (900 C, 2 cm) as 26% CO / 74% N2 (fitted; "
+                 "the usual test gas has 30-40%). With pure CO, refs. 23-24 come out several times too fast.")
     return c
 
 
@@ -235,8 +235,8 @@ def check_R4(kin, profiles) -> ReactionCheck:
         p, m = _profile_panel(prof, f, [("fl", "f_l")], f"Furnace {f}: limestone decomposition", "f_l")
         c.panels.append(p); c.metrics += m
     c.verdict = ("Single-particle kinetics (Fig. 3) are reproduced. In the furnace, limestone decomposes "
-                 "too low (near the tuyeres instead of at 16-21 m) because the model's mid-shaft "
-                 "temperature is below the paper's, not because of the R4 rate itself.")
+                 "within about 1 m of the paper's height; R4 reacts strongly to 20-40 K of shaft "
+                 "temperature, so the error stays near 20 %.")
     return c
 
 
@@ -256,7 +256,7 @@ def check_R5(kin, profiles) -> ReactionCheck:
                    [Series("R1", prof["R1"], prof.z), Series("R5", prof["R5"], prof.z)], invert_y=True)
         c.panels += [p, rp]; c.metrics += m
     c.verdict = ("Not testable against lab data. Note the step in K5 and k5 at 848 K, as printed. The H2 "
-                 "profile of furnace D follows Fig. 7 to within ~0.002. R5 is small next to R1, as the "
+                 "profile of furnace D follows Fig. 7 to within ~0.004. R5 is small next to R1, as the "
                  "paper also concludes.")
     return c
 
@@ -278,8 +278,8 @@ def check_R6(kin, profiles) -> ReactionCheck:
                    [Series("R6", prof["R6"], prof.z)], invert_y=True)
         c.panels += [p, rp]; c.metrics += m
     c.verdict = ("Not testable against lab data. k6 is many orders of magnitude above the printed k2, so "
-                 "steam reacts fast wherever coke is hot. Model H2O in furnace D is ~0.001-0.002 against "
-                 "~0.0035 read from Fig. 7 (that curve is small and hard to read).")
+                 "steam reacts fast wherever coke is hot. Model H2O in furnace D follows Fig. 7 within "
+                 "~0.001 (0.004-0.006 in the shaft).")
     return c
 
 
