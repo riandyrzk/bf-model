@@ -12,6 +12,7 @@ from plotly.subplots import make_subplots
 import figure6
 from bfmodel import simulate, simulate2d
 from bfmodel import yagi1970 as yg
+from bfmodel import yagi1970b as yb
 from bfmodel.validation import assess, load_paper_points, validation_settings
 from furnacefig import BLUE, FONT, GRID, ORANGE
 
@@ -151,8 +152,82 @@ def yagi_1970() -> None:
                "result of the authors' own calculation, not measurements in the furnace.")
 
 
+@st.cache_data(show_spinner="Running the model...")
+def run_productivity_profile(case: str, setting: str):
+    return yb.profile(case, setting)
+
+
+OUTPUT = {"Wp": ("Pig iron", "t/h"), "Cr": ("Carbon ratio", "kg C/t")}
+
+
+def productivity_figure(setting: str) -> go.Figure:
+    """One panel per figure and output; lines: stored model runs, circles: journal."""
+    cfg, paper, model = yb.config(), yb.operation_points(), yb.model_curves(setting)
+    figs = list(cfg["figures"].items())
+    colour = lambda i: (BLUE, ORANGE)[i]      # noqa: E731
+    titles = []
+    for f, c in figs:
+        names = [f'<span style="color:{colour(i)}">{cfg["series_labels"][s]}</span>' for i, s in enumerate(c["series"])]
+        titles.append(f"<b>{c['name']}</b>" + (f"<br>{' · '.join(names)}" if len(names) > 1 else ""))
+    fig = make_subplots(rows=4, cols=3, horizontal_spacing=0.06, vertical_spacing=0.085,
+                        subplot_titles=titles[:3] + [""] * 3 + titles[3:] + [""] * 3)
+    for n, (f, c) in enumerate(figs):
+        for k, out in enumerate(OUTPUT):
+            at = dict(row=2 * (n // 3) + k + 1, col=n % 3 + 1)
+            name, unit = OUTPUT[out]
+            for i, s in enumerate(c["series"]):
+                for (x, v), who, style in ((model.get((f, s, out), ([], [])), "model", dict(mode="lines", line=dict(color=colour(i), width=2.2))),
+                                           (paper[f, s, out], "journal", dict(mode="markers", marker=dict(
+                                               symbol="circle-open", size=7, color=colour(i), line=dict(width=1.6))))):
+                    fig.add_trace(go.Scatter(x=x, y=v, hovertemplate=f"{name}, {who}: %{{y:.0f}} {unit}<br>%{{x:.5g}} {c['unit']}<extra></extra>",
+                                             **style), **at)
+            if n % 3 == 0:
+                fig.update_yaxes(title=dict(text=f"{name} [{unit}]", font=dict(size=12)), **at)
+            if k:
+                fig.update_xaxes(title=dict(text=f"{c['name'].split(' with')[0]} [{c['unit']}]", font=dict(size=12), standoff=4), **at)
+    fig.update_xaxes(gridcolor=GRID, zeroline=False, nticks=6)
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, nticks=6)
+    fig.update_annotations(font_size=13)
+    fig.update_layout(height=900, showlegend=False, margin=dict(t=48, b=40, l=50, r=10), font=FONT,
+                      plot_bgcolor="white", paper_bgcolor="white")
+    return fig
+
+
+def yagi_1970_productivity() -> None:
+    cfg = yb.config()
+    c = st.columns([1.3, 1.6, 1.6], vertical_alignment="bottom")
+    view = c[0].radio("Compare", ["Productivity", "Along the furnace"], horizontal=True, key="val70b_view")
+    setting = c[1].selectbox("Settings", list(cfg["settings"]), format_func=lambda s: cfg["settings"][s]["label"], key="val70b_set",
+                             help="**Rate equations of this journal**: gas concentration and diffusivity depend on pressure, and coke "
+                                  "gasification (R2) follows its rate equation.\n\n**Current settings of the simulator**: neither of these.")
+    source = "The journal's figures show the result of the authors' own calculation, not measurements in the furnace."
+    if view == "Productivity":
+        left, right = st.columns([1.9, 1], gap="medium")
+        with left:
+            st.caption("Line: this model. Circles: read from the journal.")
+            st.plotly_chart(productivity_figure(setting), width="stretch", theme=None, config=CONFIG, key="val70b_fig")
+        with right:
+            err = {(r["figure"], r["output"]): r for r in yb.errors(setting)}
+            st.dataframe(pd.DataFrame([{"Varied": f["name"], "Pig iron, error %": err[k, "Wp"]["nrmse"],
+                                        "Carbon ratio, error %": err[k, "Cr"]["nrmse"]} for k, f in cfg["figures"].items()]),
+                         hide_index=True, width="stretch", column_config={
+                             n: st.column_config.NumberColumn(format="%.1f") for n in ("Pig iron, error %", "Carbon ratio, error %")})
+            st.caption("**Error %**: typical difference from the journal, relative to its mean value.",
+                       help="The model gets only the blast, pressure and ore size. It finds the ore and coke rates for which the coke "
+                            "covers the carbon used and the burden reaches the tuyeres as hot as in Muchi's 1967 operating point. "
+                            "Nothing is fitted to this journal.")
+            st.download_button("Download the runs (CSV)", yb.RESULTS.read_bytes(), "productivity.csv", key="val70b_dl")
+        figs = "Figs. 3-7 and 9"
+    else:
+        case = c[2].selectbox("Operation", list(cfg["profiles"]), format_func=lambda k: cfg["profiles"][k]["label"], key="val70b_case")
+        comparison(run_productivity_profile(case, setting), yb.profile_points(case), "1970b")
+        figs = "Figs. 2 and 8"
+    st.caption(f"Data: Yagi & Muchi (1970), {figs}, furnace A, Trans. ISIJ 10, 392. {source}")
+
+
 st.markdown("#### Validation against the journal")
-PAGES = {"Muchi (1967)": muchi_1967, "Yagi & Muchi (1970)": yagi_1970}
+PAGES = {"Muchi (1967)": muchi_1967, "Yagi & Muchi (1970)": yagi_1970,
+         "Yagi & Muchi (1970), productivity": yagi_1970_productivity}
 paper = st.segmented_control("Journal", list(PAGES), default="Muchi (1967)", required=True, key="val_paper",
                              label_visibility="collapsed")
 PAGES[paper]()

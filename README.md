@@ -545,6 +545,62 @@ Narrow rate peaks give large errors when they lie 1-2 m (A) or up to 4 m (D) low
 | 17 | Case 0.30: profiles of Fig. 2 (dotted) and rates of Fig. 5 taken as one calculation | p. 185 says so |
 | 18 | Below the melting level gas-solid heat transfer only through the coke surface (Eq. 81 with 5.3 cm and the coke share of the bed volume, 0.53 for A) | the ore is liquid there; with all particles the heat does not balance, see above |
 
+## Validation against Yagi & Muchi (1970), productivity (Dec 23, 2026)
+
+J. Yagi, I. Muchi, *Theoretical Estimations on the Longitudinal Distributions of Process Variables in Blast Furnace and on
+Its Productivity*, Trans. ISIJ 10 (1970) 392-405. A different paper from the one above (p. 181), same furnace A. Its main
+result is the pig iron rate W_p and the carbon ratio C_r when one operating variable changes. App: page *Validation*, third
+tab. Data and settings: `data/yagi1970b.yaml`; code: `bfmodel/yagi1970b.py`; runs: `python scripts/validate_yagi1970b.py`
+(about 4 minutes on 4 cores), stored in `results/yagi1970b_operation.csv`.
+
+![Productivity](docs/figures/app_validation_1970b.png)
+
+**Method.** The model gets the blast, top pressure and ore size. Ore and coke rates are unknown; they follow from (1) coke
+charged = carbon used and (2) burden temperature at the tuyeres = that of the 1967 operating point with the same settings
+(2003 K; simulator settings 1898 K). The 2D model is used with one radial column. Nothing is fitted to this paper.
+
+Error = RMSE / mean of the journal's values; change = from the first to the last point of the curve, journal / model.
+
+| Varied (figure) | W_p error | C_r error | W_p change | C_r change |
+|---|---|---|---|---|
+| Top pressure (Fig. 3) | 3.2 % | 2.3 % | 2942 Nm³/min: +11 / +5 %; 3500 Nm³/min: +11 / +6 % | 2942 Nm³/min: -12 / -5 %; 3500 Nm³/min: -12 / -6 % |
+| Ore diameter (Fig. 4) | 5.3 % | 4.0 % | 2.03×10⁴ kg/m²: -12 / -17 %; 4.03×10⁴ kg/m²: -12 / -16 % | 2.03×10⁴ kg/m²: +12 / +22 %; 4.03×10⁴ kg/m²: +12 / +19 % |
+| Blast volume (Fig. 5) | 3.6 % | 2.5 % | 2.03×10⁴ kg/m²: +157 / +160 %; 5.03×10⁴ kg/m²: +172 / +158 % | 2.03×10⁴ kg/m²: +11 / +6 %; 5.03×10⁴ kg/m²: +6 / +7 % |
+| Blast temperature (Fig. 6) | 1.9 % | 2.9 % | +8 / +4 % | -6 / -2 % |
+| Blast temperature with steam (Fig. 7) | 4.1 % | 2.7 % | +10 / +3 % | -7 / +0 % |
+| Oxygen added (Fig. 9) | 3.2 % | 5.3 % | +33 / +39 % | +7 / +3 % |
+
+- The level is right within about 2-5 %, and the direction of every effect except C_r in Fig. 7. **The size of several
+  effects is not**: top pressure and blast temperature act about half as strongly as in the journal or less, with steam C_r stays
+  flat where the journal falls 7 %, and ore size acts too strongly. The small error % must be read with these changes.
+- Likely reason: at 1.43x10^4 kg/m2 the model already turns more CO into CO2 than the journal (top gas CO2 20.7 % against
+  17.7 %), so pressure and heat have less left to improve. The cause of that is not found yet.
+- Above 7 % oxygen the journal's W_p levels off; the model's does not.
+- Along the furnace (Figs. 2 and 8): error of gas temperature 9-14 %, CO 7-16 %, CO2 10-32 %, ore reduction 36-40 %, limestone 17-79 %. The ore is reduced too slowly below about 11 m; only
+  70-80 % is reduced at the melting level, against about 95 % in the journal.
+
+**What the paper settles**
+- Eq. (2) prints D_CO ~ t^2.0 above 848 K again, and uses the ore diameter d_p1 = 19.35 mm, not the mean burden size. This
+  supports the choice of Dec 22, 2026 for R1 (T^2; the simulator's 21.0 mm is a fit, 19.35 mm is the journal's value).
+- Eq. (4) prints k2 = 2.99x10^**13** exp(-80000/Rt). Muchi (1967) Eq. (25) prints 10^**3** with the same other numbers. With 10^3
+  the reaction practically does not exist at furnace temperatures; 10^13 gives a working solution loss without the 1273 K
+  switch. The 1967 value is therefore most likely a misprint. The simulator still uses 10^3 with the switch.
+- Concentrations are at the actual pressure P' and diffusivities are divided by P' (new option `pressure_in_diffusivity`).
+  With the simulator's settings (neither) the top pressure has **no effect at all** on W_p and C_r.
+
+Current settings of the simulator, same comparison (W_p / C_r error): top pressure 8.8 / 10.3 %, ore diameter 9.4 / 13.4 %, blast volume 12.1 / 14.1 %, blast temperature 3.0 / 3.4 %, blast temperature with steam 5.2 / 6.1 %, oxygen added 2.5 / 2.6 %.
+
+| # | Assumption or departure | Reason |
+|---|---|---|
+| 1 | Burden temperature at the tuyeres fixed at the model's 1967 value | the authors fix the hot metal temperature "on the basis of practical operations" and do not print it |
+| 2 | Compositions, oil per Nm3 of blast, limestone per t ore, dust and slag chemistry as in Muchi (1967) | not printed |
+| 3 | Oxygen is added on top of the blast: blast (1 + x) Nm3, O2 (0.21 + x)/(1 + x) | N2 in Fig. 8 stays near 0.79 F_b |
+| 4 | Fig. 4: number of ore particles ~ 1/d^3 from N_ore 4.49x10^4 per m3 (1967), mean burden size for heat transfer and pressure drop unchanged | N not printed |
+| 5 | Tuyeres at 23.0 m, shaft shortened as for the first 1970 paper | axis of Figs. 2 and 8 |
+| 6 | Water-gas shift at equilibrium, heat of fusion and silica reduction left out, heat transfer over the whole burden surface below the melting level | as in the 2D model; the paper has shift and silica kinetics |
+| 7 | Curves traced from the 300 dpi scan, about 1 % of the axis; where dashed curves cross others, up to about 3 % | |
+| 8 | Not compared: pre-reduced ore (Figs. 10-11) and the parameter studies (Figs. 12-17) | the 2D model has no pre-reduction of the charge yet |
+
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)
 
 ![B.F. (A)](docs/figures/combined_A.png)
@@ -565,7 +621,7 @@ from this model; their furnace and data are different, so compare shapes only (a
 
 The single list of what is still to be done; keep it current together with the assumptions above.
 
-1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed is too slow, so a validated rate is needed).
+1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed in 1967 is too slow). Dec 23, 2026: Yagi & Muchi (1970, p. 392) print k2 = 2.99x10^13 instead of 10^3; it works in 2D (`data/yagi1970b.yaml`). Left: decide whether the simulator uses it.
 2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
 4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) but has no own physics yet: softening-melting of ore layers, coke slits, extra pressure drop.
@@ -579,9 +635,10 @@ The single list of what is still to be done; keep it current together with the a
 12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.
 13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part; check D slag rate (observed 42.9 vs calculated 48.8 t/h).
 14. **Zone below the melting level (1970 cases)**: overheating mostly solved Dec 23, 2026 (coke surface). Left: about 300 K at the tuyeres for A (0.30), ore reduction too low at the melting level, liquid surface of the droplets (Mada's equation, as in Hashimoto et al. 2019), and whether the thesis furnace should use the coke surface too.
-15. **Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. Decide which form the thesis furnace should use.
+15. **Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. The productivity paper (1970, p. 392) prints the actual pressure, with diffusivities ~ 1/P'; without it top pressure has no effect on production. Decide which form the thesis furnace should use.
 16. **Tuyere level**: end the model at the tuyeres of Fig. 5 (25.25 m A, 26.05 m D) instead of the bottom of the bosh, and recalibrate.
 17. **Early reduction in the shaft**: solved Dec 22, 2026 (ore size and CO diffusivity in R1). The 1970 whole-furnace runs fit better with the earlier settings; find out why.
+19. **Productivity paper**: find why the top gas holds more CO2 than in the journal at low pressure, which weakens the effect of pressure and blast temperature; pre-reduced ore (Figs. 10-11).
 18. **Furnace D, lower part**: f_s lags below 16 m in 1D.
 
 ## 2D axisymmetric model (r, z), Dec 2026
