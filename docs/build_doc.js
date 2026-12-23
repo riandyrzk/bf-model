@@ -451,7 +451,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["4", "Wall loss Eq. 83 for other shapes: D_b = largest diameter, D₁ = diameter at the tuyeres", "6.1"],
   ["5", "Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (Yu et al. keep productivity fixed)", "2.2"],
   ["6", "Tuyere zone: fixed coke temperature and η, corrected Eq. 91, borrowed coal analysis, complete burnout (added 23 Dec 2026)", "6.7"],
-  ["7", "Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses (added 23 Dec 2026)", "6.8"],
+  ["7", "Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set (added 23 Dec 2026)", "6.8"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -533,6 +533,19 @@ c.push(table(["", "C", "Si", "Mn", "P", "S"], [
 ], [2526, 1300, 1300, 1300, 1300, 1300]));
 c.push(gap());
 c.push(P("C and Mn are within about 10%, Si is 27% too low and S more than twice too high. D makes more Si at a 73 °C lower temperature, which a relation that depends on temperature alone cannot give. P agrees because its input comes from the same measurement. Use Si and S for the direction of a change, not as exact values, until plant data are available. In the start case (A), +100 °C hot blast raises the hot metal by 44 °C, Si 0.58 → 0.75%, S 0.038 → 0.027%, CaO/SiO₂ 1.24 → 1.29; without limestone CaO/SiO₂ is 0.82 and S 0.089%."));
+c.push(P("A second test: a modern furnace (1508 °C, slag CaO/SiO₂ 1.19, 247 kg slag/t; Cardoso & di Felice 2022) predicted from A gives S 0.030% against 0.023% measured and C 4.80% against 4.64%. Si cannot be tested there, no source gives it together with the temperature."));
+c.push(P("**Assumed data for a modern furnace (23 Dec 2026, yann: use assumptions).** No Indonesian plant data are public. The choice Modern (assumed) on the page Model replaces the 1967 start point by typical literature values (data/modern_assumed.yaml). The start setting stays Journal (1967). The furnace calculation and all validation results are the same with both. Every value is an assumption, and the values come from different furnaces:"));
+c.push(table(["Item", "Value", "Source"], [
+  ["Hot metal temperature; C, Mn, S", "1508 °C; 4.635, 0.29, 0.023%", "Cardoso & di Felice, ~Proc. DATA 2022~, 400–407 (plant means)"],
+  ["Si, P in the hot metal; share of silica reduced", "0.42, 0.101%; 7.7%", "Song et al., ~High Temp. Mater. Proc.~ 39 (2020) 10, Tables 2–4"],
+  ["S partition L_S", "50 at CaO/SiO₂ 1.19", "Cardoso & di Felice (2022): 1.15% S in slag"],
+  ["Mn to the metal; P to the metal", "50%; 100%", "Wang et al., ~Metals~ 14 (2024) 465, Table A5"],
+  ["S in coke", "0.52%", "Gao et al., ~High Temp. Mater. Proc.~ 43 (2024) 20240050, Table 3"],
+  ["S in coal; coal ash SiO₂, Al₂O₃, CaO, MgO", "0.36%; 60.3, 37.4, 1.3, 1.0% of the ash", "Wang et al. (2024), Table A3"],
+  ["P in ore", "0.065%", "0.101% P × 1000 / 1565 kg ore per t, Song et al. (2020)"],
+], [3000, 2700, 3326]));
+c.push(gap());
+c.push(P("The analyses of ore, limestone and coke ash, and the coal's C, H, O, N and ash content, stay as before. Si 0.42% is taken to belong to 1508 °C although the two come from different furnaces. With the start inputs: 1508 °C, C 4.67, Si 0.34, Mn 0.52, P 0.10, S 0.013%, CaO/SiO₂ 1.18."));
 c.push(...figure("app_hot_metal_slag.png", "Figure H1. Page Model, tab Metal and slag: hot blast raised from 1093 to 1150 °C.", 6.3));
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));

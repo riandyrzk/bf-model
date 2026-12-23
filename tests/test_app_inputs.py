@@ -106,3 +106,13 @@ def test_page_hot_metal_and_slag():
     hm = next(d.value for d in at.dataframe if "Element" in d.value.columns).set_index("Element")
     assert float(hm.loc["Si", "Calculated"]) > float(hm.loc["Si", "Start"]) == 0.58
     assert float(hm.loc["S", "Calculated"]) < float(hm.loc["S", "Start"])
+
+
+def test_page_modern_assumed_data():
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=90)
+    at.session_state["in_A_set"] = "Modern (assumed)"
+    at.run()
+    assert not at.exception and not at.error
+    assert at.number_input(key="in_A_cokeS_m").value == pytest.approx(0.52)
+    assert any("Literature" in d.value.columns for d in at.dataframe)

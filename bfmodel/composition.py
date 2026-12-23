@@ -19,9 +19,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .config import DATA_DIR, load_yaml
+from .config import DATA_DIR, deep_merge, load_yaml
 from .kinetics import k8_silica
-from .massbalance import FORMULA, MassBalance, basicity, compute, mw
+from .massbalance import FORMULA, M, MassBalance, basicity, compute, mw
 from .operating import balance_case, default_inputs, model_overrides
 
 BASICITY_OPT = {"CaO": 1.00, "MgO": 0.78, "Al2O3": 0.61, "SiO2": 0.48, "MnO": 1.43, "TiO2": 0.61}   # Zhang et al. (2013), Table 2
@@ -169,6 +169,40 @@ def composition(case: dict, inputs: dict, T_hot_metal: float | None = None, coke
     else:
         raise ValueError("no consistent hot metal analysis for these inputs")
     return Composition(T=T, hot_metal=hm, slag=b.slag_comp, LS=LS, f_Si=f_Si, balance=b)
+
+
+def modern_data() -> dict:
+    return load_yaml(DATA_DIR / "modern_assumed.yaml")
+
+
+def assumed_point(case: dict) -> tuple[dict, dict, dict]:
+    """Typical data of a modern furnace in place of the 1967 measurements: (case, reference, S and P of the charge).
+
+    Use as ``composition(case2, inputs, ref=ref, **charge)``. The hot metal is then not that of the journal, also with
+    the file's own inputs, because the relations start from the modern point."""
+    d = modern_data()
+    c = deep_merge(case, {"hearth": d["hearth"]})
+    hm = {"Fe": 1.0 - sum(d["hot_metal"].values()), **d["hot_metal"]}
+    T, q = c["hearth"]["T_hot_metal"], d["silica"]
+    si = hm["Si"] * mw("SiO2") / M["Si"]                                 # as SiO2, per kg hot metal
+    b = compute(balance_case(case, default_inputs(case)), predicted=True)
+    ref = dict(T=T, hm=hm, slag_rate=q["slag_rate"] * _mass(b, "Hot metal"), f_Si=si / (si + q["slag_rate"] * q["slag_SiO2"]),
+               r_Mn=d["Mn_to_metal"], log_LS=math.log10(d["slag"]["S"] / hm["S"]), log_eq=log_partition(d["slag"], hm, T),
+               C_sat=carbon_saturation(T, hm))
+    return c, ref, dict(d["charge"])
+
+
+def modern_check(source: str = "A") -> dict:
+    """C and S of the modern furnace from its temperature, slag and sulphur, starting from the 1967 furnace [mass %].
+
+    Si is not tested: no source gives Si together with the hot metal temperature."""
+    from .config import load_case
+    d, a = modern_data(), reference(load_case(source)[0])
+    hm, slag, T, w = d["hot_metal"], d["slag"], d["hearth"]["T_hot_metal"], d["slag_rate"]
+    LS = 10 ** (a["log_LS"] + log_partition(slag, hm, T) - a["log_eq"])
+    load = hm["S"] + w * slag["S"]
+    return dict(C=(100 * (a["hm"]["C"] + carbon_saturation(T, hm) - a["C_sat"]), 100 * hm["C"]),
+                S=(100 * load / (1 + LS * w), 100 * hm["S"]), LS=(LS, slag["S"] / hm["S"]))
 
 
 def cross_check(source: str = "A", target: str = "D") -> dict:

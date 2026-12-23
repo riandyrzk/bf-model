@@ -72,3 +72,20 @@ def test_cross_check_stays_as_documented():
     p = cross_check()["predicted"].hot_metal
     for e, v in {"C": 4.43, "Si": 0.55, "Mn": 0.89, "P": 0.12, "S": 0.063}.items():
         assert 100 * p[e] == pytest.approx(v, rel=0.03), e
+
+
+def test_assumed_modern_data():
+    from bfmodel.composition import assumed_point, modern_check
+    case, _ = load_case("A")
+    b = default_inputs(case)
+    c, ref, chem = assumed_point(case)
+    r = composition(c, b, ref=ref, **chem)
+    assert r.balance.closure == pytest.approx(1.0, abs=1e-7) and not r.balance.meta["warnings"]
+    assert 0.2 < 100 * r.hot_metal["Si"] < 0.7 and 0.005 < 100 * r.hot_metal["S"] < 0.04
+    assert sum(r.hot_metal.values()) == pytest.approx(1.0)
+    pci = composition(c, {**b, "pci": 15.0, "coke": 55.0, "oil": 0.0}, ref=ref, **chem)
+    assert pci.balance.closure == pytest.approx(1.0, abs=1e-7)
+    assert composition(case, b).hot_metal["Si"] == pytest.approx(0.0058)       # the 1967 data stay as they were
+    k = modern_check()                                                          # README list 3g
+    assert k["S"][0] == pytest.approx(0.030, abs=0.001) and k["LS"][0] == pytest.approx(37.5, abs=0.5)
+    assert k["C"][0] == pytest.approx(4.80, abs=0.02)

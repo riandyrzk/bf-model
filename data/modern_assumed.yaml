@@ -1,0 +1,24 @@
+# Assumed data for a modern blast furnace, used by the page Model when "Modern furnace (assumed)" is chosen
+# (bfmodel/composition.py, assumed_point). No Indonesian plant data are public, so typical values from the
+# literature stand in for them.  # ASSUMED: every value here; replace with plant data.
+# The values come from different furnaces, so together they describe no single real one.
+label: "Modern furnace (assumed)"
+hearth:
+  T_hot_metal: 1781.3     # 1508.3 C, plant mean: Cardoso & di Felice, Proc. DATA 2022, 400-407, Table 6
+  coal_ash: {SiO2: 0.603, Al2O3: 0.374, CaO: 0.013, MgO: 0.010}   # shares of the ash: Wang et al., Metals 14 (2024) 465, Table A3 (coal: 9.39, 5.82, 0.2, 0.16 %)
+charge:                   # mass fractions
+  coke_S: 0.0052          # Gao et al., High Temp. Mater. Proc. 43 (2024) 20240050, Table 3
+  coal_S: 0.0036          # Wang et al. (2024), Table A3
+  ore_P: 0.00065          # 0.101 % P in the hot metal / 1565 kg ore per t: Song et al., High Temp. Mater. Proc. 39 (2020) 10, Tables 2-3
+hot_metal:                # Fe is the rest
+  C: 0.04635              # Cardoso & di Felice (2022), Table 3
+  Si: 0.0042              # Song et al. (2020), Table 3
+  Mn: 0.0029              # Cardoso & di Felice (2022), Table 3
+  P: 0.00101              # Song et al. (2020), Table 3
+  S: 0.00023              # Cardoso & di Felice (2022), Table 9
+slag: {CaO: 0.4306, SiO2: 0.3605, Al2O3: 0.1071, MgO: 0.0683, TiO2: 0.0058, MnO: 0.0031, S: 0.0115}   # Cardoso & di Felice (2022), Table 4
+slag_rate: 0.24699        # t per t hot metal, for the sulphur partition test: Cardoso & di Felice (2022), Table 4
+Mn_to_metal: 0.5          # Wang et al. (2024), Table A5 (the same table puts all P in the hot metal)
+silica:                   # share of the silica reduced: Song et al. (2020), Tables 2-4 (same furnace as the Si above)
+  slag_rate: 0.31064      # t per t hot metal
+  slag_SiO2: 0.3486

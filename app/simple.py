@@ -10,7 +10,7 @@ import streamlit as st
 import furnace3d as f3
 import furnacefig as ff
 from bfmodel import available_furnaces, load_case, simulate, simulate2d
-from bfmodel.composition import charge_impurities, composition
+from bfmodel.composition import assumed_point, charge_impurities, composition, modern_data
 from bfmodel.config import deep_merge, display_name
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import heat_balance
@@ -120,19 +120,30 @@ with left, st.container(border=True, height=760, key="p_in"):
              help="Gas pressure at the top of the furnace, above atmospheric")
 
     with st.expander("Hot metal and sulphur"):
+        sk = pre + "set"
+        st.session_state.setdefault(sk, "Journal (1967)")
+        modern = st.segmented_control("Data", ["Journal (1967)", "Modern (assumed)"], key=sk, required=True, help=(
+            "Where the hot metal and slag relations start from, and the S, P and ash of the charge.\n\n**Journal (1967)**: measured hot metal "
+            "of the start case.\n\n**Modern (assumed)**: typical values of today's furnaces from the literature, because no Indonesian "
+            "plant data are public. Sources: data/modern_assumed.yaml. The furnace calculation itself does not change.")) != "Journal (1967)"
+        if modern:
+            case_hm, ref_hm, chem0 = assumed_point(case0)
+        else:
+            imp = charge_impurities(case0)
+            case_hm, ref_hm, chem0 = case0, None, dict(imp, coal_S=imp["coke_S"])
+        sfx = "_m" if modern else ""
+        note = "Start value: assumed, from the literature. Replace it with plant data." if modern else (
+            "Start value: calculated from the hot metal and slag of the journal, all assigned to this material.")
         ok = pre + "ownT"
         st.session_state.setdefault(ok, False)
         own_T = st.checkbox("Use a measured hot metal temperature", key=ok, help=(
-            "Off: the tapping temperature of the start case plus the change of the gas temperature at the tuyeres."))
+            "Off: the tapping temperature of the data chosen above plus the change of the gas temperature at the tuyeres."))
         c = st.columns(2)
-        T_hm = num(c[0], "T_hm", "Hot metal temp. (°C)", case0["hearth"]["T_hot_metal"] - K0, 1310, 1600, 10, "%.0f") if own_T else None
-        imp = charge_impurities(case0)
-        chem = dict(coke_S=num(c[1], "cokeS", "S in coke (%)", 100 * imp["coke_S"], 0.05, 3, 0.05, "%.2f", help=(
-                        "Start value: the sulphur found in the hot metal and slag of the journal, all assigned to the coke.")) / 100,
-                    ore_P=num(c[0], "oreP", "P in ore (%)", 100 * imp["ore_P"], 0, 2, 0.01, "%.3f", help=(
-                        "Start value: the phosphorus found in the hot metal of the journal, all assigned to the ore.")) / 100,
-                    coal_S=num(c[1], "coalS", "S in coal (%)", 100 * imp["coke_S"], 0, 3, 0.05, "%.2f", help=(
-                        "Only used with PCI. Start value: the same as the coke. Replace it with your coal analysis.")) / 100)
+        T_hm = num(c[0], "T_hm" + sfx, "Hot metal temp. (°C)", case_hm["hearth"]["T_hot_metal"] - K0, 1310, 1600, 10, "%.0f") if own_T else None
+        chem = dict(coke_S=num(c[1], "cokeS" + sfx, "S in coke (%)", 100 * chem0["coke_S"], 0.05, 3, 0.05, "%.2f", help=note) / 100,
+                    ore_P=num(c[0], "oreP" + sfx, "P in ore (%)", 100 * chem0["ore_P"], 0, 2, 0.01, "%.3f", help=note) / 100,
+                    coal_S=num(c[1], "coalS" + sfx, "S in coal (%)", 100 * chem0["coal_S"], 0, 3, 0.05, "%.2f", help=(
+                        "Only used with PCI. " + (note if modern else "Start value: the same as the coke."))) / 100)
 
     geo0 = case0["geometry"]
     geo = {}
@@ -183,8 +194,8 @@ if shen:
     settings = {**eq_set, **settings}
 error = None
 try:
-    comp0 = composition(case0, base)
-    comp = composition(case0, inp, None if T_hm is None else T_hm + K0, **chem)
+    comp0 = composition(case_hm, base, ref=ref_hm, **chem0)
+    comp = composition(case_hm, inp, None if T_hm is None else T_hm + K0, ref=ref_hm, **chem)
     over = model_overrides(case0, inp)
     changed_geo = {k: v for k, v in geo.items() if v != float(geo0[k])}
     if changed_geo:
@@ -326,17 +337,20 @@ with right, st.container(border=True, height=760, key="p_out"):
         chart(ff.profile("reduction", mean, mk, o, p, 400), "r")
         chart(ff.reduction_rates(f, mk), "rr")
     with tabs[4]:
-        changed = not is_base or chem != dict(coke_S=imp["coke_S"], ore_P=imp["ore_P"], coal_S=imp["coke_S"]) or T_hm is not None
+        changed = not is_base or any(not math.isclose(chem[k], chem0[k]) for k in chem) or T_hm is not None
         spec = [("Temperature", lambda q: q.T - K0, "°C", 0), ("Hot metal", lambda q: stream(q.balance, "Hot metal") / 1e3, "t/h", 1),
                 ("Slag", lambda q: stream(q.balance, "Slag") / 1e3, "t/h", 1), ("CaO/SiO2", lambda q: q.basicity["B2"], "", 2),
                 ("(CaO+MgO)/SiO2", lambda q: q.basicity["B3"], "", 2),
                 ("(CaO+MgO)/ (SiO2+Al2O3)", lambda q: q.basicity["B4"], "", 2), ("S slag / hot metal", lambda q: q.LS, "", 0)]
         cards([(lab, f"{g(comp):,.{n}f}", u, f"start {g(comp0):,.{n}f}" if changed else "") for lab, g, u, n in spec])
         journal = case0["mass_balance"]["compositions"]
+        if modern:
+            d = modern_data()
+            journal = dict(hot_metal={"Fe": 1 - sum(d["hot_metal"].values()), **d["hot_metal"]}, slag=d["slag"])
 
         def analysis(head, now_, start, paper_, digits):
             """One table: calculated now, start case, measured in the journal [mass %]."""
-            cols = {"Calculated": now_, **({"Start": start} if changed else {}), "Journal": paper_}
+            cols = {"Calculated": now_, **({"Start": start} if changed else {}), ("Literature" if modern else "Journal"): paper_}
             return pd.DataFrame([{head: k, **{n: f"{100 * d[k]:.{digits}f}" if k in d else "–" for n, d in cols.items()}} for k in now_])
         c = st.columns(2)
         c[0].markdown("**Hot metal** (mass %)")
@@ -345,13 +359,17 @@ with right, st.container(border=True, height=760, key="p_out"):
         c[1].dataframe(analysis("Oxide", comp.slag_analysed, comp0.slag_analysed, journal["slag"], 1), hide_index=True, width="stretch")
         for w in bal.meta.get("warnings", []):
             st.error(w)
-        st.caption("Hot metal: at the start values it equals the journal's analysis, because the relations are set to that point; "
-                   "only the changes are calculated. Si: reduction of silica by coke, Yagi & Muchi (1970). C: saturation. S: partition "
-                   "between slag and metal, from slag composition and temperature. Mn: constant recovery. P: all of it. "
-                   "Slag: what remains of the charge, so here the start case is a real comparison. Journal: Muchi (1967), Table 1, for the start case. The analysed part is "
-                   f"{100 * sum(comp.slag.values()):.0f} % of the slag; the rest is ash and losses the journal does not analyse.",
-                   help="Tested by predicting the journal's second furnace from this one, the trends are uncertain: "
-                        "Si 0.55 against 0.76 %, S 0.063 against 0.028 %. See the README, list 3g.")
+        methods = ("Si: reduction of silica by coke, Yagi & Muchi (1970). C: saturation. S: partition between slag and metal, from slag "
+                   "composition and temperature. Mn: constant recovery. P: all of it. Slag: what remains of the charge. The analysed part is "
+                   f"{100 * sum(comp.slag.values()):.0f} % of the slag; the rest is ash and losses the journal does not analyse. ")
+        limits = "How far to trust Si and S: README, list 3g. Tested on two other furnaces, S was 1.3 to 2.3 times too high and Si 27 % too low."
+        if modern:
+            st.caption("**All start data here are assumed**: typical values of modern furnaces from several papers, not one real plant. " + methods +
+                       "Literature: the modern furnaces themselves, which charge other ore, so the slag is not expected to match.", help=limits)
+        else:
+            st.caption("Hot metal: at the start values it equals the journal's analysis, because the relations are set to that point; only "
+                       "the changes are calculated. " + methods + "Journal: Muchi (1967), Table 1, for the start case; for the slag this is "
+                       "a real comparison.", help=limits)
     with tabs[5]:
         cards([("In", f"{bal.total_in / 1e3:,.1f}", "t/h", ""), ("Out", f"{bal.total_out / 1e3:,.1f}", "t/h", ""),
                ("Closure", f"{100 * bal.closure:.2f}", "%", "")])

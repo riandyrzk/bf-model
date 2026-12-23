@@ -381,8 +381,28 @@ Slag of the start values against Table 1 (CaO + MgO + SiO2 + Al2O3 = 100 %; noth
 C and Mn are within about 10 %, Si is 27 % too low and S more than twice too high. D makes more Si at a 73 C lower temperature, which a relation that depends on
 temperature alone cannot give. P agrees because its input is derived from the same measurement. Use Si and S for the direction of a change, not as exact values, until plant data are available.
 
+A second test: a modern furnace (1508 C, slag CaO/SiO2 1.19, 247 kg slag/t; Cardoso & di Felice 2022) predicted from A gives S 0.030 % against 0.023 % measured
+and C 4.80 % against 4.64 %. Si cannot be tested there, no source gives it together with the temperature.
+
 Effect in the start case (A): +100 C hot blast raises the hot metal by 44 C, Si 0.58 -> 0.75 %, S 0.038 -> 0.027 %, CaO/SiO2 1.24 -> 1.29.
 Without limestone: CaO/SiO2 0.82, S 0.089 %.
+
+**Assumed data for a modern furnace (Dec 23, 2026, yann: use assumptions).** No Indonesian plant data are public. On the page Model, *Hot metal and sulphur*,
+the choice **Modern (assumed)** replaces the 1967 start point by typical literature values (`data/modern_assumed.yaml`). The start setting stays *Journal (1967)*. The furnace
+calculation (1D, 2D) and all validation results are the same with both. **Every value is an assumption**, and the values come from different furnaces:
+
+| Item | Value | Source |
+|---|---|---|
+| Hot metal temperature; C, Mn, S | 1508 C; 4.635, 0.29, 0.023 % | Cardoso & di Felice, *Proc. DATA 2022*, 400-407 (plant means) |
+| Si, P in the hot metal; share of silica reduced | 0.42, 0.101 %; 7.7 % | Song et al., *High Temp. Mater. Proc.* 39 (2020) 10, Tables 2-4 (310.6 kg slag/t) |
+| S partition L_S | 50 at CaO/SiO2 1.19 | Cardoso & di Felice (2022): 1.15 % S in slag |
+| Mn to the metal; P to the metal | 50 %; 100 % | Wang et al., *Metals* 14 (2024) 465, Table A5 |
+| S in coke | 0.52 % | Gao et al., *High Temp. Mater. Proc.* 43 (2024) 20240050, Table 3 |
+| S in coal; coal ash SiO2, Al2O3, CaO, MgO | 0.36 %; 60.3, 37.4, 1.3, 1.0 % of the ash | Wang et al. (2024), Table A3 |
+| P in ore | 0.065 % | 0.101 % P x 1000 / 1565 kg ore per t, Song et al. (2020) |
+
+The materials analyses of ore, limestone and coke ash, and the coal's C, H, O, N and ash content, stay as before. Si 0.42 % is taken to belong to 1508 C although the two come from different furnaces. With the start
+inputs: 1508 C, C 4.67, Si 0.34, Mn 0.52, P 0.10, S 0.013 %, CaO/SiO2 1.18.
 
 **4. Additions and interpretations of the paper's equations**
 
@@ -423,7 +443,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
 | 5 | Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (they scale production with volume) | Furnace geometry |
 | 6 | Tuyere zone: fixed coke temperature and eta, corrected Eq. 91, borrowed coal analysis, complete burnout | list 3f |
-| 7 | Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses | list 3g |
+| 7 | Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set | list 3g |
 
 ## Mass balance (neraca massa), Dec 2026
 
