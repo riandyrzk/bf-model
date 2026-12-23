@@ -211,20 +211,27 @@ def _depth_layout(fig, title, unit, marks, height):
                       legend=dict(orientation="h", x=0, y=1.01, yanchor="bottom", font=dict(size=12)))
 
 
-def heat_bars(hb: dict, height: int = 330) -> go.Figure:
-    """Heat inputs and outputs as horizontal bars [GJ/h]."""
-    rows = [("In", k, v) for k, v in hb["inputs"].items()] + [("Out", k, v) for k, v in hb["outputs"].items()]
-    fig = go.Figure()
-    for side, col in (("In", ORANGE), ("Out", BLUE)):
-        r = [(k, v) for s, k, v in rows if s == side]
-        fig.add_trace(go.Bar(y=[k for k, _ in r], x=[v for _, v in r], orientation="h", name=f"Heat {side.lower()}",
-                             marker=dict(color=col, cornerradius=4), width=0.62,
-                             text=[f"{v:,.0f}" for _, v in r], textposition="outside", cliponaxis=False,
-                             hovertemplate="%{y}: %{x:,.1f} GJ/h<extra></extra>"))
-    fig.update_yaxes(autorange="reversed", ticks="", automargin=True, ticklabelstandoff=6)
-    fig.update_xaxes(title=dict(text="GJ/h", font=dict(size=12)), gridcolor=GRID, zeroline=False, range=[0, 1.14 * max(v for *_, v in rows)])
-    fig.update_layout(height=height, margin=dict(t=30, b=40, l=10, r=20), font=FONT, plot_bgcolor="white",
-                      paper_bgcolor="white", legend=dict(orientation="h", x=0, y=1.0, yanchor="bottom"))
+def heat_sankey(hb: dict, height: int = 400) -> go.Figure:
+    """Heat flow through the furnace as a Sankey diagram [GJ/h]; every percentage is a share of the total heat input.
+
+    A stream below 25 °C carries negative sensible heat, which a Sankey cannot draw: it is shown on the other side."""
+    split = lambda d: ([(k, v) for k, v in d.items() if v > 1e-9],     # noqa: E731
+                       [(f"{k} (below 25 °C)", -v) for k, v in d.items() if v < -1e-9])
+    (left, cold_in), (right, cold_out) = split(hb["inputs"]), split(hb["outputs"])
+    left, right = left + cold_out, right + cold_in
+    text = lambda k, v: f"{k}  <b>{v:,.0f}</b> GJ/h, {100 * v / hb['total_in']:.1f} %"     # noqa: E731
+    n, streams = len(left), left + right
+    fig = go.Figure(go.Sankey(
+        arrangement="fixed",
+        node=dict(label=[text(*s) for s in streams] + [""], pad=26, thickness=16, line=dict(width=0),
+                  color=[ORANGE] * n + [BLUE] * len(right) + [MUTED], hoverinfo="skip"),
+        link=dict(source=[*range(n), *[len(streams)] * len(right)], target=[*[len(streams)] * n, *range(n, len(streams))],
+                  value=[v for _, v in streams], color=["rgba(244,114,48,0.28)"] * n + ["rgba(37,125,224,0.24)"] * len(right),
+                  customdata=[text(*s) for s in streams], hovertemplate="%{customdata}<extra></extra>")))
+    for x, side, col in ((0, "Heat in", ORANGE), (1, "Heat out", BLUE)):
+        fig.add_annotation(x=x, y=1.02, xref="paper", yref="paper", xanchor="right" if x else "left", yanchor="bottom", showarrow=False,
+                           text=f"<b>{side}</b>", font=dict(color=col, size=14))
+    fig.update_layout(height=height, margin=dict(t=36, b=16, l=5, r=5), font={**FONT, "size": 12}, paper_bgcolor="white")
     return fig
 
 

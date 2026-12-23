@@ -319,7 +319,7 @@ With the furnace file's own inputs nothing is scaled: the page shows exactly the
 | Limestone 0 | 0.1 % of the file's rate in the models | They divide by its concentration |
 | Coke rate | the 2D model burns coke by blast and reactions, not by t/h charged; the page warns when the two differ by more than 5 % from the ratio of the paper's case (A 1.00, D 1.05) | No feedback of the carbon balance on the furnace |
 | Hot blast temperature, O2 enrichment, coal, oil | inputs since Dec 23, 2026: list 3f | They set the gas temperature and composition at the tuyeres |
-| Heat balance | stock line to tuyere level, above 298 K, the model's own Cs, C, heats of reaction and wall loss; closes within 0.3 % | Combustion, hearth and heat of fusion are outside the model |
+| Heat balance | stock line to tuyere level, above 298 K, the model's own Cs, C, heats of reaction and wall loss; closes within 0.3 %. Drawn as a Sankey diagram; percentages are shares of the total heat input | Combustion, hearth and heat of fusion are outside the model |
 
 **3f. Tuyere zone: hot blast, oxygen, PCI (`bfmodel/raceway.py`, page Model only)**
 
