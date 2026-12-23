@@ -1,4 +1,5 @@
 """Three-panel page: plant inputs -> model parameters, heat balance, and the page itself."""
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -116,3 +117,16 @@ def test_page_modern_assumed_data():
     assert not at.exception and not at.error
     assert at.number_input(key="in_A_cokeS_m").value == pytest.approx(0.52)
     assert any("Literature" in d.value.columns for d in at.dataframe)
+
+
+def test_heat_sankey_keeps_every_stream():
+    """Widths equal the heat streams; a charge below 25 °C (negative heat) moves to the output side."""
+    sys.path.insert(0, str(ROOT / "app"))
+    from furnacefig import heat_sankey
+    hb = dict(inputs={"Hot gas": 100.0, "Charge": -2.0}, outputs={"Top gas": 60.0, "Wall loss": 38.0}, total_in=98.0)
+    trace = heat_sankey(hb).data[0]
+    hub = len(trace.node.label) - 1
+    into = [v for v, t in zip(trace.link.value, trace.link.target) if t == hub]
+    out = [v for v, s in zip(trace.link.value, trace.link.source) if s == hub]
+    assert into == [100.0] and out == [60.0, 38.0, 2.0]
+    assert "61.2 %" in trace.node.label[1] and "below 25 °C" in trace.node.label[-2]

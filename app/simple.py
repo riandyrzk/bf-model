@@ -390,10 +390,12 @@ with right, st.container(border=True, height=760, key="p_out"):
     with tabs[6]:
         cards([("Heat in", f"{hb['total_in']:,.0f}", "GJ/h", ""), ("Heat out", f"{hb['total_out']:,.0f}", "GJ/h", ""),
                ("Closure", f"{100 * hb['closure']:.2f}", "%", "")])
-        chart(ff.heat_bars(hb), "hb")
-        st.dataframe(pd.DataFrame([{"Reaction": k, "Heat absorbed [GJ/h]": round(v, 1)}
+        chart(ff.heat_sankey(hb), "hb")
+        st.dataframe(pd.DataFrame([{"Reaction": k, "Heat absorbed [GJ/h]": round(v, 1),
+                                    "% of heat in": round(100 * v / hb["total_in"], 1)}
                                    for k, v in hb["reactions"].items()]), hide_index=True, width="stretch")
-        st.caption("Between stock line and tuyere level, above 25 °C. Negative: the reaction releases heat. Combustion at "
+        st.caption("Percentages are shares of the total heat input. Between stock line and tuyere level, above 25 °C. "
+                   "Negative: the reaction releases heat. Combustion at "
                    "the tuyeres and the hearth are outside the model" + ("." if shen else ", and so is the heat of fusion."))
     st.download_button("Download 2D results (CSV)", lambda: f.to_frame().to_csv(index=False).encode(),
                        "field_2d.csv", key="dl")
