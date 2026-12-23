@@ -22,7 +22,7 @@ python -m pytest -q tests               # checks
 ```
 
 **The app has three pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
-pellet, coke and limestone, blast, furnace size, radial burden), middle the 2D furnace (layers, solid and
+pellet, coke and limestone, blast with its temperature, added oxygen, PCI and oil, furnace size, radial burden), middle the 2D furnace (layers, solid and
 gas temperature, gas utilisation, reduction, zones), right the results (key figures, height profiles, mass and heat
 balance). It starts from the *Base case*, which you change freely. *Validation* compares the model with Muchi (1967) and Yagi & Muchi (1970),
 variable by variable, with the error (see below). *Details* has every slider and model option and the
@@ -76,6 +76,7 @@ app/validation.py        page Validation: model against the two journals, error 
 app/details.py           page Details: all sliders and options (app/tab2d.py: the 2D tab)
 bfmodel/operating.py     plant inputs (t/h, blast) -> model parameters
 bfmodel/heatbalance.py   heat balance of a 2D result
+bfmodel/raceway.py       tuyere zone: hot blast, oxygen, coal -> flame temperature and gas
 scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
 bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
@@ -305,12 +306,33 @@ With the furnace file's own inputs nothing is scaled: the page shows exactly the
 | Pellet bulk density | 2.0 t/m3 (Table 1, A: 0.20 t / 0.10 m3), also for D | D charges no pellet. From a very small amount: replace with plant data |
 | Sinter, lump ore and pellet | same analysis and same mean particle size; a new mix changes only the bed volume | One ore analysis in Table 5; the effect of pellet size and reducibility is therefore **not** calculated |
 | Particle size dp, N | N follows the ore share of the bed; dp by the Sauter mean of ore, coke and limestone | As in the 2D model for a radial burden |
-| Mn ore, silica, scrap, oil, dust, hot metal analysis | as in the file | Not on the page |
+| Mn ore, silica, scrap, dust, hot metal analysis | as in the file | Not on the page |
 | Slag rate Ws, top gas x0, y0, w0 | file's value + change in the element balance (list 7, computed mode) | Starting values of the 1D run and hydrogen input of the 2D run |
 | Limestone 0 | 0.1 % of the file's rate in the models | They divide by its concentration |
 | Coke rate | the 2D model burns coke by blast and reactions, not by t/h charged; the page warns when the two differ by more than 5 % from the ratio of the paper's case (A 1.00, D 1.05) | No feedback of the carbon balance on the furnace |
-| Hot blast temperature, O2 enrichment, coal | not on the page | The model starts from the gas temperature at the tuyeres (2200 K) and air with 21 % O2 |
+| Hot blast temperature, O2 enrichment, coal, oil | inputs since Dec 23, 2026: list 3f | They set the gas temperature and composition at the tuyeres |
 | Heat balance | stock line to tuyere level, above 298 K, the model's own Cs, C, heats of reaction and wall loss; closes within 0.3 % | Combustion, hearth and heat of fusion are outside the model |
+
+**3f. Tuyere zone: hot blast, oxygen, PCI (`bfmodel/raceway.py`, page Model only)**
+
+Muchi (1967) Eqs. 91-92: blast, moisture, oil, coal and coke burn to CO, H2 and N2 in a closed zone, which gives the flame temperature T_t; the mean gas
+temperature at tuyere level is T_m = (1 - eta) T_t + eta t_c. The 1D and 2D models start from T_m. Validation runs do not use this: they keep 2200 K.
+
+| Item | Value | Reason |
+|---|---|---|
+| Hot-blast temperature | A 1093 C, D 922 C | Tables 1 and 5 |
+| Departure from the printed Eq. 91 | coke sensible heat with 2 C per O2 instead of 1 (terms c' in C and J) | O2 + 2C = 2CO; the same equation has 2 C per O2 for oil. As printed, furnace D gets a flame colder than its 2200 K gas, which is impossible |
+| Coke temperature t_c | fixed: burden at tuyere level in the 2D run of the file (A 1929 K, D 2022 K) | Letting it follow the run was tried and dropped: when the ore is fully reduced, burden and gas heat each other without limit |
+| eta of Eq. 92 | fixed per furnace so that the file's own inputs give 2200 K: A 0.37, D 0.40 | Needs raceway depth and coke size at the tuyeres, not given. The two furnaces agree although each is calculated alone |
+| Coal analysis (dry) | C 80.6, H 4.1, O 4.6, N 2.2, ash 8.2 %, HHV 32.3 MJ/kg | SSAB BF 4: Kesavan et al., *Materials* 18 (2025) 3061. **Replace with plant data** (`raceway: coal:`). Taken as dry |
+| Heat to break down the coal | from analysis and HHV (Hess), no separate assumption | |
+| Coal and oil | burn completely at the tuyeres, enter at 298 K; ash and its heat neglected in the flame temperature | Real burnout is lower (73-79 % at the raceway outlet: Zhou et al., *ISIJ Int.* 57 (2017) 279), so high coal rates are too favourable |
+| Coal ash | goes to the slag as "not analysed"; no effect on basicity | No ash analysis |
+| Added oxygen | percentage points above 21 %; the dry blast includes it | Total blast stays the same, nitrogen falls |
+
+Effect on the flame temperature of the base case: +100 C blast +70 K, +1 % O2 about +44 K, +10 g/Nm3 moisture -48 K, +10 kg/t coal about -13 K. Check with a
+published case with 200 kg/t coal (Bailera et al., *ISIJ Int.* 62 (2022) 2454, Table 4): 2214 C here, 2117 C in the reference data, 2405 C in their own model
+(coke at 1200 C). The page warns outside 2000-2300 C, the usual range (Bailera et al., *Open Research Europe* (2021), doi:10.12688/openreseurope.14275.1).
 
 **4. Additions and interpretations of the paper's equations**
 
@@ -350,6 +372,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 3 | Operating data (blast, solids flow, burden) are not scaled when the geometry changes | list 3 |
 | 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
 | 5 | Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (they scale production with volume) | Furnace geometry |
+| 6 | Tuyere zone: fixed coke temperature and eta, corrected Eq. 91, borrowed coal analysis, complete burnout | list 3f |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -546,11 +569,11 @@ The single list of what is still to be done; keep it current together with the a
 2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
 4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) but has no own physics yet: softening-melting of ore layers, coke slits, extra pressure drop.
-5. **Raceway / tuyere zone**: the paper's Eqs. 90-92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.
+5. **Raceway / tuyere zone**: Eqs. 91-92 are in since Dec 23, 2026 (list 3f). Left: coke temperature from the overall heat balance (Eq. 90), eta from the raceway size, coal burnout against PCI rate, coal ash in the slag.
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the five assumptions in list 6.**
+9. **Decide the six assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.

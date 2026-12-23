@@ -6,7 +6,8 @@ and limestone. This module converts one into the other; it contains no furnace p
 
 Everything is scaled from the furnace file: a quantity of the paper's operating point is multiplied by
 (value with the new inputs) / (value with the file's inputs). With the file's own inputs the result is
-therefore exactly the validated case. Assumptions: README list 3e.
+therefore exactly the validated case. Assumptions: README lists 3e and 3f.
+The gas temperature at the tuyeres follows from hot blast, oxygen, moisture, oil and coal (raceway.py).
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import copy
 import math
 
 from .massbalance import MassBalance, compute
+from .raceway import VM, reference_eta, tuyere_gas_temperature
 
 ORES = ("sinter", "lump_ore", "pellet")
 PELLET_BULK = 2.0       # t/m3 bed: Muchi (1967) Table 1, furnace A (0.20 t / 0.10 m3); used if the file has no pellet
@@ -21,13 +23,16 @@ MIN_LIMESTONE = 1e-3    # share of the file's limestone kept as a floor (the mod
 
 
 def default_inputs(case: dict) -> dict:
-    """Inputs of the furnace file: t/h of each material, dry blast [Nm3/min], blast moisture [g/Nm3]."""
+    """Inputs of the furnace file: t/h of each material, dry blast incl. added oxygen [Nm3/min],
+    blast moisture [g/Nm3], hot-blast temperature [K], oxygen enrichment [% points above 21], coal and oil [t/h]."""
     mb = case["mass_balance"]
     split, inp = mb["ore_split"], mb["inputs"]
     tot = sum(split.values())
     out = {k: inp["ore"] * split.get(k, 0.0) / tot / 1e3 for k in ORES}
     out.update(coke=inp["coke"] / 1e3, limestone=inp["limestone"] / 1e3,
-               Fb=float(case["operation"]["Fb"]), humidity=float(case["operation"]["humidity"]))
+               Fb=float(case["operation"]["Fb"]), humidity=float(case["operation"]["humidity"]),
+               T_blast=float(case["raceway"]["T_blast"]), O2_enrichment=0.0,
+               pci=case["raceway"]["pci"] / 1e3, oil=inp.get("oil", 0.0) / 1e3)
     return out
 
 
@@ -48,9 +53,13 @@ def balance_case(case: dict, inputs: dict) -> dict:
     ore = sum(inputs[k] for k in ORES)
     if ore <= 0 or inputs["coke"] <= 0 or inputs["Fb"] <= 0:
         raise ValueError("ore, coke and blast must be above zero")
+    if inputs["T_blast"] <= 298.0 or not 0.0 <= inputs["O2_enrichment"] <= 79.0 or min(inputs["pci"], inputs["oil"]) < 0:
+        raise ValueError("hot blast, oxygen, coal or oil out of range")
     mb["inputs"].update(ore=ore * 1e3, coke=inputs["coke"] * 1e3, limestone=inputs["limestone"] * 1e3,
                         Fb=mb["inputs"]["Fb"] * inputs["Fb"] / base["Fb"],
-                        Vb=mb["inputs"]["Vb"] * inputs["humidity"] / base["humidity"])
+                        Vb=mb["inputs"]["Vb"] * inputs["humidity"] / base["humidity"],
+                        O2_blast=0.21 + inputs["O2_enrichment"] / 100.0, pci=inputs["pci"] * 1e3, oil=inputs["oil"] * 1e3)
+    mb["compositions"]["pci"] = {k: v for k, v in case["raceway"]["coal"].items() if k in ("C", "H", "O", "N")}
     mb["ore_split"] = {k: inputs[k] for k in ORES}
     return c
 
@@ -91,6 +100,8 @@ def model_overrides(case: dict, inputs: dict) -> dict:
     d_ore = (6.0 * (1.0 - case["assumed"]["void"]) * po0 / (math.pi * bu["N_ore"])) ** (1.0 / 3.0)
     inv_d = lambda o, c, l: o / d_ore + c / bu["dc"] + l / bu["dL"]     # noqa: E731  Sauter mean, as in model2d
 
+    coal = case["raceway"]["coal"]
+    raceway = dict(T_blast=inputs["T_blast"], pci=inputs["pci"] * 1e3, oil=inputs["oil"] * 1e3)
     m0, m1 = predicted_balance(case, base), predicted_balance(case, inputs)
     slag = {id(m): next(s.mass for s in m.streams if s.name == "Slag") for m in (m0, m1)}
     gas = {key: max(top[key] + m1.top_gas[sp] - m0.top_gas[sp], 0.0)
@@ -103,17 +114,24 @@ def model_overrides(case: dict, inputs: dict) -> dict:
         if base[k] > 0:
             f = materials[k]["mass"] / base[k]
         materials[k].update(mass=inputs[k] * f, vol=inputs[k] * f / bulk[k])
-    return {
+    out = {
         "operation": dict(Fb=inputs["Fb"], Fb_wet=op["Fb_wet"] * inputs["Fb"] / base["Fb"],
                           humidity=inputs["humidity"], Fs=op["Fs"] * rV,
                           rho_b0=op["rho_b0"] * b1["M"] / b0["M"] / rV, cH0=op["cH0"] * r_fe / rV,
                           cL0=op["cL0"] * r_lime / rV, FmH=op["FmH"] * r_fe,
-                          Ws=op["Ws"] * slag[id(m1)] / slag[id(m0)], sum_latent=op["sum_latent"] * r_ore),
+                          Ws=op["Ws"] * slag[id(m1)] / slag[id(m0)], sum_latent=op["sum_latent"] * r_ore,
+                          O2_blast=0.21 + inputs["O2_enrichment"] / 100.0,
+                          N2_injected=inputs["pci"] * 1e3 * coal["N"] / 28.014 * VM,
+                          CO_injected=inputs["pci"] * 1e3 * coal["O"] / 15.999 * VM),
+        "raceway": raceway,
         "burden": dict(vol_frac_coke=pc, vol_frac_limestone=pl, N_ore=bu["N_ore"] * po / po0,
                        dp=bu["dp"] * inv_d(po0, pc0, pl0) / inv_d(po, pc, pl)),
         "top": gas,
         "charge": {"materials": materials},
     }
+    out["operation"]["T_tuyere_gas"] = tuyere_gas_temperature({**op, **out["operation"]}, {**case["raceway"], **raceway},
+                                                              reference_eta(case))
+    return out
 
 
 def carbon_check(case: dict, inputs: dict, field) -> dict:

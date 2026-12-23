@@ -16,6 +16,7 @@ from bfmodel.layers import build_html, payload
 from bfmodel.massbalance import basicity
 from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides, predicted_balance
 from bfmodel.plotmass import sankey_figure
+from bfmodel.raceway import summary as raceway_summary
 from bfmodel.validation import load_paper_points
 from bfmodel.zones2d import zones
 
@@ -98,10 +99,16 @@ with left, st.container(border=True, height=760, key="p_in"):
     c = st.columns(2)
     inp["Fb"] = num(c[0], "Fb", "Dry blast (Nm³/min)", base["Fb"], 200, 12000, 50, "%.0f")
     inp["humidity"] = num(c[1], "hum", "Moisture (g/Nm³)", base["humidity"], 0, 100, 1)
-    T_tuy = num(c[0], "Ttuy", "Gas at tuyeres (°C)", case0["operation"]["T_tuyere_gas"] - K0, 1500, 2400, 10, "%.0f",
-                help="Mean gas temperature over the tuyere level. The model starts from this temperature, "
-                     "so it has no separate hot-blast temperature or oxygen enrichment.")
-    p0 = num(c[1], "p0", "Pressure (kg/cm²)", case0["top"]["p0_gauge"], 0, 3, 0.05, "%.2f",
+    inp["T_blast"] = K0 + num(c[0], "Tb", "Hot blast temp. (°C)", base["T_blast"] - K0, 700, 1400, 10, "%.0f")
+    inp["O2_enrichment"] = num(c[1], "o2", "Added oxygen (%)", base["O2_enrichment"], 0, 15, 0.5,
+                               help="Percentage points above the 21 % of air: 3 means blast with 24 % O2. "
+                                    "The dry blast above includes the added oxygen.")
+    inp["pci"] = num(c[0], "pci", "PCI, coal (t/h)", base["pci"], 0, 300, 1,
+                     help="Dry pulverised coal. Analysis: raceway block of the furnace file; replace it with plant data. "
+                          "All of it is assumed to burn at the tuyeres.")
+    inp["oil"] = num(c[1], "oil", "Oil (t/h)", base["oil"], 0, 50, 1,
+                     help="The start case injects oil. Set it to 0 when coal replaces it.")
+    p0 = num(c[0], "p0", "Top pressure (kg/cm²)", case0["top"]["p0_gauge"], 0, 3, 0.05, "%.2f",
              help="Gas pressure at the top of the furnace, above atmospheric")
 
     geo0 = case0["geometry"]
@@ -140,8 +147,7 @@ try:
         if g["Db"] < max(g["D0"], g["D1"]):
             raise ValueError("the belly must be at least as wide as the throat and the hearth")
         over["geometry"] = changed_geo
-    for block, key, v, v0 in (("top", "t0", t0 + K0, case0["top"]["t0"]), ("top", "p0_gauge", p0, case0["top"]["p0_gauge"]),
-                              ("operation", "T_tuyere_gas", T_tuy + K0, case0["operation"]["T_tuyere_gas"])):
+    for block, key, v, v0 in (("top", "t0", t0 + K0, case0["top"]["t0"]), ("top", "p0_gauge", p0, case0["top"]["p0_gauge"])):
         if abs(v - v0) > 1e-6:
             over.setdefault(block, {})[key] = v
     is_base = not over and not settings
@@ -176,7 +182,8 @@ with mid, st.container(border=True, height=760, key="p_mid"):
     else:
         notes = dict(charge=f"Charge<br>{charge:,.0f} t/h",
                      gas=f"Top gas {tg['T'] - K0:.0f} °C<br>CO {100 * tg['x']:.1f} %, CO2 {100 * tg['y']:.1f} %",
-                     blast=f"Blast {inp['Fb']:,.0f} Nm³/min, {inp['humidity']:.0f} g/Nm³ moisture")
+                     blast=f"Blast {inp['Fb']:,.0f} Nm³/min, {inp['T_blast'] - K0:.0f} °C, {21 + inp['O2_enrichment']:.1f} % O2"
+                           + (f", coal {inp['pci']:,.0f} t/h" if inp["pci"] > 0 else ""))
         st.plotly_chart(ff.furnace(f, case, view, notes), width="stretch", theme=None, config=CONFIG, key="furnace")
         st.caption("Calculated from the stock line to the tuyeres; top and hearth are schematic. "
                    "Point at the furnace to read the values.")
@@ -214,18 +221,21 @@ with right, st.container(border=True, height=760, key="p_out"):
         st.plotly_chart(fig, width="stretch", theme=None, config=CONFIG, key=key)
 
     with tabs[0]:
-        def values(b, fld, i, heat, zn):
+        def values(b, fld, i, heat, zn, cs):
+            rw = raceway_summary(cs)
             hm, t = stream(b, "Hot metal"), fld.meta["top_gas"]
-            return dict(hm=hm / 1e3, coke=1e6 * i["coke"] / hm, slag=1e3 * stream(b, "Slag") / hm,
+            return dict(hm=hm / 1e3, coke=1e6 * i["coke"] / hm, pci=1e6 * i["pci"] / hm,
+                        flame=rw["T_flame"] - K0, Tm=cs["operation"]["T_tuyere_gas"] - K0, slag=1e3 * stream(b, "Slag") / hm,
                         eta=100 * t["y"] / (t["x"] + t["y"]), T=t["T"] - K0, fs=100 * float(fld.mean("fs")[-1]),
                         rd=100 * zn["rd"], dp=(fld.meta["p_bottom"] - float(case["top"]["p0_gauge"] + 1.0332) * 1e4) / 1e4,
                         wall=100 * heat["wall_share"], b2=basicity(b.slag_comp)["B2"])
-        now = values(bal, f, inp, hb, zz)
+        now = values(bal, f, inp, hb, zz, case)
         ref = None
         if not is_base:
-            ref = values(bal0, f0, base, heat_balance(*load_case(furnace), f0), zones(f0))
+            ref = values(bal0, f0, base, heat_balance(*load_case(furnace), f0), zones(f0), case0)
             ref["dp"] = (f0.meta["p_bottom"] - (case0["top"]["p0_gauge"] + 1.0332) * 1e4) / 1e4
-        spec = [("hm", "Hot metal", "t/h", 1), ("coke", "Coke rate", "kg/t", 0), ("eta", "Gas use ηCO", "%", 1),
+        spec = [("hm", "Hot metal", "t/h", 1), ("coke", "Coke rate", "kg/t", 0), ("pci", "PCI rate", "kg/t", 0),
+                ("flame", "Flame temp.", "°C", 0), ("Tm", "Gas at tuyeres", "°C", 0), ("eta", "Gas use ηCO", "%", 1),
                 ("T", "Top gas", "°C", 0), ("fs", "Ore reduced", "%", 1),
                 ("rd", "Direct reduction", "%", 0), ("slag", "Slag rate", "kg/t", 0),
                 ("b2", "Slag CaO/SiO2", "", 2), ("dp", "Pressure drop", "kg/cm²", 2),
@@ -235,13 +245,18 @@ with right, st.container(border=True, height=760, key="p_out"):
         rr = carbon["ratio"] / c0
         if rr > 1.05:
             st.warning(f"Too little coke for this blast and ore: the furnace would burn {carbon['used'] / 1e3:.0f} t/h of "
-                       f"carbon, the charge supplies {carbon['supplied'] / 1e3:.0f} t/h. Add coke or lower the blast.")
+                       f"carbon, coke and injected fuel supply {carbon['supplied'] / 1e3:.0f} t/h. Add coke or lower the blast.")
         elif rr < 0.95:
-            st.warning(f"More coke than this blast burns: the furnace uses {carbon['used'] / 1e3:.0f} t/h of carbon, the "
-                       f"charge supplies {carbon['supplied'] / 1e3:.0f} t/h. Lower the coke or raise the blast.")
+            st.warning(f"More coke than this blast burns: the furnace uses {carbon['used'] / 1e3:.0f} t/h of carbon, coke "
+                       f"and injected fuel supply {carbon['supplied'] / 1e3:.0f} t/h. Lower the coke or raise the blast.")
+        if not 2000 <= now["flame"] <= 2300:
+            st.warning(f"The flame temperature is {now['flame']:.0f} °C; furnaces usually run at 2000 to 2300 °C. " + (
+                "Raise the hot blast or oxygen, or lower the coal or moisture." if now["flame"] < 2000 else
+                "Lower the hot blast or oxygen, or raise the coal or moisture."))
         chart(ff.profile(ff.FOR_VIEW[view], mean, mk, height=380), "ov")
         st.caption("The graph follows the view chosen in the middle. Hot metal, slag and basicity come from the element "
-                   "balance of the inputs; the other values from the 2D model. Ore reduced: at tuyere level. Wall loss: % of the heat input." +
+                   "balance of the inputs; the other values from the 2D model. Flame temperature and gas at the tuyeres: heat balance of the "
+                   "burning zone. Ore reduced: at tuyere level. Wall loss: % of the heat input." +
                    (" \"start\" is the value with the furnace file's inputs." if ref else ""))
     with tabs[1]:
         o, p = compare("t")

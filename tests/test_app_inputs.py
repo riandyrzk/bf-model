@@ -26,7 +26,7 @@ def test_tiny_change_is_continuous(f):
     o = model_overrides(case, {**d, "coke": d["coke"] * (1 + 1e-7)})
     for block in ("operation", "burden", "top"):
         for k, v in o[block].items():
-            assert v == pytest.approx(case[block][k], rel=1e-5), (block, k)
+            assert v == pytest.approx(case[block].get(k, 0.0), rel=1e-5), (block, k)
 
 
 @pytest.mark.parametrize("f", ["A", "D"])
@@ -88,5 +88,9 @@ def test_page_runs_and_reacts():
     assert not at.warning
     at.number_input(key="in_A_coke").set_value(58.0).run()
     assert not at.exception and "Too little coke" in at.warning[0].value
+    at.number_input(key="in_A_coke").set_value(68.0)
+    at.number_input(key="in_A_Tb").set_value(1150)
+    at.number_input(key="in_A_pci").set_value(5.0).run()
+    assert not at.exception and not at.error
     at.number_input(key="in_A_coke").set_value(30.0).run()
     assert not at.exception and "cannot be calculated" in at.error[0].value

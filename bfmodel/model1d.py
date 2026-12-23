@@ -82,7 +82,8 @@ class Furnace1D:
         )
         self.Fb, self.Fs = op["Fb"], op["Fs"]
         self.cH0, self.cL0 = op["cH0"], op["cL0"]
-        self.N2 = 47.4 * self.Fb                                          # Eq. (76) numerator
+        # Eq. (76) numerator: N2 of the blast (0.79 x 60 = 47.4 for air) and of injected coal [Nm3/hr]
+        self.N2 = 60.0 * (1.0 - op.get("O2_blast", 0.21)) * self.Fb + op.get("N2_injected", 0.0)
         self.Twe = op["Twe"]
         self.Cs_ab = (bu["Cs"]["a"], bu["Cs"]["b"])
         self.Pr = asu["Pr"]
@@ -101,7 +102,7 @@ class Furnace1D:
         v0 = top.get("v0")
         if v0 is None:   # equilibrium of CO + H2O = CO2 + H2 at the top (Eq. 63)
             v0 = y0 * w0 / (x0 * kn.K7(T0, kin)) if x0 > 0 else 0.0
-        F0 = pr.gas_flow(self.Fb, x0, y0, w0, v0)
+        F0 = self.N2 / max(1.0 - x0 - y0 - w0 - v0, 1e-6)
         self.psi = F0 * (w0 + v0)                                         # Eq. (64)
         self.top = dict(T=T0, t=top["t0"], fs=top.get("fs0", 0.0), fl=top.get("fl0", 0.0),
                         x=x0, y=y0, w=w0, v=v0, rho_b=op["rho_b0"],
