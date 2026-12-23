@@ -61,9 +61,9 @@ DEFAULTS_2D = dict(
     cz_softening=False,   # True (with layered_voids): ore layers lose void/size in the cohesive zone (Dong 2010);
                           # EXPERIMENTAL: strong feedback, may not converge, raises the pressure drop
     gas_flow="mixed",     # "mixed": one bed with the calibrated void (Muchi 1967); "layers": sloping ore and coke layers and a
-                          # cohesive zone with the properties of Yagi et al., Trans. ISIJ 22 (1982) 884, see LAYERS_1982
+                          # cohesive zone as in Yagi et al., Trans. ISIJ 22 (1982) 884; bed properties: LAYER_BED
     layer_angles=None,    # {"ore": deg, "coke": deg}: surface angles at the stock line; they set the radial ore share
-    layers={},            # changes to LAYERS_1982. "layers" replaces layered_voids and cz_softening
+    layers={},            # changes to LAYER_BED. "layers" replaces layered_voids and cz_softening
     raceway_depth=None,   # m: gas enters only through the annulus R1 - depth .. R1 at tuyere level (raceway);
                           # None = whole cross-section (as in Muchi's 1D model). Measured depth: 1.35 m
                           # (1.05-1.65 m), Wei & Chen, ISIJ Int. 55 (2015) 586 (Baosteel No. 3 BF)
@@ -71,8 +71,11 @@ DEFAULTS_2D = dict(
     gas_T_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},    # relative gas T at tuyere level vs r/R
 )
 
-LAYERS_1982 = dict(       # Yagi, Takeda & Omori (1982): Table 2 and Sec. III
-    void_ore=0.36, void_coke=0.45, void_cohesive=0.10, phi_ore=0.84, phi_coke=0.90,
+LAYER_BED = dict(         # layered gas flow of Yagi, Takeda & Omori (1982)
+    # voids: Ichikawa et al., ISIJ Int. 57 (2017) 254, Sec. 4.1.2: ore layer measured (0.28, no mixed coke), coke layer 0.42 with shape
+    # factor 0.785 (after Yamada et al. 1974). Yagi et al. (1982), Table 2, use 0.36 and 0.45 / 0.90: half the pressure drop in the shaft
+    void_ore=0.28, void_coke=0.42, phi_coke=0.785,
+    void_cohesive=0.10, phi_ore=0.84,                                   # Yagi et al. (1982), Table 2
     f_equal=0.50, f_flat=0.83,       # share of the height at which both slopes are equal / the layers are flat (18 and 10 m there)
     t_soft=1473.0,                   # K, start of the cohesive zone (Dong et al. 2010); it ends at t_melt
     relax=0.05)                      # per iteration, for the permeability
@@ -172,7 +175,7 @@ class Furnace2D:
         rho_b0_j = rho_coke_bulk * phiC_j / phiC + (op["rho_b0"] - rho_coke_bulk) * m
         self.m_ore, self.dp_j, self.phiC_j = m, dp_j, phiC_j
         self._layer_factors(d_ore, bu["dc"], phiO * m, phiC_j, phiL, phiO, phiC, void, bu["dp"])
-        self._lay = {**LAYERS_1982, **s["layers"]}
+        self._lay = {**LAYER_BED, **s["layers"]}
         self._lay_d = (d_ore, bu["dc"], phiO * m + phiL)           # sizes and ore-layer share of the bed volume
         self._lay_K = None
         self.env = []

@@ -37,7 +37,8 @@ def simulator_flow(cfg: dict, ore: float, coke: float):
     f = Furnace2D(case, kin, dict(nr=2 * RINGS, gas_flow="layers", raceway_depth=1.35))
     f.s["layer_angles"] = {"ore": ore, "coke": coke}
     share = m["V_ore"] / (m["V_ore"] + m["V_coke"])
-    f._lay = {**f._lay, "relax": 1.0, "f_equal": (top - a["z_equal"]) / f.geo.H, "f_flat": (top - a["z_flat"]) / f.geo.H}
+    f._lay = {**f._lay, "relax": 1.0, "void_ore": lay["ore"]["void"], "void_coke": lay["coke"]["void"],      # as in the paper
+              "phi_ore": lay["ore"]["phi"], "phi_coke": lay["coke"]["phi"], "f_equal": (top - a["z_equal"]) / f.geo.H, "f_flat": (top - a["z_flat"]) / f.geo.H}
     f._lay_d = (lay["ore"]["d"], lay["coke"]["d"], share * f._ore_share_from_angles(share))
     shape = (f.nz, f.nr)
     st = {k: np.zeros(shape) for k in ("y", "w", "v", "t", "Nr")}

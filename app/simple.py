@@ -135,7 +135,8 @@ with left, st.container(border=True, height=760, key="p_in"):
         st.session_state.setdefault(lk, False)
         layered = st.checkbox("Gas flows through ore and coke layers", key=lk,
                               help="Layered bed and cohesive zone of Yagi et al., Trans. ISIJ 22 (1982) 884, with the reactions of "
-                                   "Muchi (1967). Best used together with the raceway. Off: one mixed bed, as in Muchi (1967), "
+                                   "Muchi (1967). Voids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. "
+                                   "Best used together with the raceway. Off: one mixed bed, as in Muchi (1967), "
                                    "which fits that journal better.")
         angles = None
         if layered:
