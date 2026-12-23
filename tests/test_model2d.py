@@ -150,6 +150,7 @@ def test_layered_flow_with_reactions():
     assert f.meta["converged"]
     assert f.meta["m_ore"][0] < 0.7 < 1.1 < f.meta["m_ore"][-1]
     assert np.sum(f.area_frac * np.array(f.meta["m_ore"])) == pytest.approx(1.0, abs=1e-6)
+    assert f.meta["p_bottom"] == pytest.approx(2.96e4, rel=0.05)          # Muchi (1967), Fig. 6; voids from the literature, not fitted
     top = boundary_depth(f, 1473.0)
     assert np.all(np.diff(top) > 0) and top[-1] - top[0] > 2.0
     tg = f.meta["top_gas"]

@@ -61,18 +61,27 @@ DEFAULTS_2D = dict(
     cz_softening=False,   # True (with layered_voids): ore layers lose void/size in the cohesive zone (Dong 2010);
                           # EXPERIMENTAL: strong feedback, may not converge, raises the pressure drop
     gas_flow="mixed",     # "mixed": one bed with the calibrated void (Muchi 1967); "layers": sloping ore and coke layers and a
-                          # cohesive zone with the properties of Yagi et al., Trans. ISIJ 22 (1982) 884, see LAYERS_1982
+                          # cohesive zone as in Yagi et al., Trans. ISIJ 22 (1982) 884; bed properties: LAYER_BED
     layer_angles=None,    # {"ore": deg, "coke": deg}: surface angles at the stock line; they set the radial ore share
-    layers={},            # changes to LAYERS_1982. "layers" replaces layered_voids and cz_softening
+    layers={},            # changes to LAYER_BED. "layers" replaces layered_voids and cz_softening
     raceway_depth=None,   # m: gas enters only through the annulus R1 - depth .. R1 at tuyere level (raceway);
                           # None = whole cross-section (as in Muchi's 1D model). Measured depth: 1.35 m
                           # (1.05-1.65 m), Wei & Chen, ISIJ Int. 55 (2015) 586 (Baosteel No. 3 BF)
     descent_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},  # relative burden descent velocity vs r/R
     gas_T_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},    # relative gas T at tuyere level vs r/R
+    coke_size_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},  # coke diameter vs r/R, times burden.dc
+    # gas-solid heat transfer: h = factor (2 + 0.6 (Re_factor Re)^0.5 Pr^(1/3)) k / dp, with the factor going linearly to
+    # factor_hot between the two temperatures of t_range. The defaults are Eq. 81 of Muchi (1967); Shen et al. (2015): 0.2, 9, 0.02
+    latent_heat=False,    # True: melting the ore takes operation.sum_latent [kcal/hr], evenly over latent_range (enthalpy method)
+    latent_range=[1473.0, 1673.0],
+    heat_exchange=dict(factor=1.0, Re_factor=1.0, factor_hot=None, t_range=[1473.0, 1673.0]),
 )
 
-LAYERS_1982 = dict(       # Yagi, Takeda & Omori (1982): Table 2 and Sec. III
-    void_ore=0.36, void_coke=0.45, void_cohesive=0.10, phi_ore=0.84, phi_coke=0.90,
+LAYER_BED = dict(         # layered gas flow of Yagi, Takeda & Omori (1982)
+    # voids: Ichikawa et al., ISIJ Int. 57 (2017) 254, Sec. 4.1.2: ore layer measured (0.28, no mixed coke), coke layer 0.42 with shape
+    # factor 0.785 (after Yamada et al. 1974). Yagi et al. (1982), Table 2, use 0.36 and 0.45 / 0.90: half the pressure drop in the shaft
+    void_ore=0.28, void_coke=0.42, phi_coke=0.785,
+    void_cohesive=0.10, phi_ore=0.84,                                   # Yagi et al. (1982), Table 2
     f_equal=0.50, f_flat=0.83,       # share of the height at which both slopes are equal / the layers are flat (18 and 10 m there)
     t_soft=1473.0,                   # K, start of the cohesive zone (Dong et al. 2010); it ends at t_melt
     relax=0.05)                      # per iteration, for the permeability
@@ -166,19 +175,23 @@ class Furnace2D:
         if np.any(phiC_j <= 0.02):
             raise ValueError("ore_profile leaves (almost) no coke in some column")
         d_ore = (6.0 * (1 - void) * phiO / (math.pi * bu["N_ore"])) ** (1 / 3)
-        sauter = lambda po, pc: po / d_ore + pc / bu["dc"] + phiL / bu["dL"]  # noqa: E731
-        dp_j = bu["dp"] * sauter(phiO, phiC) / sauter(phiO * m, phiC_j)
+        dc_j = bu["dc"] * _profile(s["coke_size_profile"], self.xi_c)
+        if s["layered_voids"] and np.ptp(dc_j) > 0:
+            raise ValueError("layered_voids works with one coke size only; use gas_flow = 'layers' with coke_size_profile")
+        sauter = lambda po, pc, dc: po / d_ore + pc / dc + phiL / bu["dL"]  # noqa: E731
+        dp_j = bu["dp"] * sauter(phiO, phiC, bu["dc"]) / sauter(phiO * m, phiC_j, dc_j)
         rho_coke_bulk = (1 - void) * asu["rho_coke"] * phiC
         rho_b0_j = rho_coke_bulk * phiC_j / phiC + (op["rho_b0"] - rho_coke_bulk) * m
         self.m_ore, self.dp_j, self.phiC_j = m, dp_j, phiC_j
         self._layer_factors(d_ore, bu["dc"], phiO * m, phiC_j, phiL, phiO, phiC, void, bu["dp"])
-        self._lay = {**LAYERS_1982, **s["layers"]}
-        self._lay_d = (d_ore, bu["dc"], phiO * m + phiL)           # sizes and ore-layer share of the bed volume
+        self._lay = {**LAYER_BED, **s["layers"]}
+        self._lay_d = (d_ore, dc_j, phiO * m + phiL)           # sizes and ore-layer share of the bed volume
         self._lay_K = None
         self.env = []
         for j in range(nr):
             e = dict(self.m1.env)
-            e.update(N_ore=bu["N_ore"] * m[j], N_coke=self.m1.env["N_coke"] * phiC_j[j] / phiC, dp=dp_j[j])
+            e.update(N_ore=bu["N_ore"] * m[j], dp=dp_j[j], dc=dc_j[j],
+                     N_coke=self.m1.env["N_coke"] * phiC_j[j] / phiC * (bu["dc"] / dc_j[j]) ** 3)
             self.env.append(e)
         dsc = _profile(s["descent_profile"], self.xi_c)
         dsc = dsc / np.sum(self.af * dsc)
@@ -195,6 +208,7 @@ class Furnace2D:
         # ---- boundary values
         top = self.m1.top
         self.t0, self.p_top = top["t"], top["p"]
+        self.fs0 = float(top["fs"])                     # reduction of the ore as charged (FeO in the ore)
         self.T_in = op["T_tuyere_gas"] * _profile(s["gas_T_profile"], self.xi_c)
         psi = self.m1.psi
         if s["bosh_gas"] == "blast":
@@ -368,7 +382,7 @@ class Furnace2D:
         is left in the solids entering it. Returns fs, fl at the cell outlets."""
         nz = self.nz
         fs, fl = np.zeros((nz, self.nr)), np.zeros((nz, self.nr))
-        fs_in, fl_in = np.zeros(self.nr), np.zeros(self.nr)
+        fs_in, fl_in = np.full(self.nr, self.fs0), np.zeros(self.nr)
         capped = np.zeros((nz, self.nr), bool)
         kO = 3.0 * self.Fs_j * self.cH0_j
         kL = self.Fs_j * self.cL0_j
@@ -389,7 +403,7 @@ class Furnace2D:
         return fs, fl
 
     def _solid_conversion(self, R: dict):
-        fs = np.minimum(np.cumsum(self.V * (R["R1"] + R["R3"] + R["R5"]), axis=0)
+        fs = np.minimum(self.fs0 + np.cumsum(self.V * (R["R1"] + R["R3"] + R["R5"]), axis=0)
                         / (3.0 * self.Fs_j * self.cH0_j)[None, :], 1.0)
         fl = np.minimum(np.cumsum(self.V * R["R4"], axis=0) / (self.Fs_j * self.cL0_j)[None, :], 1.0)
         return fs, fl
@@ -401,7 +415,7 @@ class Furnace2D:
         # Heat of R1/R5 by reduction stage (paper). A cell whose conversion crosses a stage limit
         # gets the conversion-weighted mean of the stage heats (avoids a jump between iterations).
         b1, b2 = self.kin["stages"]["hem_mag"], self.kin["stages"]["mag_wus"]
-        fa = np.vstack([np.zeros((1, fs.shape[1])), fs[:-1]])
+        fa = np.vstack([np.full((1, fs.shape[1]), self.fs0), fs[:-1]])
         fb = np.maximum(fs, fa + 1e-9)
         span = fb - fa
         w0 = np.clip(np.minimum(fb, b1) - fa, 0, None) / span
@@ -519,7 +533,7 @@ class Furnace2D:
 
         def ab(e, d):
             return (150.0 * (1 - e) ** 2 * mu / (pr.GC * e ** 3 * d ** 2 * rho_act), 1.75 * (1 - e) / (pr.GC * e ** 3 * d * rho_act))
-        (ao, bo), (ac, bc) = ab(eo, d_o * q["phi_ore"]), ab(q["void_coke"], d_c * q["phi_coke"])
+        (ao, bo), (ac, bc) = ab(eo, d_o * q["phi_ore"]), ab(np.asarray(q["void_coke"], float), d_c * q["phi_coke"])
         prev = self._lay_K
         # flow along the layers: the same pressure gradient in both, so the coke carries more of it
         ko, kc = (1.0 / (ao + bo * np.hypot(Gn, Gt)), 1.0 / (ac + bc * np.hypot(Gn, Gt))) if prev is None else prev[2:]
@@ -897,7 +911,11 @@ class Furnace2D:
         dp = self.dp_j[None, :]
         Re = dp * G / mu
         kg = C * mu / self.Pr
-        hp = (2.0 + 0.60 * np.sqrt(np.maximum(Re, 0)) * self.Pr ** (1 / 3)) * kg / dp
+        hx = {**DEFAULTS_2D["heat_exchange"], **self.s["heat_exchange"]}
+        hp = (2.0 + 0.60 * np.sqrt(np.maximum(hx["Re_factor"] * Re, 0)) * self.Pr ** (1 / 3)) * kg / dp * hx["factor"]
+        if hx["factor_hot"] is not None:
+            lo, hi = hx["t_range"]
+            hp = hp * (1.0 + (hx["factor_hot"] / hx["factor"] - 1.0) * np.clip((t - lo) / (hi - lo), 0.0, 1.0))
         ah = 6.0 * (1.0 - self.void) * hp / (self.m1.env["phi_ore"] * dp)
         Vah = (self.V * ah).ravel()
         # radial conduction (gas dispersion and burden)
@@ -938,6 +956,17 @@ class Furnace2D:
         topc = self.idx[0]
         bvec[topc + N] += Min[topc] * (a_ + b_ * self.t0) * self.t0
         bvec[N:] += (self.V * q4).ravel()
+        if self.s["latent_heat"]:
+            # heat of fusion carried by the burden, L s(t) with s from 0 to 1 over latent_range, linearised at the old t
+            lo, hi = self.s["latent_range"]
+            L = np.tile(self.case["operation"]["sum_latent"] * self.Fs_j * self.cH0_j / np.sum(self.Fs_j * self.cH0_j), nz)
+            tf = t.ravel()
+            ds = np.where((tf > lo) & (tf < hi), 1.0 / (hi - lo), 0.0)
+            s0 = np.clip((tf - lo) / (hi - lo), 0.0, 1.0) - ds * tf
+            add(ii + N, ii + N, L * ds)
+            bvec[N:] -= L * s0
+            add(up + N, up - nr + N, -L[up] * ds[up - nr])
+            bvec[up + N] += L[up] * s0[up - nr]
         if dq4 is not None:
             # implicit part of the reaction heat: q4(t) ~ q4 + dq4/dt (t - t_old); a positive slope
             # (exothermic, speeding up with t) is capped so that the matrix stays diagonally dominant

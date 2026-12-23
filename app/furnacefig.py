@@ -161,7 +161,7 @@ PROFILES = {
         ("FeO", AQUA, "solid", _phase("FeO"), None, 1, 0), ("Fe", YELLOW, "solid", _phase("Fe"), None, 1, 0)]),
     "pressure": ("Gas pressure", "kg/cm² abs", [("Pressure", BLUE, "solid", _p("p", 1e-4), "p", 1e-4, 0)]),
 }
-FOR_VIEW = {"Layers": "temperature", "Solid temp.": "temperature", "Gas temp.": "temperature", "Gas ηCO": "gas",
+FOR_VIEW = {"CO": "gas", "Layers": "temperature", "Solid temp.": "temperature", "Gas temp.": "temperature", "Gas ηCO": "gas",
             "Reduction": "reduction", "Zones": "temperature"}
 
 
