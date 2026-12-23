@@ -590,6 +590,22 @@ Error = RMSE / mean of the journal's values; change = from the first to the last
 
 Current settings of the simulator, same comparison (W_p / C_r error): top pressure 8.8 / 10.3 %, ore diameter 9.4 / 13.4 %, blast volume 12.1 / 14.1 %, blast temperature 3.0 / 3.4 %, blast temperature with steam 5.2 / 6.1 %, oxygen added 2.5 / 2.6 %.
 
+**Should the simulator use these equations? Checked Dec 23, 2026 against Muchi (1967): defaults kept.** Errors (RMSE / mean)
+of the 2D model on Figs. 6-7, and CO / CO2 in the dry top gas; the plant observed A 23.6 / 18.4 %, D 23.6 / 18.6 %.
+
+| Settings, 2D | A: T, CO2, f_s, limestone | A: top gas | D: T, CO2, f_s, limestone | D: top gas |
+|---|---|---|---|---|
+| current | 3.7, 17.6, 13.5, 25.4 % | 26.1 / 17.3 % | 3.1, 13.1, 10.4, 24.2 % | 25.1 / 18.6 % |
+| k2 = 10^13, 1273 K switch kept | 3.8, 17.7, 13.3, 24.7 % | 26.1 / 17.2 % | 3.1, 13.2, 10.5, 24.0 % | 25.2 / 18.6 % |
+| k2 = 10^13, no switch | 8.7, 10.9, 17.7, 59.9 % | 23.9 / 18.8 % | 12.3, 10.0, 13.0, 43.0 % | 23.3 / 19.9 % |
+| pressure terms | 4.0, 10.3, 42.7, 26.9 % | 21.2 / 21.0 % | 8.3, 9.1, 19.6, 24.8 % | 20.7 / 21.8 % |
+
+- The pressure terms use up too much CO at the real operating point and spoil the ore reduction (1D: gas temperature error
+  2.8 -> 18.8 % for A, 5.1 -> 19.5 % for D). The 1967 equations have no pressure in them, so this is no surprise.
+- 10^13 without the switch brings the top gas of A close to the plant, but the temperature and limestone profiles get worse.
+  In 1D it changes nothing for A and is slightly worse for D (T 5.1 -> 7.5 %). The 1967 curves therefore do not confirm
+  that 10^3 is a misprint; that remains a reading of the two papers.
+
 | # | Assumption or departure | Reason |
 |---|---|---|
 | 1 | Burden temperature at the tuyeres fixed at the model's 1967 value | the authors fix the hot metal temperature "on the basis of practical operations" and do not print it |
@@ -621,7 +637,7 @@ from this model; their furnace and data are different, so compare shapes only (a
 
 The single list of what is still to be done; keep it current together with the assumptions above.
 
-1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed in 1967 is too slow). Dec 23, 2026: Yagi & Muchi (1970, p. 392) print k2 = 2.99x10^13 instead of 10^3; it works in 2D (`data/yagi1970b.yaml`). Left: decide whether the simulator uses it.
+1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed in 1967 is too slow). Dec 23, 2026: Yagi & Muchi (1970, p. 392) print k2 = 2.99x10^13 instead of 10^3; it works in 2D (`data/yagi1970b.yaml`). Checked Dec 23, 2026: not used in the simulator, because the temperature profiles get worse (see the productivity section).
 2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
 4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) but has no own physics yet: softening-melting of ore layers, coke slits, extra pressure drop.
