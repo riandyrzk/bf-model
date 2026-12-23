@@ -11,7 +11,7 @@ gas_constant_atm: 0.08206
 R1:
   k1: {A: 347.0, Ea_over_R: 3460.0}           # Eq. (13): k1 = 347 exp(-3460/t)  [m/hr]
   # Eq. (8)/(12): D_CO = a * T^n, low/high temperature branch at 848 K
-  D_CO: {a: 2.592e-6, n_low: 1.78, n_high: 1.78, T_switch: 848.0}   # [m2/hr]. Paper Eq. 12 prints T^2 above 848 K; 1.78 used (likely misprint, see README)
+  D_CO: {a: 2.592e-6, n_low: 1.78, n_high: 2.0, T_switch: 848.0}   # [m2/hr]. T^2 above 848 K as printed in Eq. 12 (yann, Dec 22 2026; 1.78 before, see README)
   # Equilibrium constant K1 = (CO2/CO)_eq, Eqs. (14)-(18): K = exp(a + b/t)
   K1_low:   # t < 848 K
     - {fs_max: 0.111, a: 4.91,    b: 6235.0}   # Eq. (14) Fe2O3 -> Fe3O4
@@ -64,6 +64,15 @@ R6:
 #   CO + H2O = CO2 + H2                                   Eq. (62)
 R7:
   K7: {a: -3.8207, b: 4355.0}                 # Eq. (63): K7 = exp(b/T + a)
+  # Kinetic form (option shift_mode: kinetic), Yagi & Muchi, Trans. ISIJ 10 (1970) 181, Eqs. (6)-(8),
+  # from Graven & Long, J. Am. Chem. Soc. 76 (1954) 2602 (800-1100 C). P in kgf/m2, T in K, kgmol/m3(bed) hr.
+  forward:  {A: 7.295e11, Ea: 67300.0, inhibition: 14.158}
+  backward: {A: 1.386e10, Ea: 57000.0, inhibition: 4.247}
+
+# ---------------------------------------------------------------- R8: silica reduction in slag
+#   SiO2(l) + 2C(s) = Si + 2CO                            Yagi & Muchi (1970) Eq. (1)
+R8:
+  k8: {A: 7.59e4, Ea: 62870.0}                # Eq. (4) [m/hr]
 
 # ---------------------------------------------------------------- heats of reaction [kcal/kgmol], Sec. III-2
 heats:

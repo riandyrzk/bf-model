@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .kinetics import ore_diameter
 from . import properties as pr
 
 EPS = 1e-9
@@ -75,10 +76,11 @@ def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     flc = np.clip(fl, 0.0, 1.0 - EPS)
     Rk, Ra = kin["gas_constant_kcal"], kin["gas_constant_atm"]
     out = {}
+    pD = pr.P_STD / p if opts.get("pressure_in_diffusivity") else 1.0      # D ~ 1/P', see kinetics._pD
     # R1
-    dp, N, phi = env["dp"], env["N_ore"], env["phi_ore"]
-    kf = _film(dp, D_CO(T, kin), T, rho, p, G)
-    Ds = D_CO(t, kin) * env["eps_v"] * env["xi"]
+    dp, N, phi = ore_diameter(env), env["N_ore"], env["phi_ore"]
+    kf = _film(dp, pD * D_CO(T, kin), T, rho, p, G)
+    Ds = pD * D_CO(t, kin) * env["eps_v"] * env["xi"]
     k1 = kin["R1"]["k1"]["A"] * np.exp(-kin["R1"]["k1"]["Ea_over_R"] / t)
     K = K1(t, fsc, kin)
     xe = (x + y) / (1.0 + K)
@@ -89,8 +91,8 @@ def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     dc, Nc, phic, rc = env["dc"], env["N_coke"], env["phi_coke"], env["rho_coke"]
     c = kin["R2"]
     k2 = c["k2"]["A"] * c["k2"].get("multiplier", 1.0) * np.exp(-c["k2"]["Ea"] / (Rk * t))
-    kf = _film(dc, _Dpow(T, c["D_CO2"]), T, rho, p, G)
-    Ds2 = _Dpow(t, c["D_CO2"]) * env["eps_c"] * env["xi_c"]
+    kf = _film(dc, pD * _Dpow(T, c["D_CO2"]), T, rho, p, G)
+    Ds2 = pD * _Dpow(t, c["D_CO2"]) * env["eps_c"] * env["xi_c"]
     Ef = _eff((dc / 2.0) * np.sqrt(rc * k2 / Ds2))
     with np.errstate(divide="ignore"):
         res = np.where(k2 > 0, 1.0 / kf + 6.0 / (dc * rc * Ef * k2), np.inf)
@@ -106,8 +108,8 @@ def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     dL, NL, phiL = env["dL"], env["N_lime"], env["phi_lime"]
     c = kin["R4"]
     TD = np.where(T < c["D_CO2_T_switch"], T, 0.5 * (T + t))
-    kf = _film(dL, _Dpow(TD, kin["R2"]["D_CO2"]), T, rho, p, G)
-    Ds4 = _Dpow(t, kin["R2"]["D_CO2"]) * env["eps_vL"] * env["xi_L"]
+    kf = _film(dL, pD * _Dpow(TD, kin["R2"]["D_CO2"]), T, rho, p, G)
+    Ds4 = pD * _Dpow(t, kin["R2"]["D_CO2"]) * env["eps_vL"] * env["xi_L"]
     k4 = c["k4"]["A"] * np.exp(-c["k4"]["Ea"] / (Rk * T))
     K4 = 10.0 ** (c["logK4"]["a"] + c["logK4"]["b"] / t)
     ce = K4 / (Ra * t)
@@ -117,8 +119,8 @@ def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     out["R4"] = np.where(ce <= cb, 0.0, np.pi * dL ** 2 / phiL * NL * (ce - cb) / res)
     # R5
     c = kin["R5"]
-    kf = _film(dp, _Dpow(T, c["D_H2"]), T, rho, p, G)
-    Ds = _Dpow(t, c["D_H2"]) * env["eps_v"] * env["xi"]
+    kf = _film(dp, pD * _Dpow(T, c["D_H2"]), T, rho, p, G)
+    Ds = pD * _Dpow(t, c["D_H2"]) * env["eps_v"] * env["xi"]
     lo = t < c["T_switch"]
     K5 = np.empty_like(t, dtype=float)
     k5 = np.empty_like(t, dtype=float)
@@ -132,8 +134,8 @@ def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     # R6
     c = kin["R6"]
     k6 = c["k6"]["A"] * t * np.exp(-c["k6"]["Ea_over_R"] / t)
-    kf = _film(dc, _Dpow(T, c["D_H2O"]), T, rho, p, G)
-    Ds6 = c["Ds6_factor"] * _Dpow(t, c["D_H2O"])
+    kf = _film(dc, pD * _Dpow(T, c["D_H2O"]), T, rho, p, G)
+    Ds6 = c["Ds6_factor"] * pD * _Dpow(t, c["D_H2O"])
     Ef = _eff((dc / 2.0) * np.sqrt(rc * k6 / Ds6))
     res = 1.0 / kf + 6.0 / (dc * rc * Ef * k6)
     out["R6"] = np.pi * dc ** 2 / phic * Nc * _conc(np.maximum(v, 0.0), t, p, opts) / res

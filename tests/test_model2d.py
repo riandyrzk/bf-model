@@ -16,7 +16,8 @@ def one_column():
     """A single radial column with the 1D model's own tuyere-level gas: must reproduce the 1D model."""
     p1 = simulate("A", dz=0.02, tol=1e-5)
     gi = {k: float(p1[k][-1]) for k in ("F", "x", "y", "w", "v")}
-    f = simulate2d("A", settings=dict(nr=1, bosh_gas=gi, t_solution_loss=1220.0))
+    t_sl = float(p1["t"][np.argmax(p1["y"] < 1e-3)])     # where the 1D model runs out of CO2 (1372 K)
+    f = simulate2d("A", settings=dict(nr=1, bosh_gas=gi, t_solution_loss=t_sl))
     return p1, f
 
 

@@ -15,15 +15,26 @@ pip install -r requirements.txt
 streamlit run app/streamlit_app.py      # interactive app in the browser
 python scripts/run_case.py A            # CSV + PNG in results/, prints validation
 python scripts/run_case_2d.py A         # 2D model: CSV per cell + maps in results/
+python scripts/run_combined.py            # combined panels for A and D (temperature, m, gas, iron phases) in results/
 python scripts/run_mass_balance.py A     # mass balance: tables (CSV) + Sankey/pies (HTML) in results/
+python scripts/validate_yagi1970.py      # stage-by-stage check against Yagi & Muchi (1970)
 python -m pytest -q tests               # checks
 ```
 
-The first tab, **Figure 6 view** (Figure 7 for furnace D), shows all profiles in one plot laid out
-like the paper's figure, with the paper's points as open circles.
+**The app has three pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
+pellet, coke and limestone, blast with its temperature, added oxygen, PCI and oil, furnace size, radial burden), middle the 2D furnace (layers, solid and
+gas temperature, gas utilisation, reduction, zones), right the results (key figures, height profiles, mass and heat
+balance). It starts from the *Base case*, which you change freely. *Validation* compares the model with Muchi (1967) and Yagi & Muchi (1970),
+variable by variable, with the error (see below). *Details* has every slider and model option and the
+reaction checks; it has its own inputs.
+
+Names: the simulator shows `display_name` from the furnace file (*Base case* = `furnace_A.yaml`). The names Furnace A and
+Furnace D (Muchi 1967) appear only on the page Validation. `simulator: false` in a furnace file keeps it off the page Model.
 
 In VS Code you can also use **Run and Debug** and pick *Streamlit app*,
 *Run case A* or *Run case D* (`.vscode/launch.json`).
+
+![Page Model](docs/figures/app_model_page.png)
 
 ## What is modelled
 
@@ -59,11 +70,22 @@ bfmodel/model2d.py       2D axisymmetric (r, z) model: Ergun gas flow, species m
 bfmodel/plot2d.py        maps and profiles of a 2D result (matplotlib)
 bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
-app/streamlit_app.py     interactive display (app/tab2d.py: the 2D tab)
+app/streamlit_app.py     interactive app: menu with the three pages below
+app/simple.py            page Model: inputs, 2D furnace and results on one screen; app/furnacefig.py its figures
+app/validation.py        page Validation: model against the two journals, error per variable (data/validation.yaml, data/yagi1970.yaml)
+app/details.py           page Details: all sliders and options (app/tab2d.py: the 2D tab)
+bfmodel/operating.py     plant inputs (t/h, blast) -> model parameters
+bfmodel/heatbalance.py   heat balance of a 2D result
+bfmodel/raceway.py       tuyere zone: hot blast, oxygen, coal -> flame temperature and gas
 scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
 bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
 app/tabmass.py           app tab Mass balance
+bfmodel/layers.py        layer view of ore and coke (display only); page template in bfmodel/assets/
+app/tablayers.py         app tab Ore and coke layers
+scripts/run_layers.py    the same view as an HTML page
+bfmodel/combined.py      combined panels in the layout of Spirin et al. (2016), Fig. 5: derived quantities + figure
+app/tabcombined.py       the same in the app (first tab, Layout); scripts/run_combined.py from the command line
 scripts/run_case.py      command-line run, CSV + PNG
 tests/test_model.py      geometry, N2/H/C balances, shift equilibrium, paper agreement
 tests/test_model2d.py    2D: one column = 1D, conservation, paper agreement, radial effects
@@ -117,23 +139,75 @@ thermal reserve zone or runs away. So the default closure (`options.closure: sho
 adjusts T0 by bisection until the gas reaches `operation.T_tuyere_gas` at tuyere level.
 `fixed_T0` integrates with T0 exactly as given, which shows that sensitivity.
 
-## Agreement with the paper (default data, dz = 0.02 m)
+## Validation against the journal (page Validation, 1D model, dz = 0.02 m)
 
-| | B.F.(A) | B.F.(D) |
-|---|---|---|
-| Top gas T0 found by shooting (paper Table 6) | 600 K (572 K) | 578 K (575 K) |
-| CO2 y, mean abs. error vs. figure | 0.011 | 0.005 |
-| CO x, mean abs. error | 0.021 | 0.014 |
-| f_s, mean abs. error | (not read) | 0.05 |
-| Gas T, mean abs. error | 27 K | 14 K |
-| Pressure at tuyeres, kg/cm2 abs (paper) | 2.96 (2.96) | 2.76 (2.83) |
-| Depth where CO2 reaches 0 (paper) | ~21 m (~22 m) | ~22 m (~22 m) |
+`data/validation.yaml` holds the cases and the tolerance, `bfmodel/validation.py` the calculation (`assess`).
+Error % = RMSE / mean of the journal's values; % of range = RMSE / span of the journal's curve.
 
-These use the default D_CO exponent 1.78 above 848 K (see the investigation section below; with
-the printed T^2 the gas T errors are 146 K and 201 K). Gas composition and the reduction degree
-follow the paper closely, and both temperature profiles follow Figs. 6-7. Limestone decomposes at
-about 19 m (A) and 17.7 m (D), as in the paper. The pressure follows the paper (A: mean error 0.03 kg/cm2
-over the traced Fig. 6 curve) with the calibrated void fraction 0.30. The figure points were read by eye and are approximate.
+| Variable | Furnace A: error % | Grade | Furnace D: error % | Grade |
+|---|---|---|---|---|
+| Gas / solid temperature | 2.8 / 2.6 (mean abs. error 20 K) | excellent | 5.1 / 5.2 (34 K) | excellent |
+| CO | 2.8 | excellent | 1.5 | excellent |
+| CO2 | 6.9 | excellent | 4.1 | excellent |
+| H2 | 3.3 | excellent | 12.9 | good |
+| H2O | not drawn | | 18.8 | good |
+| Ore reduced f_s | 5.3 | excellent | **23.7** | fair, outside |
+| Limestone f_l | 12.0 | good | **20.2** | fair, outside |
+| Pressure p | 1.2 | excellent | 2.6 | excellent |
+| Bulk density / gas density / gas flow | 0.4 / 0.3 / 0.7 | excellent | 1.0 / 0.3 / 0.6 | excellent |
+
+Within the tolerance: furnace A 11 of 11 (2D 8 of 9), furnace D 10 of 12 (2D 8 of 10).
+
+### Ore size and CO diffusivity in R1 (changed Dec 22, 2026, chosen by yann)
+
+Until Dec 22 the model reduced the ore too early (furnace A: f_s error 25 %, CO2 19 %, limestone 20 %; 9 of 11). Single changes of k1 (x0.5 to x2),
+k2 (up to x1e4), k4, ore porosity, shape factor, particle number, wall loss, tuyere temperature and pressure in the concentrations did not
+bring reduction and temperature in line together. Two inputs of R1 did:
+
+1. **Ore size.** R1 and R5 used the mean diameter of the whole burden including coke, 2.97 cm (Table 2, Eq. 82). In Eq. 6 it belongs to the ore
+   particle. Table 1 gives 1.85 cm (sinter) and 2.18 cm (lump ore), 1.94 cm together. With 2.97 cm and the paper's N = 4.49e4 per m3 the
+   particles would weigh about 1380 kg/m3, impossible for ore; 1.94 cm gives about 5000. Now `burden.d_ore`: A 2.1 cm (fitted to Fig. 6), D 1.77 cm
+   (Table 1) with N scaled from A (6.62e4) instead of fitted (6.0e4). Heat transfer and pressure drop keep the mean diameter.
+2. **CO diffusivity above 848 K.** T^2 as printed in Eq. 12 had been replaced by T^1.78 on Dec 13 as a likely misprint. With the right ore size the
+   printed T^2 fits better: T^1.78 had compensated for the too large ore.
+
+| Error % | T | CO | CO2 | f_s | f_l | within |
+|---|---|---|---|---|---|---|
+| A 1D, before | 5.0 | 7.5 | 18.9 | 25.4 | 20.1 | 9 of 11 |
+| A 1D, T^2 and 1.94 cm (Table 1, not fitted) | 7.6 | 3.5 | 9.3 | 8.3 | 50.1 | 10 of 11 |
+| **A 1D, T^2 and 2.1 cm (now)** | 2.8 | 2.8 | 6.9 | 5.3 | 12.0 | 11 of 11 |
+| A 2D, before / now | 4.0 / 3.7 | 12.2 / 9.7 | 27.1 / 17.6 | 40.3 / 13.5 | 50.1 / 25.4 | 6 / 8 of 9 |
+| D 1D, before / now | 2.9 / 5.1 | 5.8 / 1.5 | 12.6 / 4.1 | 17.3 / 23.7 | 18.8 / 20.2 | 11 / 10 of 12 |
+| D 2D, before / now | 6.6 / 3.1 | 14.2 / 10.5 | 25.0 / 13.1 | 25.5 / 10.4 | 41.8 / 24.2 | 6 / 8 of 10 |
+
+- **No independent decision from the 1970 paper.** R1 calculated on the profiles of Yagi & Muchi (Figs. 4-5, at actual pressure) has a mean
+  error of 0.39 kgmol/m3 hr with T^2 and 2.1 cm and 0.38 with the previous settings (T^1.78, mean size); T^2 with the mean size gives 1.83. On Dec 22 this was
+  reported as support (0.29 against 0.44); that came from points read by eye and is withdrawn after tracing the curves (Dec 23, 2026).
+- Open: in furnace D (1D) f_s lags in the lower part (0.69 instead of 0.84 at 24 m).
+- Limestone reacts strongly to 20-40 K of shaft temperature, so its error swings with any change.
+- Fig. 2 (single particles, 1173 K) fits as well with T^2, with a test gas of 26 % CO instead of 35 % (`x_CO`). The paper does not state the gas.
+- Reading check: the oxygen balance of the journal's own CO2 and gas flow curves gives its f_s curve within 0.02 (A, down to 15 m).
+- The 1970 validation keeps the earlier R1 settings (`reduction_settings` in `data/yagi1970.yaml`): the whole-furnace runs fit that paper better
+  with them (A, utilisation 0.30: f_s 18 % off instead of 34 %).
+- The earlier settings can be compared on the page Validation, *Settings*.
+
+### Notes on the comparison
+
+- **H2 at the top (furnace A).** The journal's figure starts at w = 0.044, the *observed* value of Table 4, not the calculated 0.056. Its
+  gas density at the top (1.333 kg/Nm3) and gas flow (2.60e5 Nm3/h) also fit 0.044, by the N2 balance. The validation run therefore uses
+  0.044. The base case keeps 0.056; with that value 9 of 11 are within the tolerance (H2 31 % and limestone 20.0 % fall outside).
+- **New reading (Dec 22, 2026).** All 11 curves of furnace A and 12 of furnace D were traced from the 300 dpi scan, one point per metre. For A the earlier
+  reading by eye had 41 points and was wrong in places (CO2 at 12 m 0.115, traced 0.135; gas 2200 K placed at 24.7 m). The errors
+  published here before (T 27 K, CO2 0.011) were too favourable: with the same model and inputs the mean absolute errors are 39 K and 0.024.
+- **Tuyere level.** Fig. 5 puts the tuyeres at 25.25 m (A) and 26.05 m (D) below the stock line; the model ends at the bottom of the bosh,
+  24.7 and 25.19 m. Points below that are not compared. Extending furnace A to 25.25 m improves the gas and limestone curves but makes the
+  temperatures worse (gas RMSE 54 K instead of 29 K; still 11 of 11 within the tolerance), so the geometry was left as it is (future work 16).
+- The journal's figure is Muchi's own calculation, not a measurement. The void fraction (A, D) and the ore size (A) were calibrated to
+  these figures, so furnace A is not a fully independent check; furnace D is, except for the pressure.
+- The page can also compare the 2D model of the simulator (mean over the radius, same top gas H2). For furnace A 8 of 9 are within the
+  tolerance; outside is limestone (25 %), which starts to decompose higher up than in the journal.
+
+![Page Validation](docs/figures/app_validation_page.png)
 
 ## Assumptions, calibrated values and departures from the paper
 
@@ -143,20 +217,21 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 
 | Item | Paper | Model | Why |
 |---|---|---|---|
-| D_CO above 848 K (Eq. 12) | 2.592e-6 T^2 | 2.592e-6 T^1.78 | Likely misprint: T^2 jumps 4x at 848 K and leaves the shaft 100-300 K too cold. `n_high: 2.0` restores the printed value. |
+| none for R1 since Dec 22, 2026 | | | D_CO above 848 K is T^2 as printed (Eq. 12); T^1.78 was used from Dec 13 to 22. |
 
 **2. Values calibrated to Figs. 6-7 (not given in the paper)**
 
 | Item | Value | How chosen |
 |---|---|---|
 | Bed void fraction e (A and D) | 0.30 | Tuyere pressure: A 2.96 (paper 2.96), D 2.76 (2.83) kg/cm2. With 0.40 the drop was ~2.3x too small. |
-| Ore particles per m3 bed, B.F. D | 6.0e4 | Gas temperature of Fig. 7 (error 15 K; T0 580 vs 575 K). Scaling A by ore volume and size gives 6.6e4. |
-| Fig. 2 test gas, refs. 23-24 (validation only) | 35% CO / 65% N2 | Not stated; pure CO is 2-3x too fast. Usual 900 C test gas is 30-40% CO. |
+| Ore size for R1 and R5, B.F. A | 2.1 cm | Fig. 6 (all curves). Table 1: sinter 1.85, lump ore 2.18, together 1.94 cm. |
+| Fig. 2 test gas, refs. 23-24 (validation only) | 26% CO / 74% N2 | Not stated; fitted (24-28 %). Usual 900 C test gas is 30-40% CO. |
 
 **3. Values assumed (not given in the paper, not fitted)**
 
 | Item | Value | Reason |
 |---|---|---|
+| Ore size and number, B.F. D | 1.77 cm, 6.62e4 per m3 | Size from Table 1; number scaled from A by ore volume / size^3 |
 | Tuyere-level gas temperature T_m | 2200 K | Read from Figs. 6-7; shooting target and Eq. 83 |
 | Ore porosity e_p | 0.30 | Within the range of Eqs. 10-11 |
 | Shape factors (ore, coke, limestone) | 1.0 | Spheres |
@@ -176,7 +251,7 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Item | Value | Reason |
 |---|---|---|
 | Gas at tuyere level | from the blast: O2 -> CO, moisture -> CO + H2, all hydrogen (psi, as in 1D) as H2; T = T_m = 2200 K, uniform pressure over the section | Raceway not modelled. Moisture from Table 2 humidity (A 22.5, D 35.5 g/Nm3) |
-| Solution loss / steam closure | above t = 1273 K (1000 C) coke gasifies all CO2 and H2O in the cell; switch spread over 20 K | In 1D the closure zone starts where CO2 runs out (t = 1220 K A, 1323 K D); a 2D model needs a local rule |
+| Solution loss / steam closure | above t = 1273 K (1000 C) coke gasifies all CO2 and H2O in the cell; switch spread over 20 K | In 1D the closure zone starts where CO2 runs out (t = 1372 K A, 1422 K D since Dec 22, 2026; before 1220 / 1323 K); a 2D model needs a local rule |
 | Melting (R1 -> R3) | spread over t_melt +/- 10 K | Sharp switch makes the iteration oscillate on a 0.2 m grid |
 | Burden descent | plug flow along r/R = const, uniform velocity (`descent_profile`) | No solid-flow model yet |
 | Radial burden distribution | `ore_profile`: ore share vs r/R (total ore kept); coke fills the rest; N_ore, cH0 scale with ore share, N_coke with coke share; dp from the Sauter mean; limestone and void (0.30) uniform | Simplest link between charging pattern and the paper's parameters |
@@ -195,6 +270,70 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions |
 | Split of reduction per cell | direct = R3 + min(R1 + R5, max(R2 + R6 - R4, 0)); indirect = the rest of R1 + R5; rd = direct / all over the furnace | CO2/H2O from ore reduction regasified by coke = FeO + C -> Fe + CO overall; limestone CO2 (R4) is not ore oxygen |
 
+**3c. Layer view (drawing only, `bfmodel/layers.py`; no model result uses it)**
+
+| Item | Value | Reason |
+|---|---|---|
+| Ore and coke as separate layers | one coke layer and one ore layer per charge | Muchi (1967) and Yagi & Muchi (1970) calculate with a uniform mixture (mean dp, N per m3 of bed). Table 1 gives the amounts per charge, not the charging order |
+| Layer height | volume in Table 1 / section area at that depth | Fs is constant in the paper, so a charge keeps its volume |
+| Order inside the ore layer | sinter, lump ore, pellet; limestone, Mn ore and silica mixed in | Not given |
+| Layer shape | flat; with a radial burden in 2D only the ore share changes | Plug flow; no angle of repose in the papers |
+| Pellet diameter | 1.2 cm | Not given in Table 1; sets the drawn particle size only |
+| Own ore mix (app, `--mix`) | changes the drawing, not dp, N, cH0 or the ore analysis | Ore volume of the charge kept |
+| Cohesive stages | 1473 K to the melting point, Sh* limits 0.5 and 0.7 | Dong et al. (2010), as in list 3b |
+| Below the melting level | coke only, with dripping iron and slag | Drawing convention |
+| Bell, tuyeres, raceway, hearth | schematic | Outside the model |
+**3d. Combined panels (derived from the 1D result, `bfmodel/combined.py`; no model result uses them)**
+
+| Item | Value | Reason |
+|---|---|---|
+| Iron phases Fe2O3, Fe3O4, FeO, Fe | from f_s alone, one stage at a time (f_s = 1/9 all Fe3O4, 1/3 all FeO), mass % of the iron phases without gangue | The model has one conversion f_s, not separate phases; same stages as its heats of reaction. In a real furnace the phases overlap. The charge is taken as pure hematite (f_s = 0 at the top) although the ore contains FeO |
+| FeO below 848 K (575 C) | still shown | Wustite is unstable there, but the model's stage heats use it too |
+| phi | f_s | "Degree of materials reduction" (Spirin et al., Fig. 4) |
+| m = W_m / W_g | W_m = rho_b Fs (Cs + t dCs/dt), W_g = rho F (C + T dC/dT): the denominators of Eqs. 66-67 | Spirin et al. Eq. 1: W = flow x heat capacity, without heat of reaction |
+| m_app | W_m - A q_chem / (dt/dz) in place of W_m; not shown where dt/dz < 10 K/m | Apparent ("seeming") heat capacity, which includes the heat of reaction. Goes to infinity where the burden is not heated. Which of the two Fig. 5 of Spirin et al. plots is not stated in the text we could read |
+| Q_chem | heat of R1-R7 per m of height, positive = released; axis cut at -100 x 10^2 kW/m | The R3 peak at the melting level (A -739, D -633) would flatten the rest |
+| q_g | carbon of coke gasified by R2, R3 and R6, summed from the stock line down | Spirin et al.: "consumption of the gasified coke carbon"; local or summed is not stated |
+| Boundary between the thermal zones | first depth where R2 + R3 + R6 >= 10 % of the oxygen removal R1 + R3 + R5 (A 20.8 m, D 22.1 m) | Spirin et al. put it between the start of coke gasification and the start of direct reduction; in the 1D model both are where CO2 runs out. The 10 % is ours |
+
+**3e. Inputs in t/h on the page Model (`bfmodel/operating.py`) and heat balance (`bfmodel/heatbalance.py`)**
+
+With the furnace file's own inputs nothing is scaled: the page shows exactly the 2D case of list 3b.
+
+| Item | Value | Reason |
+|---|---|---|
+| Bed volume flow Fs, bulk density, cH0, cL0, FmH, coke share | paper's value x (new inputs / file's inputs), volumes from the t and m3 per charge of Table 1 | Tables 1 and 3 give slightly different totals (A 269 against Fs 271.7 m3/h); scaling keeps the validated point exact |
+| Pellet bulk density | 2.0 t/m3 (Table 1, A: 0.20 t / 0.10 m3), also for D | D charges no pellet. From a very small amount: replace with plant data |
+| Sinter, lump ore and pellet | same analysis and same mean particle size; a new mix changes only the bed volume | One ore analysis in Table 5; the effect of pellet size and reducibility is therefore **not** calculated |
+| Particle size dp, N | N follows the ore share of the bed; dp by the Sauter mean of ore, coke and limestone | As in the 2D model for a radial burden |
+| Mn ore, silica, scrap, dust, hot metal analysis | as in the file | Not on the page |
+| Slag rate Ws, top gas x0, y0, w0 | file's value + change in the element balance (list 7, computed mode) | Starting values of the 1D run and hydrogen input of the 2D run |
+| Limestone 0 | 0.1 % of the file's rate in the models | They divide by its concentration |
+| Coke rate | the 2D model burns coke by blast and reactions, not by t/h charged; the page warns when the two differ by more than 5 % from the ratio of the paper's case (A 1.00, D 1.05) | No feedback of the carbon balance on the furnace |
+| Hot blast temperature, O2 enrichment, coal, oil | inputs since Dec 23, 2026: list 3f | They set the gas temperature and composition at the tuyeres |
+| Heat balance | stock line to tuyere level, above 298 K, the model's own Cs, C, heats of reaction and wall loss; closes within 0.3 % | Combustion, hearth and heat of fusion are outside the model |
+
+**3f. Tuyere zone: hot blast, oxygen, PCI (`bfmodel/raceway.py`, page Model only)**
+
+Muchi (1967) Eqs. 91-92: blast, moisture, oil, coal and coke burn to CO, H2 and N2 in a closed zone, which gives the flame temperature T_t; the mean gas
+temperature at tuyere level is T_m = (1 - eta) T_t + eta t_c. The 1D and 2D models start from T_m. Validation runs do not use this: they keep 2200 K.
+
+| Item | Value | Reason |
+|---|---|---|
+| Hot-blast temperature | A 1093 C, D 922 C | Tables 1 and 5 |
+| Departure from the printed Eq. 91 | coke sensible heat with 2 C per O2 instead of 1 (terms c' in C and J) | O2 + 2C = 2CO; the same equation has 2 C per O2 for oil. As printed, furnace D gets a flame colder than its 2200 K gas, which is impossible |
+| Coke temperature t_c | fixed: burden at tuyere level in the 2D run of the file (A 1929 K, D 2022 K) | Letting it follow the run was tried and dropped: when the ore is fully reduced, burden and gas heat each other without limit |
+| eta of Eq. 92 | fixed per furnace so that the file's own inputs give 2200 K: A 0.37, D 0.40 | Needs raceway depth and coke size at the tuyeres, not given. The two furnaces agree although each is calculated alone |
+| Coal analysis (dry) | C 80.6, H 4.1, O 4.6, N 2.2, ash 8.2 %, HHV 32.3 MJ/kg | SSAB BF 4: Kesavan et al., *Materials* 18 (2025) 3061. **Replace with plant data** (`raceway: coal:`). Taken as dry |
+| Heat to break down the coal | from analysis and HHV (Hess), no separate assumption | |
+| Coal and oil | burn completely at the tuyeres, enter at 298 K; ash and its heat neglected in the flame temperature | Real burnout is lower (73-79 % at the raceway outlet: Zhou et al., *ISIJ Int.* 57 (2017) 279), so high coal rates are too favourable |
+| Coal ash | goes to the slag as "not analysed"; no effect on basicity | No ash analysis |
+| Added oxygen | percentage points above 21 %; the dry blast includes it | Total blast stays the same, nitrogen falls |
+
+Effect on the flame temperature of the base case: +100 C blast +70 K, +1 % O2 about +44 K, +10 g/Nm3 moisture -48 K, +10 kg/t coal about -13 K. Check with a
+published case with 200 kg/t coal (Bailera et al., *ISIJ Int.* 62 (2022) 2454, Table 4): 2214 C here, 2117 C in the reference data, 2405 C in their own model
+(coke at 1200 C). The page warns outside 2000-2300 C, the usual range (Bailera et al., *Open Research Europe* (2021), doi:10.12688/openreseurope.14275.1).
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -211,9 +350,18 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 
 **5. Data read from the paper's figures**
 
-Points in `validation/*.csv` were read by eye (about +/-0.5 m and +/-3% of axis span). CO below
-16 m and the Fig. 6 pressure curve were traced from the curve pixels. An earlier hand reading of
+Fig. 6 (furnace A): all curves traced from the pixels, one point per metre (about +/-0.1 m and +/-0.5% of axis span).
+Fig. 7 (furnace D) likewise (about +/-0.15 m and +/-1%). The other points in `validation/*.csv` were read by eye. An earlier hand reading of
 CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
+
+**5b. Validation page (`data/validation.yaml`)**
+
+| Item | Choice | Why |
+|---|---|---|
+| Grades | nRMSE < 10 % excellent, 10-20 % good, 20-30 % fair, > 30 % poor | Jamieson, Porter & Wilson, Field Crops Res. 27 (1991) 337-350: crop models, but the usual published classes for this error; the paper of Muchi gives no tolerance. The classes were taken from later papers that cite it. Used only for the counts in this README and the tests; since Dec 23, 2026 the page shows the errors without grade or limit (yann) |
+| Within tolerance | good or better (< 20 %) | ASSUMED |
+| Fewest points for a verdict | 4 | ASSUMED |
+| Top gas H2, furnace A | 0.044 instead of 0.056, validation run only | Start of the journal's curve, observed value of Table 4 |
 
 **6. Awaiting yann's approval (added Dec 18, 2026)**
 
@@ -224,6 +372,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 3 | Operating data (blast, solids flow, burden) are not scaled when the geometry changes | list 3 |
 | 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
 | 5 | Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (they scale production with volume) | Furnace geometry |
+| 6 | Tuyere zone: fixed coke temperature and eta, corrected Eq. 91, borrowed coal analysis, complete burnout | list 3f |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -316,23 +465,197 @@ fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
 | 14 | Flux CaO and MgO are charged as CaCO3 and MgCO3 | as for limestone (R4) |
 | 15 | Target basicity: Si in hot metal stays at the Table 3 analysis when the flux changes (no Si partition model) | the paper gives no Si partition; basicity affects Si in hot metal in reality |
 
+## Validation against Yagi & Muchi (1970), stage by stage (Dec 22, 2026)
+
+J. Yagi, I. Muchi, *Improved Mathematical Model for Estimating Process Variables in Blast Furnace*,
+Trans. ISIJ 10 (1970) 181-187. Code `bfmodel/yagi1970.py`, `bfmodel/specific_heat.py`; data `data/yagi1970.yaml`;
+figure readings `validation/yagi1970_points.csv`; run `python scripts/validate_yagi1970.py` or open the app page
+**Validation**, *Yagi & Muchi (1970)* (stage checks 1 and 4: page *Details*, tab *Yagi 1970*). The new physics are options: the 1967 validation of furnaces A and D and the 2D model are unchanged.
+
+| Stage (paper) | What is compared | Model | Paper | Verdict |
+|---|---|---|---|---|
+| 1. Silica in slag (Sec. II, Fig. 1) | f_Si at the tuyeres, melt 1822 / 1872 / 1922 K | 0.061 / 0.082 / 0.109 | 0.049 / 0.065 / 0.087 | same temperature effect, level 25% high (Si 0.32 vs 0.25%) |
+| 2. Shift kinetics (Sec. III, Eqs. 6-8) | no figure of its own | H2 flat in the upper shaft | same (Fig. 2) | consistent, tested only through Fig. 2 |
+| 3. H2 utilisation (Sec. IV, Fig. 3) | pig iron and carbon ratio from the top gas | W_p 148-156 t/hr, C_r 426-451 kg/t | 153-160, 419-443 | within 3.2% and 1.8% |
+| 3. H2 utilisation (Fig. 2) | H2 along z, mean error | 0.2 (0.30), 0.4 (0.20), 0.7 mol% (0.42, z <= 18 m) | | trend right; for 0.20 H2 rises about 4 m too low |
+| 4. Heat transfer (Sec. V, Table 1) | h_p by Eqs. 12, 13, 14, 16, 17 | 41, 116, 167, 148, 134 | 41, 116, 166, 148, 134 | match |
+| 4. Table 1, Eq. 15 | h_p | 255 | 221 | Eq. 15 as printed does not give the table value; not used |
+| 4. Table 2 | T0 with Eq. 12 / Eq. 13 | 570 / 557 K | 577 / 559 K | within 7 K (melting level matched) |
+| 5. Specific heat (Sec. VI, Eqs. 18-38) | no figure to compare | C_s 0.20-0.26 | 1967 Eq. 79: 0.21-0.24 | implemented, not independently validated |
+| 6. Rates (Sec. VII, Fig. 5, A) | R1 / f_s mean error | 0.57 kgmol/m3 hr / 0.041 (f_s from Fig. 2) | peaks 3-4.5 / 0-1 | good |
+| 6. Rates (Fig. 6, D) | R1 / f_s mean error | 0.92 kgmol/m3 hr / 0.051 | peaks 2-4 / 0-1 | fair; limestone (R4) about 4 m too low |
+
+**Main finding: gas concentrations at the actual pressure.** With T, t, CO, CO2, f_s and p read from Fig. 4, the R1 equation
+gives the rates of Fig. 5 only when concentrations use the actual pressure (mean error 0.38 kgmol/m3 hr);
+with the 1 atm form printed in 1967 the rate is 2-4 times too low (1.71). This check does not depend on the integration.
+It does not decide between T^1.78 with the mean size and T^2 with 2.1 cm ore (0.38 and 0.39). The 1967 profiles are the
+opposite: there the 1 atm form fits (gas T error 27 / 14 K) and actual pressure does not (250 / 264 K), so it is used for the 1970 cases only.
+
+**The zone below the melting level (corrected Dec 23, 2026).** The model overheated there: matching the melting level gave 2870-2930 K at the
+tuyeres instead of about 2290 K, and the runs for utilisation 0.42 stopped at 21-22 m.
+- **Cause.** Eq. 81 was used with the surface of all burden particles, also where the ore is liquid. With the journal's own T and t (Fig. 2) this
+  moves 110-130 Mkcal/hr at 20-23 m, while the gas gives off only 11-21 Mkcal/hr.
+- **Change (1970 cases only, `melt_heat_area: coke`).** Below the melting level only the coke is still a solid particle, so Eq. 81 uses the coke
+  size (5.3 cm) and its share of the bed volume. No fitted number. The heat transfer becomes about 4-5 times smaller. The profiles above the melting level do not change.
+- **Support.** Muchi (1967, Eq. 35) also relates the reaction of the melt to the coke surface. Hashimoto et al., ISIJ Int. 59 (2019) 1534, use the Ranz
+  equation for gas and liquid too and multiply it by 0.1 (empirical), because the metal became too hot. The papers of 1967 and 1970 do not say how they treat this zone.
+- **Result, A with utilisation 0.30.** Gas / solid temperature error 22 / 30 % -> 10.5 / 11 %, tuyere gas 2580 K. When the tuyere temperature is matched instead,
+  the ore melts at 21.0 m (22.4 m before, 20.0 m in the journal).
+- **Still open.** The burden reaches the melting level with 19 % of its oxygen left (7 % in the journal), so R3 absorbs more heat and the gas below must be hotter.
+  For D the tuyere gas is now too cold (1880 K instead of 2200 K) when the melting level is matched.
+- **R3 cannot be judged from Fig. 5.** Its axis lists R1, R2 and R5, not R3, and the drawn R3 removes about 59 kgmol/hr of oxygen, while the journal's f_s
+  curve needs about 280 kgmol/hr in the same zone.
+- **1967 cases unchanged.** With the coke surface the profiles of furnace A fit Fig. 6 worse (gas T 2.8 -> 5.8 %), so they and the simulator keep Eq. 81 as printed.
+
+**Page Validation, tab Yagi & Muchi (1970).** Error % = RMSE / mean of the journal's values, melting level matched:
+
+| Variable | A, utilisation 0.30 (Figs. 2, 5) | A, 0.42 (Fig. 4) | D (Fig. 6) |
+|---|---|---|---|
+| Gas / solid temperature | 10.5 / 11 | 18 / 17 | |
+| CO / CO2 / H2 | 2.5 / 8.6 / 5.8 | 21 / 13 / 38 | |
+| Ore reduced / limestone | 18 / 37 | 15 / 112 | 15 / 110 |
+| Gas flow / pressure | 0.9 / - | 3.9 / 1.7 | |
+| R1 / R2 / R3 | 29 / 103 / 502 | | 52 / 109 / 125 |
+| R4 / R5 / R6 | 90 / 105 / - | | 118 / 71 / 61 |
+
+Narrow rate peaks give large errors when they lie 1-2 m (A) or up to 4 m (D) lower than in the journal.
+
+![Page Validation, Yagi & Muchi (1970)](docs/figures/app_validation_1970.png)
+
+**8. Assumptions of the 1970 validation** (part of the single assumptions list above)
+
+| # | Assumption | Why |
+|---|---|---|
+| 1 | Stock line 1.7 m lower than in 1967 for A (tuyeres at z = 23.0 m) and 1.2 m for D (24.0 m), same shaft angle | z axes of Figs. 1-6; geometry not printed |
+| 2 | Gas concentrations at the actual pressure (R1, R2, R4, R5, R6) | fits Fig. 5; Eqs. 6-7 of the paper use P explicitly |
+| 3 | Shift kinetic below t = 1173 K, equilibrium above | the paper starts the coke reactions at 900 C and Fig. 2 shows H2 jumping there; a fast steam-consuming reaction cannot be integrated downward |
+| 4 | T0 adjusted so melting starts at the level in the figure (A 19.0 / 20.0 / 20.7 m, D 22.0 m); this level is therefore not a prediction | see above; the tuyere closure is reported too |
+| 5 | Limestone, Mn ore, slag and heat of fusion scale with the ore rate W_o; bed volume with coke and ore; oil as in 1967 | only W_o, W_c are printed |
+| 6 | f_s at the top 0.049 (A), from the FeO in the ore analysis (Muchi Table 5) | Figs. 4-5 start at 0.04-0.05 |
+| 7 | Utilisation 0.20 and 0.30: x0, y0, W_p, C_r read from Fig. 3, H2 + H2O = 0.0588 kept, W_o in proportion to W_p | not printed |
+| 8 | t0 500 / 475 / 455 K and tuyere gas 2290 K read from Figs. 2 and 4 | not printed |
+| 9 | D: operating data of 1967, H2O from utilisation 0.42, tuyere gas 2200 K | "practical operating conditions", not printed |
+| 10 | R2 of Figs. 5-6 is in kgmol CO, i.e. 2 x the model's R2 | the nomenclature gives kgmol(CO); the peak then equals 2(R1 + R4) |
+| 11 | R4 axis of Fig. 6 read as x10, not x10^3 as printed | x10^3 would decompose about 1% of the limestone |
+| 12 | Silica: coke area as for R3 (1967 Eq. 35), slag flow W_s / 2600 kg/m3, no fitting | A / V_B not printed; it sets the 25% offset |
+| 13 | Text on p. 182 gives f_Si 0.48; 0.048 used | Fig. 1 |
+| 14 | C_s: Eqs. 18-38 are mean values from 0 C, so heat capacity is c + t dc/dt; slag and pig iron expressions used as heat capacities; carbon closes the mass | unanalysed charge counts as carbon |
+| 15 | Solids held at 1673 K until the heat of fusion is absorbed | vertical step in t in Figs. 2 and 4 |
+| 16 | Figs. 2 (0.30), 4 (Eq. 12), 5 and 6 traced from the 300 dpi scan on Dec 23, 2026, about +/-0.1 m and +/-0.5% of the axis; Fig. 1, the other H2 curves of Fig. 2, h_p and Eq. 13 still read by eye, about +/-0.3 m and +/-2% | |
+| 17 | Case 0.30: profiles of Fig. 2 (dotted) and rates of Fig. 5 taken as one calculation | p. 185 says so |
+| 18 | Below the melting level gas-solid heat transfer only through the coke surface (Eq. 81 with 5.3 cm and the coke share of the bed volume, 0.53 for A) | the ore is liquid there; with all particles the heat does not balance, see above |
+
+## Validation against Yagi & Muchi (1970), productivity (Dec 23, 2026)
+
+J. Yagi, I. Muchi, *Theoretical Estimations on the Longitudinal Distributions of Process Variables in Blast Furnace and on
+Its Productivity*, Trans. ISIJ 10 (1970) 392-405. A different paper from the one above (p. 181), same furnace A. Its main
+result is the pig iron rate W_p and the carbon ratio C_r when one operating variable changes. App: page *Validation*, third
+tab. Data and settings: `data/yagi1970b.yaml`; code: `bfmodel/yagi1970b.py`; runs: `python scripts/validate_yagi1970b.py`
+(about 4 minutes on 4 cores), stored in `results/yagi1970b_operation.csv`.
+
+![Productivity](docs/figures/app_validation_1970b.png)
+
+**Method.** The model gets the blast, top pressure and ore size. Ore and coke rates are unknown; they follow from (1) coke
+charged = carbon used and (2) burden temperature at the tuyeres = that of the 1967 operating point with the same settings
+(2003 K; simulator settings 1898 K). The 2D model is used with one radial column. Nothing is fitted to this paper.
+
+Error = RMSE / mean of the journal's values; change = from the first to the last point of the curve, journal / model.
+
+| Varied (figure) | W_p error | C_r error | W_p change | C_r change |
+|---|---|---|---|---|
+| Top pressure (Fig. 3) | 3.2 % | 2.3 % | 2942 Nm³/min: +11 / +5 %; 3500 Nm³/min: +11 / +6 % | 2942 Nm³/min: -12 / -5 %; 3500 Nm³/min: -12 / -6 % |
+| Ore diameter (Fig. 4) | 5.3 % | 4.0 % | 2.03×10⁴ kg/m²: -12 / -17 %; 4.03×10⁴ kg/m²: -12 / -16 % | 2.03×10⁴ kg/m²: +12 / +22 %; 4.03×10⁴ kg/m²: +12 / +19 % |
+| Blast volume (Fig. 5) | 3.6 % | 2.5 % | 2.03×10⁴ kg/m²: +157 / +160 %; 5.03×10⁴ kg/m²: +172 / +158 % | 2.03×10⁴ kg/m²: +11 / +6 %; 5.03×10⁴ kg/m²: +6 / +7 % |
+| Blast temperature (Fig. 6) | 1.9 % | 2.9 % | +8 / +4 % | -6 / -2 % |
+| Blast temperature with steam (Fig. 7) | 4.1 % | 2.7 % | +10 / +3 % | -7 / +0 % |
+| Oxygen added (Fig. 9) | 3.2 % | 5.3 % | +33 / +39 % | +7 / +3 % |
+
+- The level is right within about 2-5 %, and the direction of every effect except C_r in Fig. 7. **The size of several
+  effects is not**: top pressure and blast temperature act about half as strongly as in the journal or less, with steam C_r stays
+  flat where the journal falls 7 %, and ore size acts too strongly. The small error % must be read with these changes.
+- Likely reason: at 1.43x10^4 kg/m2 the model already turns more CO into CO2 than the journal (top gas CO2 20.7 % against
+  17.7 %), so pressure and heat have less left to improve. The cause of that is not found yet.
+- Above 7 % oxygen the journal's W_p levels off; the model's does not.
+- Along the furnace (Figs. 2 and 8): error of gas temperature 9-14 %, CO 7-16 %, CO2 10-32 %, ore reduction 36-40 %, limestone 17-79 %. The ore is reduced too slowly below about 11 m; only
+  70-80 % is reduced at the melting level, against about 95 % in the journal.
+
+**What the paper settles**
+- Eq. (2) prints D_CO ~ t^2.0 above 848 K again, and uses the ore diameter d_p1 = 19.35 mm, not the mean burden size. This
+  supports the choice of Dec 22, 2026 for R1 (T^2; the simulator's 21.0 mm is a fit, 19.35 mm is the journal's value).
+- Eq. (4) prints k2 = 2.99x10^**13** exp(-80000/Rt). Muchi (1967) Eq. (25) prints 10^**3** with the same other numbers. With 10^3
+  the reaction practically does not exist at furnace temperatures; 10^13 gives a working solution loss without the 1273 K
+  switch. The 1967 value is therefore most likely a misprint. The simulator still uses 10^3 with the switch.
+- Concentrations are at the actual pressure P' and diffusivities are divided by P' (new option `pressure_in_diffusivity`).
+  With the simulator's settings (neither) the top pressure has **no effect at all** on W_p and C_r.
+
+Current settings of the simulator, same comparison (W_p / C_r error): top pressure 8.8 / 10.3 %, ore diameter 9.4 / 13.4 %, blast volume 12.1 / 14.1 %, blast temperature 3.0 / 3.4 %, blast temperature with steam 5.2 / 6.1 %, oxygen added 2.5 / 2.6 %.
+
+**Should the simulator use these equations? Checked Dec 23, 2026 against Muchi (1967): defaults kept.** Errors (RMSE / mean)
+of the 2D model on Figs. 6-7, and CO / CO2 in the dry top gas; the plant observed A 23.6 / 18.4 %, D 23.6 / 18.6 %.
+
+| Settings, 2D | A: T, CO2, f_s, limestone | A: top gas | D: T, CO2, f_s, limestone | D: top gas |
+|---|---|---|---|---|
+| current | 3.7, 17.6, 13.5, 25.4 % | 26.1 / 17.3 % | 3.1, 13.1, 10.4, 24.2 % | 25.1 / 18.6 % |
+| k2 = 10^13, 1273 K switch kept | 3.8, 17.7, 13.3, 24.7 % | 26.1 / 17.2 % | 3.1, 13.2, 10.5, 24.0 % | 25.2 / 18.6 % |
+| k2 = 10^13, no switch | 8.7, 10.9, 17.7, 59.9 % | 23.9 / 18.8 % | 12.3, 10.0, 13.0, 43.0 % | 23.3 / 19.9 % |
+| pressure terms | 4.0, 10.3, 42.7, 26.9 % | 21.2 / 21.0 % | 8.3, 9.1, 19.6, 24.8 % | 20.7 / 21.8 % |
+
+- The pressure terms use up too much CO at the real operating point and spoil the ore reduction (1D: gas temperature error
+  2.8 -> 18.8 % for A, 5.1 -> 19.5 % for D). The 1967 equations have no pressure in them, so this is no surprise.
+- 10^13 without the switch brings the top gas of A close to the plant, but the temperature and limestone profiles get worse.
+  In 1D it changes nothing for A and is slightly worse for D (T 5.1 -> 7.5 %). The 1967 curves therefore do not confirm
+  that 10^3 is a misprint; that remains a reading of the two papers.
+
+| # | Assumption or departure | Reason |
+|---|---|---|
+| 1 | Burden temperature at the tuyeres fixed at the model's 1967 value | the authors fix the hot metal temperature "on the basis of practical operations" and do not print it |
+| 2 | Compositions, oil per Nm3 of blast, limestone per t ore, dust and slag chemistry as in Muchi (1967) | not printed |
+| 3 | Oxygen is added on top of the blast: blast (1 + x) Nm3, O2 (0.21 + x)/(1 + x) | N2 in Fig. 8 stays near 0.79 F_b |
+| 4 | Fig. 4: number of ore particles ~ 1/d^3 from N_ore 4.49x10^4 per m3 (1967), mean burden size for heat transfer and pressure drop unchanged | N not printed |
+| 5 | Tuyeres at 23.0 m, shaft shortened as for the first 1970 paper | axis of Figs. 2 and 8 |
+| 6 | Water-gas shift at equilibrium, heat of fusion and silica reduction left out, heat transfer over the whole burden surface below the melting level | as in the 2D model; the paper has shift and silica kinetics |
+| 7 | Curves traced from the 300 dpi scan, about 1 % of the axis; where dashed curves cross others, up to about 3 % | |
+| 8 | Not compared: pre-reduced ore (Figs. 10-11) and the parameter studies (Figs. 12-17) | the 2D model has no pre-reduction of the charge yet |
+
+## Combined panels: heat transfer and reduction along the height (Dec 2026)
+
+![B.F. (A)](docs/figures/combined_A.png)
+
+Same layout as Fig. 5 of N. A. Spirin, Yu. G. Yaroshenko, V. V. Lavrov, *Development of heat-transfer circuits in the
+blast furnace*, IOP Conf. Ser.: Mater. Sci. Eng. 150 (2016) 012022. In the app: first tab, *Layout*. All curves come
+from this model; their furnace and data are different, so compare shapes only (assumptions: list 3d).
+
+- Similar: CO falls and CO2 rises towards the top, Fe2O3 -> Fe3O4 -> FeO -> Fe follow one another, and coke
+  gasification and the strong heat demand start at the zone boundary.
+- Different: the boundary is lower (21.9 / 23.1 m against about 15.5 m), because the 1D model gasifies coke only once
+  CO2 is used up (k2 as printed is slow, future work 1). m stays at 0.62-0.69 because the heat of reaction is not in it;
+  m_app exceeds 1 just below the boundary and at the melting level.
+- At about 3-5 m the burden is up to 4.3 K (A) / 3.2 K (D) hotter than the gas, from the heat of Fe2O3 -> Fe3O4. Fig. 5 of
+  Spirin et al. is their case without such overheating.
+
 ## Future work (pekerjaan berikutnya)
 
 The single list of what is still to be done; keep it current together with the assumptions above.
 
-1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed is too slow, so a validated rate is needed).
+1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed in 1967 is too slow). Dec 23, 2026: Yagi & Muchi (1970, p. 392) print k2 = 2.99x10^13 instead of 10^3; it works in 2D (`data/yagi1970b.yaml`). Checked Dec 23, 2026: not used in the simulator, because the temperature profiles get worse (see the productivity section).
 2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
 4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) but has no own physics yet: softening-melting of ore layers, coke slits, extra pressure drop.
-5. **Raceway / tuyere zone**: the paper's Eqs. 90-92 for the tuyere-level gas temperature instead of a fixed 2200 K; in 2D a gas inlet near the wall.
+5. **Raceway / tuyere zone**: Eqs. 91-92 are in since Dec 23, 2026 (list 3f). Left: coke temperature from the overall heat balance (Eq. 90), eta from the raceway size, coal burnout against PCI rate, coal ash in the slag.
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
-8. **Reduce the 2D gas-temperature gap** (mean error A 53 K, D 48 K vs 27 K and 14 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the five assumptions in list 6.**
+8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
+9. **Decide the six assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.
 13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part; check D slag rate (observed 42.9 vs calculated 48.8 t/h).
+14. **Zone below the melting level (1970 cases)**: overheating mostly solved Dec 23, 2026 (coke surface). Left: about 300 K at the tuyeres for A (0.30), ore reduction too low at the melting level, liquid surface of the droplets (Mada's equation, as in Hashimoto et al. 2019), and whether the thesis furnace should use the coke surface too.
+15. **Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. The productivity paper (1970, p. 392) prints the actual pressure, with diffusivities ~ 1/P'; without it top pressure has no effect on production. Decide which form the thesis furnace should use.
+16. **Tuyere level**: end the model at the tuyeres of Fig. 5 (25.25 m A, 26.05 m D) instead of the bottom of the bosh, and recalibrate.
+17. **Early reduction in the shaft**: solved Dec 22, 2026 (ore size and CO diffusivity in R1). The 1970 whole-furnace runs fit better with the earlier settings; find out why.
+19. **Productivity paper**: find why the top gas holds more CO2 than in the journal at low pressure, which weakens the effect of pressure and blast temperature; pre-reduced ore (Figs. 10-11).
+18. **Furnace D, lower part**: f_s lags below 16 m in 1D.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 
@@ -362,10 +685,10 @@ Results with the default data (radially uniform burden), cross-section means:
 
 | | B.F. (A) 2D | 1D | paper | B.F. (D) 2D | 1D | paper |
 |---|---|---|---|---|---|---|
-| Top gas T0 [K] | 617 | 600 | 572 | 601 | 578 | 575 |
-| Top CO / CO2 | 0.242 / 0.182 | (given) | 0.239 / 0.184 | 0.242 / 0.192 | (given) | 0.224 / 0.198 |
-| Gas T, mean abs. error vs figure | 53 K | 27 K | | 48 K | 14 K | |
-| Pressure at tuyeres [kg/cm2] | 3.00 | 2.96 | 2.96 | 2.83 | 2.76 | 2.83 |
+| Top gas T0 [K] | 616 | 617 | 572 | 599 | 592 | 575 |
+| Top CO / CO2 | 0.255 / 0.172 | (given) | 0.239 / 0.184 | 0.251 / 0.186 | (given) | 0.224 / 0.198 |
+| Gas T, mean abs. error vs figure (points of Dec 22) | 28 K | 25 K | | 26 K | 34 K | |
+| Pressure at tuyeres [kg/cm2] | 2.99 | 3.01 | 2.96 | 2.82 | 2.80 | 2.83 |
 
 The 2D model predicts the top gas from the blast, which the 1D model takes from Table 4, so its
 agreement with Table 4 is a real check. The centre runs ~100 K hotter than the 1D profile and the outer
@@ -385,9 +708,9 @@ draws the zone map with the cohesive-zone boundaries and the two reduction-rate 
 
 | B.F. (A), default data | uniform burden | less ore at the centre (0.4 / 1.1 / 1.1) |
 |---|---|---|
-| Degree of direct reduction rd | 0.40 | 0.40 |
-| Volume: lumpy indirect / lumpy direct / cohesive (soft., soft.+melt., molten) / dripping | 77 / 11 / 8 (4, 1, 3) / 4 % | 75 / 11 / 9 (4, 2, 3) / 6 % |
-| Cohesive-zone shape | nearly flat, 21.8-24 m, dips at the wall | inverted V, apex at 13 m |
+| Degree of direct reduction rd | 0.42 | 0.43 |
+| Volume: lumpy indirect / lumpy direct / cohesive (soft., soft.+melt., molten) / dripping | 82 / 9 / 6 (3, 1, 2) / 3 % | 80 / 9 / 6 (3, 1, 2) / 5 % |
+| Cohesive-zone shape | nearly flat, 22.4-23.8 m, dips at the wall | inverted V, apex at 15 m |
 
 **Sources for the cohesive zone (peer-reviewed):**
 - Dong, X., Yu, A., Chew, S., et al. (2010). Modeling of blast furnace with layered cohesive zone.
@@ -402,7 +725,7 @@ draws the zone map with the cohesive-zone boundaries and the two reduction-rate 
   Indonesian burden, set the two temperatures from its softening-melting test (sliders in the app).
 
 **Why the cohesive zone sits low and flat (checked Dec 20, 2026).** The geometry is not the cause:
-for B.F. (A) the cohesive zone (21.8-24.0 m) lies in the bosh (21.2-24.7 m), and dissected furnaces
+for B.F. (A) the cohesive zone (22.4-23.8 m) lies in the bosh (21.2-24.7 m), and dissected furnaces
 also have the root near the tuyeres (Fan et al. 2021: Fangda 1050 m3 "from the lower part of stack
 to the upper part of tuyere"; Laigang 125 m3 root 0.5 m above the raceway; LKAB experimental BF:
 about 1/4 of the working height). What is not realistic is the flat, thin shape (about 2 m). Causes:
@@ -419,16 +742,45 @@ come from the plant (burden profile or radar measurement).
 
 **Ore and coke layers (Dec 20, 2026).** With the layer voids of Dong et al. (2010) (ore 0.45, coke
 0.53 for A) a coke-rich centre becomes only about 11 % less resistant, so the cohesive-zone shape
-hardly changes (with ore share 0.4/1.1/1.1 the apex moves from 13.3 m to 11.7 m). The big effect in a
+hardly changes (with ore share 0.4/1.1/1.1 the apex moves from 15.3 m to 13.8 m). The big effect in a
 real furnace comes from the softening ore layers in the cohesive zone, which force the gas sideways
 through the coke slits (Dong et al. 2010). That is in the model as the experimental option
-`cz_softening`: it lifts the cohesive zone (top about 20.7 m instead of 21.8 m for A, uniform burden)
-but raises the tuyere pressure to 5.2 kg/cm2 against the paper's 2.96, so it cannot be used with
+`cz_softening`: with the settings of Dec 22, 2026 it hardly moves the cohesive zone (top 22.3 m instead of
+22.4 m for A, uniform burden; with the previous settings 20.7 m instead of 21.8 m) and raises the tuyere
+pressure to 6.3 kg/cm2 against the paper's 2.96, so it cannot be used with
 Muchi's calibration as it is.
 
 With a uniform burden the cohesive zone is flat; charging less ore (more coke) at the centre gives
 the inverted-V shape that is typical of a real furnace. The cohesive zone is a display only: its
 softening, layer structure and pressure drop are not in the model (future work 4).
+
+## Layer view: sinter, lump ore, pellet and coke (Dec 2026)
+
+![B.F. (A), Table 1 materials](docs/figures/layers_A.png)
+
+The app tab **Ore and coke layers** draws every charge as a coke layer and an ore layer. The layers descend,
+soften and melt where the calculated solid temperature says so. Move the pointer over the furnace for a magnified
+view (particles to scale) and the model values at that point. Temperatures come from the 1D model or from the
+last 2D result. Without the app:
+
+```bash
+python scripts/run_layers.py A                    # results/layers_A.html, open in a browser
+python scripts/run_layers.py A --mix 70,0,30      # sinter, lump ore, pellet in the ore volume (drawing only)
+python scripts/run_layers.py A --2d --ore-profile 0,0.5,1 0.4,1.1,1.1
+```
+
+**Fit with the papers.** The equations treat the burden as a uniform mixture, so this is a drawing and no result
+changes. The amounts are Muchi's (Table 1, volumes per charge):
+
+| | B.F. (A) | B.F. (D) |
+|---|---|---|
+| Sinter / lump ore / pellet, share of the ore volume | 70.6 / 28.8 / 0.6 % | 87.9 / 12.1 / 0 % |
+| Coke / ore layer (with fluxes) at the stock line | 60 / 53 cm | 39 / 46 cm |
+| Charge volume x charges per day, against Fs (Table 2) | 267.8, 271.7 m3/hr | 223.8, 223.8 m3/hr |
+
+Pellet was almost absent in these furnaces ("Metal, pellet" in Table 1), so a visible pellet layer needs an own mix.
+To let layers affect the gas flow, use the 2D options `layered_voids` and `cz_softening` (list 3b).
+A new furnace file needs a `charge:` block for this view.
 
 ## Checking R1 (indirect reduction by CO) on its own
 
@@ -436,7 +788,7 @@ softening, layer structure and pressure drop are not in the model (future work 4
 single hematite particles in CO with the same `rate_R1` the furnace uses and compares them
 with the measured points of Fig. 2 (`validation/paper_fig2_R1.csv`). The paper does not give the
 test gas. Refs. 21-22 are taken as pure CO; refs. 23-24 (1173 K = 900 C, 2 cm particles) as
-35% CO / 65% N2 (assumed: the usual reducibility-test gas at 900 C, column `x_CO`). With pure
+26% CO / 74% N2 (assumed, fitted; column `x_CO`). With pure
 CO those two come out 2-3 times too fast. None of the paper's constants are changed for this.
 
 ## Validation of each reaction (R1-R7)
@@ -446,7 +798,7 @@ checks every reaction against what the paper offers:
 
 | Reaction | Lab data in the paper | What is checked | Result |
 |---|---|---|---|
-| R1 CO reduction | Figs. 1, 2 | k1 line, single particles, f_s/CO/CO2 profiles | k1 exact; Fig. 2 matches at all four conditions (error 0.01-0.07), with 35% CO assumed for the 1173 K tests |
+| R1 CO reduction | Figs. 1, 2 | k1 line, single particles, f_s/CO/CO2 profiles | k1 exact; Fig. 2 matches at all four conditions (error 0.01-0.07), with 26% CO assumed for the 1173 K tests |
 | R2 solution loss | none | k2(T), rate vs closure, CO/CO2 profiles | printed k2 is tiny; CO2 profile still matches via the closure |
 | R3 direct reduction | none | k3(T), f_s below melting | not testable against lab data |
 | R4 limestone | Fig. 3 | single particles, K4, f_l profiles | Fig. 3 reproduced (error 0.03-0.04); in-furnace f_l too low because the shaft is too cool |
@@ -465,7 +817,8 @@ after changes: `python scripts/validate_reactions.py --out docs/figures --cols 2
 
 The heat-balance equations (Eqs. 66-67, q1-q5, heats of reaction, wall loss Eqs. 83/106) match the
 paper. With the paper's own top-gas temperature (Table 6, fixed T0) the upper shaft matches Figs. 6-7
-within about 40 K. The gap comes from R1 being too fast above 848 K:
+within about 40 K. The gap comes from R1 being too fast above 848 K
+(cause found on Dec 22, 2026: the ore was given the mean size of ore and coke; this section describes the state before that):
 
 1. Above 848 K Eq. 12 uses D_CO = 2.592e-6 T^2, while Eq. 8 below 848 K uses T^1.78. At 848 K this
    is a jump of about 4x in diffusivity, so indirect reduction speeds up sharply.
@@ -474,7 +827,7 @@ within about 40 K. The gap comes from R1 being too fast above 848 K:
 3. The shooting closure (gas must reach 2200 K at the tuyere) then lowers T0 to balance the heat,
    which shifts the whole profile 100-300 K down.
 
-Sensitivity (shooting closure, mean absolute T error vs. paper points, A | D):
+Sensitivity (shooting closure, mean absolute T error vs. paper points, A | D; made with the points read by eye before Dec 22, 2026):
 
 | Change | T0 A / D [K] | T error A / D [K] |
 |---|---|---|
@@ -487,10 +840,12 @@ Sensitivity (shooting closure, mean absolute T error vs. paper points, A | D):
 | k2 x 1e8 | | 146 / 201 |
 | wall U x 3 | | 179 / 272 |
 
-**Decision (Dec 13 2026): the default is now T^1.78 above 848 K.** The PDF prints T^2 in Eq. 12
+**Replaced on Dec 22, 2026: T^2 as printed is the default again, with the right ore size (see the validation section).**
+
+**Superseded decision of Dec 13, 2026: T^1.78 above 848 K.** The PDF prints T^2 in Eq. 12
 (checked by yann), but T^1.78 is consistent with Eq. 8 and with the paper's own furnace profiles, so
 we treat T^2 as a likely misprint. This is a departure from the printed paper. To use the printed
-value, pick 2.0 in the sidebar ("CO diffusivity exponent above 848 K") or pass
+value, pick 2.0 in the sidebar (now the default) ("CO diffusivity exponent above 848 K") or pass
 `kinetics_overrides={"R1": {"D_CO": {"n_high": 2.0}}}`. Fig. 2 at 1173 K cannot decide between the two,
 because the gas composition of refs 23-24 is not given.
 

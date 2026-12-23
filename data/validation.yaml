@@ -1,0 +1,35 @@
+# Validation cases of the app page "Validation" (bfmodel/validation.py). The physics and the furnace files are not changed here.
+source: 'I. Muchi, "Mathematical Model of Blast Furnace", Trans. ISIJ 7 (1967) 223-237'
+cases:
+  A:
+    label: "Furnace A (Muchi 1967)"
+    data: "Fig. 6"
+    overrides:
+      top: {w0: 0.044}      # H2 at the top as drawn in Fig. 6 (= observed value of Table 4); data/furnace_A.yaml has the calculated 0.056
+    note: >-
+      The top gas H2 is set to 4.4 %, the value where the journal's curve starts (the observed value in Table 4).
+      The simulator's base case uses the calculated value of the same table, 5.6 %; with that value the errors (1D) of H2 and limestone rise to 31 % and 20 %.
+    variants:               # settings to compare; the first run on the page is always the current model
+      - label: "Ore size of Table 1 (1.94 cm), not fitted"
+        overrides: {burden: {d_ore: 1.935e-2}}   # 17.20 m3 / (12.22/1.85 + 4.98/2.18), as Eq. (82)
+        note: "As the current model, with the mean ore size of Table 1 instead of the fitted 2.1 cm."
+      - label: "Previous settings (before Dec 22, 2026)"
+        overrides: {burden: {d_ore: null}}
+        kinetics: {R1: {D_CO: {n_high: 1.78}}}
+        note: "The ore had the mean size of ore and coke, 2.97 cm, and the CO diffusivity rose with T^1.78 above 848 K instead of the printed T^2."
+  D:
+    label: "Furnace D (Muchi 1967)"
+    data: "Fig. 7"
+    overrides: {}
+    note: "Ore size from Table 1; ore particle number scaled from furnace A, not fitted to this furnace."
+    variants:               # settings to compare; the first run on the page is always the current model
+      - label: "Previous settings (before Dec 22, 2026)"
+        overrides: {burden: {d_ore: null, N_ore: 6.0e4}}
+        kinetics: {R1: {D_CO: {n_high: 1.78}}}
+        note: "The ore had the mean size of ore and coke, 2.59 cm, and the CO diffusivity rose with T^1.78 above 848 K instead of the printed T^2."
+tolerance:                  # nRMSE = RMSE / mean of the journal's points [%]
+  # Classes of Jamieson, Porter & Wilson, Field Crops Research 27 (1991) 337-350: < 10 excellent, 10-20 good, 20-30 fair, > 30 poor.
+  source: "Jamieson, Porter & Wilson, Field Crops Research 27 (1991) 337-350"
+  classes: [[10, excellent], [20, good], [30, fair]]
+  accept: 20                # ASSUMED: "within tolerance" = good or better
+  min_points: 4             # ASSUMED: fewer points give no verdict

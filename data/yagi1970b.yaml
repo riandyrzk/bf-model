@@ -1,0 +1,44 @@
+# Productivity validation: J. Yagi and I. Muchi, "Theoretical Estimations on the Longitudinal Distributions of Process
+# Variables in Blast Furnace and on Its Productivity", Trans. ISIJ 10 (1970) 392-405. Used by bfmodel/yagi1970b.py.
+# `# ASSUMED` = not printed in the paper.
+
+base:                       # captions of Figs. 2-9, B.F.(A)
+  P0: 1.433                 # top pressure [1e4 kg/m2 absolute]
+  Fb: 2942.2                # dry blast [Nm3/min]
+  T_blast: 1366.0           # [K]
+  humidity: 23.2            # [g/Nm3]
+  d_ore: 19.35              # [mm]
+  O2: 0.0                   # oxygen added [% of the blast volume], on top of the blast: the N2 flow of Fig. 8 stays 0.79 Fb
+steam_per_K: 0.124          # Eq. (30): g steam per Nm3 for each K of blast temperature, constant flame temperature (Fig. 7)
+H_tuyere: 23.0              # tuyere level in Figs. 2 and 8 [m]; shaft shortened as for the first 1970 paper  # ASSUMED
+
+settings:                   # model settings
+  journal:
+    label: "Rate equations of this journal"
+    options: {pressure_in_concentration: true, pressure_in_diffusivity: true}   # P' in Eqs. (2)-(12)
+    d_ore_base: 19.35
+    kinetics: {R2: {k2: {A: 2.99e13}}}      # Eq. (4); Muchi (1967) Eq. (25) prints 2.99e3, which makes the reaction vanish
+    model2d: {t_solution_loss: 9.0e9}       # solution loss from its rate equation, no temperature switch
+  simulator:
+    label: "Current settings of the simulator"
+    options: {}
+    d_ore_base: 21.0                        # the simulator's fitted size; Fig. 4 is scaled by d / 19.35
+    kinetics: {}
+    model2d: {}
+
+model2d: {nr: 1, max_iter: 250}             # one radial column: the journal's model is 1D
+
+figures:                    # x: varied input; points: number of model runs per curve
+  "3": {x: P0, name: "Top pressure", unit: "10⁴ kg/m²", series: {Fb2942: {Fb: 2942.2}, Fb3500: {Fb: 3500.0}}}
+  "4": {x: d_ore, name: "Ore diameter", unit: "mm", series: {P2.033: {P0: 2.033}, P4.033: {P0: 4.033}}}
+  "5": {x: Fb, name: "Blast volume", unit: "Nm³/min", series: {P2.033: {P0: 2.033}, P5.033: {P0: 5.033}}}
+  "6": {x: T_blast, name: "Blast temperature", unit: "K", series: {P1.433: {}}}
+  "7": {x: T_blast, name: "Blast temperature with steam", unit: "K", steam: true, series: {P1.433: {}}}
+  "9": {x: O2, name: "Oxygen added", unit: "%", series: {P1.433: {}}}
+series_labels: {Fb2942: "2942 Nm³/min", Fb3500: "3500 Nm³/min", P2.033: "2.03×10⁴ kg/m²", P4.033: "4.03×10⁴ kg/m²", P5.033: "5.03×10⁴ kg/m²", P1.433: "1.43×10⁴ kg/m²"}
+
+profiles:
+  base: {label: "Normal operation (Fig. 8)", set: {}}
+  P2.033: {label: "Top pressure 2.03×10⁴ kg/m² (Fig. 2)", set: {P0: 2.033}}
+  P5.033: {label: "Top pressure 5.03×10⁴ kg/m² (Fig. 2)", set: {P0: 5.033}}
+  O2_7: {label: "7 % oxygen added (Fig. 8)", set: {O2: 7.0}}

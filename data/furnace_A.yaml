@@ -1,6 +1,7 @@
 # Blast furnace (A) -- operating data from Muchi (1967), Tables 1-6 and Fig. 5.
 # Values marked `# ASSUMED` are not given in the paper and were chosen by us; edit freely.
 name: "B.F. (A)"
+display_name: "Base case"   # name shown in the simulator; the paper's label is used on the page Validation
 
 geometry:                 # Fig. 5, metres. Sections from the top: throat, shaft, belly, bosh, (hearth)
   D0: 6.7                 # throat (stock-line) diameter
@@ -35,6 +36,7 @@ operation:
   FmH: 1224.0             # hematite molar flow [kgmol/hr], Table 2
   Ws: 49.0e3              # slag rate [kg/hr], Table 4
   T_tuyere_gas: 2200.0    # mean gas temperature at tuyere level [K]: shooting target and wall U (Eq. 83); read from Fig. 6  # ASSUMED
+  O2_blast: 0.21          # O2 in the dry blast [-]: air (paper Eq. 97: N2 0.79)
   Twi: 299.0              # cooling water inlet [K] (26 C), Table 2
   Twe: 305.0              # cooling water exit [K] (32 C), Table 2
   Fb_wet: 3027.0            # blast volume incl. moisture [Nm3/min], Table 2 ("Blast factors")
@@ -42,14 +44,35 @@ operation:
   oil: 41.93              # oil injected [g/Nm3], Table 2 (not used; its hydrogen is in the top-gas H2)
   sum_latent: 19.23e6     # sum F_mi L_fi, heat of fusion of charge [kcal/hr], Table 2
 
+raceway:                  # tuyere zone (bfmodel/raceway.py), used by the page Model; the validation runs keep T_tuyere_gas
+  T_blast: 1366.0         # hot-blast temperature [K], Table 5 (T_b)
+  t_c_ref: 1929.0         # burden temperature at tuyere level in the 2D run of this file [K]; fixes eta of Eq. (92)
+  oil: 7615.0             # oil injected [kg/hr], Table 3
+  pci: 0.0               # pulverised coal injected [kg/hr dry]; none in the paper
+  oil_analysis: {C: 0.86, H: 0.118}   # Table 3
+  coal:                   # dry, mass fractions; HHV in MJ/kg. Coal of SSAB BF 4 Oxelosund: Kesavan et al., Materials 18 (2025) 3061
+    {C: 0.806, H: 0.041, O: 0.046, N: 0.022, ash: 0.082, HHV: 32.3}   # ASSUMED for this furnace: replace with plant data
+
 burden:
   dp: 2.97e-2             # mean particle diameter [m], Table 2 (Eq. 82)
+  d_ore: 2.10e-2          # ore particle diameter for R1 and R5 [m]  # ASSUMED: fitted to Fig. 6, between sinter 1.85 and lump ore 2.18 cm (Table 1; 1.94 together). null = dp
   N_ore: 4.49e4           # number of ore particles per m3 bed (paper, Sec. II-1)
   dc: 5.30e-2             # coke diameter [m], Table 1
   dL: 3.31e-2             # limestone diameter [m], Table 1
   vol_frac_coke: 0.5317   # 21.10 / 39.68 m3(bed), Table 1
   vol_frac_limestone: 0.0262  # 1.04 / 39.68
   Cs: {a: 0.1897, b: 3.147e-5}   # Eq. (79): Cs = a + b t  [kcal/kg K]
+
+charge:                   # one charge, Muchi (1967) Table 1: used only by the layer view (bfmodel/layers.py), not by the models
+  per_day: 162            # frequency of charge [times/day]
+  materials:              # mass [t], volume [m3(bed)], mean diameter [cm]; null = not given in the paper
+    sinter:    {mass: 21.00, vol: 12.22, dia: 1.85}
+    lump_ore:  {mass: 12.40, vol: 4.98, dia: 2.18}    # "Ore" in Table 1
+    pellet:    {mass: 0.20, vol: 0.10, dia: null}     # "Metal, pellet" in Table 1
+    limestone: {mass: 1.70, vol: 1.04, dia: 3.31}
+    mn_ore:    {mass: 0.45, vol: 0.24, dia: null}
+    silica:    {mass: 0.0, vol: 0.0, dia: null}
+    coke:      {mass: 10.10, vol: 21.10, dia: 5.30}
 
 assumed:                  # not given numerically in the paper
   void: 0.30              # bed void fraction epsilon  # ASSUMED (not in paper): calibrated to the tuyere pressure of Figs. 6-7 (A 2.96, D 2.76 vs 2.83 kg/cm2)

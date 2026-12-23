@@ -1,0 +1,299 @@
+"""Page "Model": one screen in three parts. Left the inputs, middle the 2D furnace, right the results."""
+from __future__ import annotations
+
+import json
+import math
+
+import pandas as pd
+import streamlit as st
+
+import furnacefig as ff
+from bfmodel import available_furnaces, load_case, simulate, simulate2d
+from bfmodel.config import display_name
+from bfmodel.geometry import ShaftGeometry
+from bfmodel.heatbalance import heat_balance
+from bfmodel.layers import build_html, payload
+from bfmodel.massbalance import basicity
+from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides, predicted_balance
+from bfmodel.plotmass import sankey_figure
+from bfmodel.raceway import summary as raceway_summary
+from bfmodel.validation import load_paper_points
+from bfmodel.zones2d import zones
+
+K0 = 273.15
+CONFIG = {"displayModeBar": False}
+st.markdown("""<style>
+.block-container, [data-testid="stMainBlockContainer"] {padding:3.6rem 1.2rem .5rem; max-width:none}
+.st-key-p_in, .st-key-p_mid, .st-key-p_out {height:calc(100vh - 8.4rem) !important; flex:0 0 auto !important; min-height:520px}
+.st-key-p_in [data-testid="stNumberInput"] label p {font-size:.82rem}
+.cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); gap:8px; margin:2px 0 10px}
+.card {border:1px solid #e1e4e8; border-radius:8px; padding:6px 10px; line-height:1.3}
+.card .l {font-size:.8rem; color:#666} .card .v {font-size:1.3rem; font-weight:600; color:#191919; white-space:nowrap}
+.card .u {font-size:.76rem; font-weight:400; color:#666} .card .d {font-size:.76rem; color:#666}
+.st-key-in_view button {padding:.2rem .6rem; min-height:2rem} .st-key-in_view button p {font-size:.84rem}
+@media (max-width:900px) {.st-key-p_in, .st-key-p_mid, .st-key-p_out {height:auto !important}}
+</style>""", unsafe_allow_html=True)
+
+
+@st.cache_data(show_spinner=False, max_entries=40)
+def solve(furnace: str, overrides: str, settings: str, _start=None):
+    """2D run. Always started from the furnace file's own case, so a result does not depend on what was shown before."""
+    args = (furnace, json.loads(overrides), None, json.loads(settings))
+    f = simulate2d(*args, init=_start)
+    if _start is not None and not f.meta["converged"] and not all(
+            math.isfinite(v) for v in f.meta["top_gas"].values()):
+        f = simulate2d(*args)
+    return f
+
+
+@st.cache_data(show_spinner="Running the 1D model...", max_entries=20)
+def solve1d(furnace: str, overrides: str):
+    return simulate(furnace, json.loads(overrides), dz=0.05)
+
+
+def cards(items):
+    """items: (label, value, unit, note)."""
+    st.markdown('<div class="cards">' + "".join(
+        f'<div class="card"><div class="l">{lab}</div><div class="v">{val} <span class="u">{unit}</span></div>'
+        + (f'<div class="d">{note}</div>' if note else "") + "</div>" for lab, val, unit, note in items) + "</div>",
+        unsafe_allow_html=True)
+
+
+left, mid, right = st.columns([1.0, 1.75, 1.95], gap="small")
+
+# ----------------------------------------------------------------------------- 1. inputs
+with left, st.container(border=True, height=760, key="p_in"):
+    heads = {n: load_case(n)[0] for n in available_furnaces()}
+    files = [n for n, h in heads.items() if "mass_balance" in h and h.get("simulator", True)]
+    c = st.columns([1.5, 1], vertical_alignment="bottom")
+    if len(files) > 1:
+        furnace = c[0].selectbox("Start values", files, key="in_furnace", format_func=lambda n: display_name(heads[n]))
+    else:
+        furnace = files[0]
+        c[0].markdown(f"**{display_name(heads[furnace])}**", help="Start values: operating data from Muchi (1967). "
+                      "Change any number below. The check against the journal is on the page Validation.")
+    pre = f"in_{furnace}_"
+    if c[1].button("Reset", width="stretch", help="Back to the values of the furnace file"):
+        for k in [k for k in st.session_state if str(k).startswith(pre)]:
+            del st.session_state[k]
+    case0, _ = load_case(furnace)
+    base = default_inputs(case0)
+
+    def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None):
+        """Number box; returns the exact file value until the user changes the (rounded) number shown."""
+        shown = float(fmt % v0)
+        if pre + key not in st.session_state:
+            st.session_state[pre + key] = shown
+        v = col.number_input(label, float(lo), float(hi), step=float(step), format=fmt, key=pre + key, help=help)
+        return v0 if abs(v - shown) < 1e-9 else v
+
+    st.markdown("**Charge** (t/h)")
+    c = st.columns(2)
+    inp = {}
+    for i, (k, lab, step) in enumerate([("sinter", "Sinter", 5), ("lump_ore", "Lump ore", 5), ("pellet", "Pellet", 5),
+                                        ("coke", "Coke", 1), ("limestone", "Limestone", 1)]):
+        inp[k] = num(c[i % 2], k, lab, base[k], 0.0 if k != "coke" else 1.0, 2000, step)
+    t0 = num(c[1], "t0", "Charge temp. (°C)", case0["top"]["t0"] - K0, 20, 400, 10, "%.0f",
+             help="Burden temperature at the stock line")
+    st.markdown("**Blast**")
+    c = st.columns(2)
+    inp["Fb"] = num(c[0], "Fb", "Dry blast (Nm³/min)", base["Fb"], 200, 12000, 50, "%.0f")
+    inp["humidity"] = num(c[1], "hum", "Moisture (g/Nm³)", base["humidity"], 0, 100, 1)
+    inp["T_blast"] = K0 + num(c[0], "Tb", "Hot blast temp. (°C)", base["T_blast"] - K0, 700, 1400, 10, "%.0f")
+    inp["O2_enrichment"] = num(c[1], "o2", "Added oxygen (%)", base["O2_enrichment"], 0, 15, 0.5,
+                               help="Percentage points above the 21 % of air: 3 means blast with 24 % O2. "
+                                    "The dry blast above includes the added oxygen.")
+    inp["pci"] = num(c[0], "pci", "PCI, coal (t/h)", base["pci"], 0, 300, 1,
+                     help="Dry pulverised coal. Analysis: raceway block of the furnace file; replace it with plant data. "
+                          "All of it is assumed to burn at the tuyeres.")
+    inp["oil"] = num(c[1], "oil", "Oil (t/h)", base["oil"], 0, 50, 1,
+                     help="The start case injects oil. Set it to 0 when coal replaces it.")
+    p0 = num(c[0], "p0", "Top pressure (kg/cm²)", case0["top"]["p0_gauge"], 0, 3, 0.05, "%.2f",
+             help="Gas pressure at the top of the furnace, above atmospheric")
+
+    geo0 = case0["geometry"]
+    geo = {}
+    with st.expander("Furnace size (m)"):
+        if geo0.get("profile"):
+            st.caption("This furnace file gives its shape point by point. Change it on the details page.")
+        else:
+            c = st.columns(2)
+            for i, (k, lab) in enumerate([("D0", "Throat diameter"), ("Ls", "Shaft height"), ("Db", "Belly diameter"),
+                                          ("Lb", "Belly height"), ("D1", "Hearth diameter"), ("Lbosh", "Bosh height")]):
+                geo[k] = num(c[i % 2], k, lab, geo0[k], 0.5, 40, 0.1, "%.2f")
+    with st.expander("Across the radius"):
+        st.caption("Ore share relative to the average. The total ore stays the same.")
+        c = st.columns(3)
+        rel = [num(c[i], f"rel{i}", lab, 1.0, 0.2, 1.5, 0.1)
+               for i, lab in enumerate(["Centre", "Middle", "Wall"])]
+        rk = pre + "race"
+        st.session_state.setdefault(rk, False)
+        race = st.checkbox("Gas enters only near the wall (raceway 1.35 m)", key=rk,
+                           help="Depth measured at Baosteel No. 3 BF: Wei & Chen, ISIJ Int. 55 (2015) 586. "
+                                "Off: gas enters over the whole section, as in Muchi (1967).")
+
+# ----------------------------------------------------------------------------- model
+settings = {}
+if len(set(rel)) > 1:
+    settings["ore_profile"] = {"r": [0.0, 0.5, 1.0], "rel": rel}
+if race:
+    settings["raceway_depth"] = 1.35
+error = None
+try:
+    over = model_overrides(case0, inp)
+    changed_geo = {k: v for k, v in geo.items() if v != float(geo0[k])}
+    if changed_geo:
+        g = {**geo0, **changed_geo}
+        if g["Db"] < max(g["D0"], g["D1"]):
+            raise ValueError("the belly must be at least as wide as the throat and the hearth")
+        over["geometry"] = changed_geo
+    for block, key, v, v0 in (("top", "t0", t0 + K0, case0["top"]["t0"]), ("top", "p0_gauge", p0, case0["top"]["p0_gauge"])):
+        if abs(v - v0) > 1e-6:
+            over.setdefault(block, {})[key] = v
+    is_base = not over and not settings
+    over_s, set_s = json.dumps(over, sort_keys=True), json.dumps(settings, sort_keys=True)
+    with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
+        f0 = solve(furnace, "{}", "{}")
+        f = f0 if is_base else solve(furnace, over_s, set_s, _start=f0)
+    if not all(math.isfinite(v) for v in f.meta["top_gas"].values()):
+        raise ValueError("the calculation did not find a stable furnace state")
+except Exception as exc:  # noqa: BLE001  (any failure of the solver is shown, not raised)
+    error = str(exc) or type(exc).__name__
+if error:
+    with mid:
+        st.error(f"These inputs cannot be calculated: {error}. Change them, or press Reset.")
+    st.stop()
+
+case, kin = load_case(furnace, over)
+bal, bal0 = predicted_balance(case0, inp), predicted_balance(case0, base)
+stream = lambda b, n: next(s.mass for s in b.streams if s.name == n)     # noqa: E731
+tg, mean, mk = f.meta["top_gas"], f.mean_profile(), ff.marks(f)
+charge = sum(inp[k] for k in (*ORES, "coke", "limestone"))
+
+# ----------------------------------------------------------------------------- 2. furnace
+with mid, st.container(border=True, height=760, key="p_mid"):
+    views = ["Layers", *ff.VIEWS, "Zones"]
+    st.session_state.setdefault("in_view", "Gas temp.")
+    view = st.segmented_control("View", views, key="in_view", label_visibility="collapsed", required=True)
+    if view == "Layers":
+        st.iframe(build_html(payload(case, f), compact=600), height=650)
+        st.caption("Layer heights follow the charge. Layers are a drawing: the model calculates with a mixed bed. "
+                   "Colours follow the solid temperature.")
+    else:
+        notes = dict(charge=f"Charge<br>{charge:,.0f} t/h",
+                     gas=f"Top gas {tg['T'] - K0:.0f} °C<br>CO {100 * tg['x']:.1f} %, CO2 {100 * tg['y']:.1f} %",
+                     blast=f"Blast {inp['Fb']:,.0f} Nm³/min, {inp['T_blast'] - K0:.0f} °C, {21 + inp['O2_enrichment']:.1f} % O2"
+                           + (f", coal {inp['pci']:,.0f} t/h" if inp["pci"] > 0 else ""))
+        st.plotly_chart(ff.furnace(f, case, view, notes), width="stretch", theme=None, config=CONFIG, key="furnace")
+        st.caption("Calculated from the stock line to the tuyeres; top and hearth are schematic. "
+                   "Point at the furnace to read the values.")
+    if not f.meta["converged"]:
+        h = f.meta["history"][-1]
+        st.caption(f"Not fully settled: the temperature still moves by up to {max(h['dT'], h['dt']):.0f} K per step in one "
+                   "cell. Read the results as approximate.")
+
+# ----------------------------------------------------------------------------- 3. results
+with right, st.container(border=True, height=760, key="p_out"):
+    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Mass balance", "Heat balance"])
+    paper = load_paper_points(furnace) if is_base else None
+    hb, zz = heat_balance(case, kin, f), zones(f)
+    carbon = carbon_check(case0, inp, f)
+
+    def compare(key):
+        """Optional extra curves of one tab: (1D profile, paper points)."""
+        c = st.columns(2)
+        one = c[0].checkbox("1D model", key=f"cmp1_{key}", help="Dashed: the 1D model with the same inputs.")
+        pts = c[1].checkbox("Points from the paper", key=f"cmpp_{key}", disabled=not paper,
+                            help="Muchi (1967). Only with the furnace file's own inputs.")
+        prof = None
+        if one:
+            try:
+                prof = solve1d(furnace, over_s)
+                if prof.meta["status"] != "ok":
+                    prof = None
+            except Exception:  # noqa: BLE001
+                prof = None
+            if prof is None:
+                st.caption("The 1D model finds no solution for these inputs.")
+        return prof, (paper if pts else None)
+
+    def chart(fig, key):
+        st.plotly_chart(fig, width="stretch", theme=None, config=CONFIG, key=key)
+
+    with tabs[0]:
+        def values(b, fld, i, heat, zn, cs):
+            rw = raceway_summary(cs)
+            hm, t = stream(b, "Hot metal"), fld.meta["top_gas"]
+            return dict(hm=hm / 1e3, coke=1e6 * i["coke"] / hm, pci=1e6 * i["pci"] / hm,
+                        flame=rw["T_flame"] - K0, Tm=cs["operation"]["T_tuyere_gas"] - K0, slag=1e3 * stream(b, "Slag") / hm,
+                        eta=100 * t["y"] / (t["x"] + t["y"]), T=t["T"] - K0, fs=100 * float(fld.mean("fs")[-1]),
+                        rd=100 * zn["rd"], dp=(fld.meta["p_bottom"] - float(case["top"]["p0_gauge"] + 1.0332) * 1e4) / 1e4,
+                        wall=100 * heat["wall_share"], b2=basicity(b.slag_comp)["B2"])
+        now = values(bal, f, inp, hb, zz, case)
+        ref = None
+        if not is_base:
+            ref = values(bal0, f0, base, heat_balance(*load_case(furnace), f0), zones(f0), case0)
+            ref["dp"] = (f0.meta["p_bottom"] - (case0["top"]["p0_gauge"] + 1.0332) * 1e4) / 1e4
+        spec = [("hm", "Hot metal", "t/h", 1), ("coke", "Coke rate", "kg/t", 0), ("pci", "PCI rate", "kg/t", 0),
+                ("flame", "Flame temp.", "°C", 0), ("Tm", "Gas at tuyeres", "°C", 0), ("eta", "Gas use ηCO", "%", 1),
+                ("T", "Top gas", "°C", 0), ("fs", "Ore reduced", "%", 1),
+                ("rd", "Direct reduction", "%", 0), ("slag", "Slag rate", "kg/t", 0),
+                ("b2", "Slag CaO/SiO2", "", 2), ("dp", "Pressure drop", "kg/cm²", 2),
+                ("wall", "Wall heat loss", "%", 1)]
+        cards([(lab, f"{now[k]:,.{n}f}", u, f"start {ref[k]:,.{n}f}" if ref else "") for k, lab, u, n in spec])
+        c0 = carbon_check(case0, base, f0)["ratio"]
+        rr = carbon["ratio"] / c0
+        if rr > 1.05:
+            st.warning(f"Too little coke for this blast and ore: the furnace would burn {carbon['used'] / 1e3:.0f} t/h of "
+                       f"carbon, coke and injected fuel supply {carbon['supplied'] / 1e3:.0f} t/h. Add coke or lower the blast.")
+        elif rr < 0.95:
+            st.warning(f"More coke than this blast burns: the furnace uses {carbon['used'] / 1e3:.0f} t/h of carbon, coke "
+                       f"and injected fuel supply {carbon['supplied'] / 1e3:.0f} t/h. Lower the coke or raise the blast.")
+        if not 2000 <= now["flame"] <= 2300:
+            st.warning(f"The flame temperature is {now['flame']:.0f} °C; furnaces usually run at 2000 to 2300 °C. " + (
+                "Raise the hot blast or oxygen, or lower the coal or moisture." if now["flame"] < 2000 else
+                "Lower the hot blast or oxygen, or raise the coal or moisture."))
+        chart(ff.profile(ff.FOR_VIEW[view], mean, mk, height=380), "ov")
+        st.caption("The graph follows the view chosen in the middle. Hot metal, slag and basicity come from the element "
+                   "balance of the inputs; the other values from the 2D model. Flame temperature and gas at the tuyeres: heat balance of the "
+                   "burning zone. Ore reduced: at tuyere level. Wall loss: % of the heat input." +
+                   (" \"start\" is the value with the furnace file's inputs." if ref else ""))
+    with tabs[1]:
+        o, p = compare("t")
+        chart(ff.profile("temperature", mean, mk, o, p, 420), "t")
+        chart(ff.profile("pressure", mean, {}, o, p, 300), "p")
+    with tabs[2]:
+        o, p = compare("g")
+        chart(ff.profile("gas", mean, mk, o, p, 420), "g")
+        chart(ff.profile("phases", mean, mk, o, None, 360), "ph")
+    with tabs[3]:
+        o, p = compare("r")
+        chart(ff.profile("reduction", mean, mk, o, p, 400), "r")
+        chart(ff.reduction_rates(f, mk), "rr")
+    with tabs[4]:
+        cards([("In", f"{bal.total_in / 1e3:,.1f}", "t/h", ""), ("Out", f"{bal.total_out / 1e3:,.1f}", "t/h", ""),
+               ("Closure", f"{100 * bal.closure:.2f}", "%", "")])
+        for w in bal.meta.get("warnings", []):
+            st.error(w)
+        fig = sankey_figure(bal)
+        fig.update_layout(height=400, title=None, margin=dict(t=10, l=5, r=5, b=10), font=dict(size=12))
+        chart(fig, "sk")
+        c = st.columns(2)
+        slag = {**bal.slag_comp, "not analysed": max(1 - sum(bal.slag_comp.values()), 0)}
+        for col, name, comp in ((c[0], "Top gas, dry [vol %]", bal.top_gas), (c[1], "Slag [mass %]", slag)):
+            col.dataframe(pd.DataFrame([{name: k, "%": round(100 * v, 1)} for k, v in comp.items()]), hide_index=True,
+                          width="stretch")
+        st.dataframe(pd.DataFrame(bal.table())[["stream", "side", "t_per_h", "pct_of_side"]].round(2).rename(columns={
+            "stream": "Stream", "side": "In/out", "t_per_h": "t/h", "pct_of_side": "%"}), hide_index=True, width="stretch")
+        st.caption("Outputs are calculated from the inputs by element balances, so the total closes. The top gas here can "
+                   "differ from the 2D model when coke, ore and blast do not fit together.")
+    with tabs[5]:
+        cards([("Heat in", f"{hb['total_in']:,.0f}", "GJ/h", ""), ("Heat out", f"{hb['total_out']:,.0f}", "GJ/h", ""),
+               ("Closure", f"{100 * hb['closure']:.2f}", "%", "")])
+        chart(ff.heat_bars(hb), "hb")
+        st.dataframe(pd.DataFrame([{"Reaction": k, "Heat absorbed [GJ/h]": round(v, 1)}
+                                   for k, v in hb["reactions"].items()]), hide_index=True, width="stretch")
+        st.caption("Between stock line and tuyere level, above 25 °C. Negative: the reaction releases heat. Combustion at "
+                   "the tuyeres, the hearth and the heat of fusion are outside the model.")
+    st.download_button("Download 2D results (CSV)", lambda: f.to_frame().to_csv(index=False).encode(),
+                       "field_2d.csv", key="dl")

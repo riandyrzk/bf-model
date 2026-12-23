@@ -183,12 +183,12 @@ class Furnace2D:
         if s["bosh_gas"] == "blast":
             # raceway: O2 + 2C -> 2CO, H2O + C -> CO + H2; all hydrogen (psi, from the top gas as in
             # the 1D model, includes oil) arrives as H2. Moisture from humidity; without it, psi.
-            N2 = 47.4 * op["Fb"]                        # Nm3/hr (79 % of dry blast)
+            N2 = self.m1.N2                             # Nm3/hr (79 % of dry air; coal nitrogen)
             if op.get("humidity") is not None:
                 H2O = op["humidity"] * op.get("Fb_wet", op["Fb"]) * 60.0 / 18.0 * 22.4 / 1000.0
             else:
                 H2O = psi
-            CO = 2.0 * 12.6 * op["Fb"] + H2O
+            CO = 2.0 * 60.0 * op.get("O2_blast", 0.21) * op["Fb"] + H2O + op.get("CO_injected", 0.0)
             F = N2 + CO + psi
             self.gas_in = dict(F=F, x=CO / F, y=0.0, w=psi / F, v=0.0)
         else:                                           # dict with F, x, y, w, v

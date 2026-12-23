@@ -20,6 +20,7 @@ import numpy as np
 
 from . import kinetics as kn
 from . import properties as pr
+from . import specific_heat as sh
 from .config import load_case
 from .geometry import ShaftGeometry
 
@@ -67,7 +68,7 @@ class Furnace1D:
         eps_vL = 0.702 * eps_pL + 0.298                                  # Eq. (43)
         self.env = dict(
             void=void,
-            dp=bu["dp"], N_ore=bu["N_ore"], phi_ore=asu["phi_ore"],
+            dp=bu["dp"], d_ore=bu.get("d_ore"), N_ore=bu["N_ore"], phi_ore=asu["phi_ore"],
             dc=bu["dc"], phi_coke=asu["phi_coke"], rho_coke=asu["rho_coke"],
             dL=bu["dL"], phi_lime=asu["phi_lime"],
             # number of coke / limestone particles per m3 bed from the charge volumes
@@ -81,11 +82,19 @@ class Furnace1D:
         )
         self.Fb, self.Fs = op["Fb"], op["Fs"]
         self.cH0, self.cL0 = op["cH0"], op["cL0"]
-        self.N2 = 47.4 * self.Fb                                          # Eq. (76) numerator
+        # Eq. (76) numerator: N2 of the blast (0.79 x 60 = 47.4 for air) and of injected coal [Nm3/hr]
+        self.N2 = 60.0 * (1.0 - op.get("O2_blast", 0.21)) * self.Fb + op.get("N2_injected", 0.0)
         self.Twe = op["Twe"]
         self.Cs_ab = (bu["Cs"]["a"], bu["Cs"]["b"])
         self.Pr = asu["Pr"]
+        # options of the improved model (Yagi & Muchi 1970); the defaults keep Muchi (1967)
+        self.kinetic_shift = self.opts.get("shift_mode") == "kinetic"      # Eqs. (6)-(8)
+        self.hp_eq = int(self.opts.get("hp_eq", 12))                       # Eqs. (12)-(17)
+        self.charge = bu.get("charge")                                     # component Cs, Eqs. (18)-(38)
         self.t_melt = self.opts.get("t_melt", 1673.0)
+        # heat-transfer surface below the melting level: "burden" (all particles, as printed) or "coke"
+        self.melt_area = self.opts.get("melt_heat_area", "burden")
+        self.coke_share = bu["vol_frac_coke"]
         self.sum_latent = op.get("sum_latent", 0.0)
 
         # --- top boundary values
@@ -93,7 +102,7 @@ class Furnace1D:
         v0 = top.get("v0")
         if v0 is None:   # equilibrium of CO + H2O = CO2 + H2 at the top (Eq. 63)
             v0 = y0 * w0 / (x0 * kn.K7(T0, kin)) if x0 > 0 else 0.0
-        F0 = pr.gas_flow(self.Fb, x0, y0, w0, v0)
+        F0 = self.N2 / max(1.0 - x0 - y0 - w0 - v0, 1e-6)
         self.psi = F0 * (w0 + v0)                                         # Eq. (64)
         self.top = dict(T=T0, t=top["t0"], fs=top.get("fs0", 0.0), fl=top.get("fl0", 0.0),
                         x=x0, y=y0, w=w0, v=v0, rho_b=op["rho_b0"],
@@ -132,14 +141,20 @@ class Furnace1D:
         R2 = kn.rate_R2(s, env, kin, o)
         R4 = 0.0 if fl >= 1.0 else kn.rate_R4(s, env, kin, o)
         R6 = kn.rate_R6(s, env, kin, o)
+        kinetic = self._shift_is_kinetic(t)
+        if kinetic:
+            fwd, bwd = kn.rate_R7(s, env["void"], kin)
+            R7 = fwd - bwd
+        # with the shift kinetics R7 also makes CO2 and takes H2O; at equilibrium it is applied after each step
+        R7c = R7 if kinetic else 0.0
         # CO2 cannot become negative. Where the gas holds no CO2 any more, the CO2
         # released by indirect reduction and limestone is gasified at once by coke
         # (R2 >= R1 + R4), i.e. the net reaction becomes FeO + C = Fe + CO.
         if y <= o.get("y_min", 1e-5):
-            R2 = max(R2, (0.0 if melted else Ri) + R4)
+            R2 = max(R2, (0.0 if melted else Ri) + R4 + R7c)
         # Same for H2O: where no steam is left, H2O from H2 reduction reacts with coke (R6 >= R5).
         if v <= o.get("y_min", 1e-5):
-            R6 = max(R6, R5)
+            R6 = max(R6, R5 - R7c)
         return dict(Ri=Ri, R1=0.0 if melted else Ri, R3=Ri if melted else 0.0,
                     R2=R2, R4=R4, R5=R5, R6=R6, R7=R7, F=F, v=v, rho=rho, A=A, state=s)
 
@@ -174,13 +189,31 @@ class Furnace1D:
         s = r["state"]
         C, dC = pr.gas_cp(T, s.x, s.y, s.w, s.v)
         mu = pr.viscosity(T)
-        dp = self.env["dp"]
+        dp, share, phi = self.env["dp"], 1.0, self.env["phi_ore"]
+        if melted and self.melt_area == "coke":        # only the coke is still a solid particle
+            dp, phi = self.env["dc"], self.env["phi_coke"]
+            share = self.coke_share
         Re = dp * s.G / mu
         k_gas = C * mu / self.Pr
-        hp = pr.nusselt(Re, self.Pr) * k_gas / dp
-        q3 = 6.0 * (1.0 - self.env["void"]) * hp * (T - t) / (self.env["phi_ore"] * dp)
-        r.update(q1=q1, q2=q2, q3=q3, q4=q4, q5=q5, C=C, dC=dC, hp=hp, Re=Re, xi=xi, tau=tau, mu=mu)
+        hp = pr.nusselt_eq(self.hp_eq, Re, self.Pr, self.env["void"]) * k_gas / dp
+        q3 = 6.0 * (1.0 - self.env["void"]) * share * hp * (T - t) / (phi * dp)
+        r.update(q1=q1, q2=q2, q3=q3, q4=q4, q5=q5, C=C, dC=dC, hp=hp, Re=self.env["dp"] * s.G / mu, xi=xi, tau=tau, mu=mu)
         return r
+
+    def _shift_is_kinetic(self, t: float) -> bool:
+        """Finite-rate shift below t_shift_equilibrium, equilibrium above it (option shift_mode: kinetic).
+
+        Above it the shift and coke + steam are fast: steam no longer survives. Integrating a fast
+        steam-consuming reaction downward (against the gas) is also unstable.
+        """
+        return self.kinetic_shift and t < self.opts.get("t_shift_equilibrium", 1173.0)
+
+    def solid_heat(self, t: float, fs: float, fl: float, rho_b: float, melted: bool) -> tuple[float, float]:
+        """Mean specific heat Cs and apparent heat capacity dh/dt of the burden [kcal/kg K]."""
+        if self.charge:
+            return sh.burden_cp(self.charge, t, fs, fl, rho_b * self.Fs, melted)
+        Cs, dCs = pr.solid_cp(t, *self.Cs_ab)
+        return Cs, Cs + t * dCs
 
     # ------------------------------------------------------------------ ODE right-hand side
     def rhs(self, z: float, Y: np.ndarray, melted: bool, R7: float = 0.0) -> np.ndarray:
@@ -196,13 +229,13 @@ class Furnace1D:
         d[I["T"]] = (A * (r["q1"] + 22.4 * r["C"] * r["q2"] * T + r["q3"])
                      + math.pi * D * self.U * (T - self.Twe)) / (rho * F * (r["C"] + T * r["dC"]))
         # Eq. (67) solid temperature
-        Cs, dCs = pr.solid_cp(t, *self.Cs_ab)
+        Cs, Ch = self.solid_heat(t, fs, fl, rho_b, melted)
         heat_solid = A * (r["q3"] + Cs * t * r["q5"] + r["q4"])
         if self.opts.get("latent_heat_plateau") and melted and melt < 1.0 and self.sum_latent > 0:
             d[I["t"]] = 0.0
             d[I["melt"]] = heat_solid / self.sum_latent
         else:
-            d[I["t"]] = heat_solid / (rho_b * self.Fs * (Cs + t * dCs))
+            d[I["t"]] = heat_solid / (rho_b * self.Fs * Ch)
         # Eqs. (68)-(69) conversions
         d[I["fs"]] = A * (Ri + R5) / (3.0 * self.Fs * self.cH0)
         d[I["fl"]] = A * R4 / (self.Fs * self.cL0)
@@ -211,6 +244,10 @@ class Furnace1D:
         d[I["x"]] = k * ((zeta + xi * x) * Ri + (x - 2) * R2 + x * R4 + (x - 1) * R6)
         d[I["y"]] = k * ((xi * y - tau) * Ri + (y + 1) * R2 + (y - 1) * R4 + y * R6)
         d[I["w"]] = k * (xi * w * Ri + w * R2 + w * R4 + R5 + (w - 1) * R6)
+        if self._shift_is_kinetic(t):      # CO + H2O -> CO2 + H2 going up (no change in moles)
+            d[I["x"]] += k * r["R7"]
+            d[I["y"]] -= k * r["R7"]
+            d[I["w"]] -= k * r["R7"]
         # Eq. (73) bulk density
         d[I["rho_b"]] = -A * r["q5"] / self.Fs
         # Eq. (74) pressure (modified Ergun)
@@ -265,8 +302,15 @@ class Furnace1D:
             # total hydrogen is fixed (psi): H2 cannot exceed it (keeps H2O >= 0)
             Yn[I["w"]] = min(Yn[I["w"]], self.psi / F)
             w_before = Yn[I["w"]]
+            if self._shift_is_kinetic(Yn[I["t"]]):      # R7 is already in the balances (Eqs. 6-8)
+                if not np.all(np.isfinite(Yn)) or max(Yn[I["T"]], Yn[I["t"]]) > T_abort:
+                    status = f"stopped at z={z + h:.2f} m (non-physical state)"
+                    break
+                Y, R7 = Yn, 0.0
+                z += h
+                continue
             xn, yn, wn, vn = kn.shift_equilibrium(Yn[I["x"]], Yn[I["y"]], w_before, v,
-                                                  Yn[I["T"]], self.kin, mode)
+                                                  Yn[I["T"]], self.kin, "consistent" if self.kinetic_shift else mode)
             Yn[I["x"]], Yn[I["y"]], Yn[I["w"]] = xn, yn, wn
             # Eq. (65): R7 = d(Fw) / 22.4 A dz ; sign: production going *up* the furnace
             A = self.geo.area(z + h)
@@ -291,7 +335,14 @@ class Furnace1D:
                    D=self.geo.diameter(z), A=src["A"],
                    R1=src["R1"], R2=src["R2"], R3=src["R3"], R4=src["R4"], R5=src["R5"],
                    R6=src["R6"], R7=src["R7"], q3=src["q3"], q4=src["q4"], hp=src["hp"],
+                   Cs=self.solid_heat(row["t"], row["fs"], row["fl"], row["rho_b"], melted)[0],
                    melted=float(melted))
+        # heat-capacity flows of burden and gas [kcal/hr K], the denominators of Eqs. (66)-(67),
+        # and the heat of all reactions (gas + solid share) [kcal/m3 hr]
+        Cs, dCs = pr.solid_cp(row["t"], *self.Cs_ab)
+        row.update(Wm=row["rho_b"] * self.Fs * (Cs + row["t"] * dCs),
+                   Wg=src["rho"] * src["F"] * (src["C"] + row["T"] * src["dC"]),
+                   qchem=src["q1"] + src["q4"])
         return row
 
 
@@ -314,7 +365,11 @@ def shoot_top_gas_temperature(case: dict, kin: dict, T_target: float | None = No
     def run_with(T0):
         c = copy.deepcopy(case)
         c["top"]["T0"] = T0
-        prof = Furnace1D(c, kin).solve(dz=dz, T_abort=T_target + 600.0)
+        try:
+            prof = Furnace1D(c, kin).solve(dz=dz, T_abort=T_target + 600.0)
+        except (ZeroDivisionError, OverflowError, ValueError):     # runaway inside one step
+            history.append((T0, float("inf")))
+            return None, float("inf")
         ok = prof.meta["status"] == "ok"
         Tend = float(prof["T"][-1]) if ok else float("inf")
         history.append((T0, Tend))
@@ -324,7 +379,7 @@ def shoot_top_gas_temperature(case: dict, kin: dict, T_target: float | None = No
     for _ in range(max_iter):
         mid = 0.5 * (lo + hi)
         prof, Tend = run_with(mid)
-        if best is None or abs(Tend - T_target) < abs(best[2] - T_target):
+        if prof is not None and (best is None or abs(Tend - T_target) < abs(best[2] - T_target)):
             best = (mid, prof, Tend)
         if Tend > T_target:
             hi = mid

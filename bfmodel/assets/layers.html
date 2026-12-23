@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blast furnace layers</title>
+<style>
+:root{--bg:#14181f;--panel:#1c222b;--line:#333c49;--ink:#eef1f5;--ink2:#aab4c1;--accent:#f0a35a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+#app{display:grid;grid-template-columns:minmax(0,690px) 330px;justify-content:center;gap:16px;padding:14px;max-width:1180px;margin:auto}
+#main{width:100%;display:block;touch-action:pan-y}
+h1{font-size:18px;margin:0 0 2px}
+p{margin:0}.sub{color:var(--ink2);font-size:12.5px}
+section{margin-top:14px}
+h2{font-size:13px;margin:0 0 6px;font-weight:600}
+#zoom{width:100%;display:block;border-radius:4px}
+.key{display:grid;grid-template-columns:26px 1fr auto;gap:4px 8px;align-items:center;font-size:13px}
+.key canvas{width:26px;height:18px;border-radius:3px;display:block}
+.key .v,td:last-child{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{padding:2px 0;border-bottom:1px solid var(--line)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px}
+button{background:var(--panel);color:var(--ink);border:1px solid #4a5666;border-radius:5px;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{display:inline-flex;gap:6px;align-items:center}input{accent-color:var(--accent)}
+@media(max-width:760px){#app{grid-template-columns:1fr}}
+/* compact: drawing and buttons only, light, for the three-panel page of the app */
+.compact{--bg:#fff;--panel:#fff;--line:#ddd;--ink:#191919;--ink2:#666}
+.compact #app{grid-template-columns:1fr;padding:0;gap:4px}
+.compact #side>:not(.main-ctl),.compact .main-ctl .opt{display:none}
+.compact .main-ctl{margin:0}.compact .main-ctl .ctl{justify-content:center}
+</style></head><body>
+<div id="app">
+ <div><canvas id="main" role="img" aria-label="Section of the blast furnace with coke and ore layers"></canvas></div>
+ <div id="side">
+  <h1 id="title"></h1><p class="sub" id="subtitle"></p>
+  <section class="main-ctl"><div class="ctl">
+    <button id="play">Pause</button><button id="png" class="opt">Save PNG</button>
+    <label><input type="checkbox" id="heat" checked>Heat glow</label>
+    <label><input type="checkbox" id="gas" checked>Gas flow</label>
+    <label class="opt">Speed <input type="range" id="speed" min="0.05" max="1" step="0.05" value="0.2" style="width:120px"></label>
+  </div></section>
+  <section><h2 id="zt"></h2><canvas id="zoom" role="img" aria-label="Magnified bed with particle sizes to scale"></canvas>
+   <p class="sub">Particles here are to scale. In the furnace drawing they are enlarged; layer heights are to scale.</p></section>
+  <section><h2 id="rt"></h2><table id="read"></table></section>
+  <section><h2>Materials (share of one charge, by volume)</h2><div class="key" id="key"></div></section>
+ </div>
+</div>
+<script>
+(()=>{"use strict";
+const D=/*DATA*/null;
+if(D.compact)document.body.classList.add("compact");
+const INK=D.compact?"#191919":"#eef1f5",INK2=D.compact?"#666":"#aab4c1",PAGE=D.compact?"#fff":"#14181f";
+const $=id=>document.getElementById(id), C=D.charge, NZ=D.z.length, NX=D.xi.length;
+const ZTOP=-2.3, HEARTH=D.Lh>0?D.Lh:2.6, ZBOT=D.H+HEARTH+0.5, RMAX=Math.max(...D.Rp);
+const BASE={coke:["#3b4048","#555c67","#14161a"],sinter:["#b08a62","#c7a580","#2c1a14"],lump_ore:["#b3262b","#cf4a45","#2c1a14"],
+            pellet:["#9c86dd","#c0b0f0","#2c1a14"],flux:["#e8e0cb","#ffffff","#2c1a14"]};
+const LABEL={coke:"Coke",sinter:"Sinter",lump_ore:"Lump ore",pellet:"Pellet",flux:"Limestone, Mn ore, silica (mixed into the ore layer)"};
+/* ---------- helpers */
+function rng(s){return()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function interp(x,xs,ys){const n=xs.length;if(n<2||x<=xs[0])return ys[0];if(x>=xs[n-1])return ys[n-1];
+  let a=0,b=n-1;while(b-a>1){const m=a+b>>1;if(xs[m]<=x)a=m;else b=m}
+  return ys[a]+(ys[b]-ys[a])*(x-xs[a])/(xs[b]-xs[a])}
+const radius=z=>interp(z,D.zp,D.Rp);
+/* cumulative bed volume V(z): layers keep their volume (constant Fs), so they thin where the furnace widens */
+const NV=1200,ZV=[],VV=[];{let v=0;for(let i=0;i<=NV;i++){const z=D.H*i/NV;if(i){const r=radius(z-D.H/NV/2);v+=Math.PI*r*r*D.H/NV}ZV.push(z);VV.push(v)}}
+const depth=v=>interp(v,VV,ZV), VTOT=VV[NV];
+const field=(k,z,xi)=>{const col=j=>{const f=D.fields[k];if(NZ<2)return f[0][j];
+    let a=0,b=NZ-1;if(z<=D.z[0])return f[0][j];if(z>=D.z[b])return f[b][j];
+    while(b-a>1){const m=a+b>>1;if(D.z[m]<=z)a=m;else b=m}
+    return f[a][j]+(f[b][j]-f[a][j])*(z-D.z[a])/(D.z[b]-D.z[a])};
+  if(NX<2)return col(0);return interp(xi,D.xi,D.xi.map((_,j)=>col(j)))};
+const curve=(c,xi)=>interp(xi,D.xi,c);
+/* ---------- particle textures (seamless tiles) */
+function tile(mat,state,ppc,dpr){           // ppc: pixels per cm of particle size
+  const dia={coke:C.dia.coke,sinter:C.dia.sinter,lump_ore:C.dia.lump_ore,pellet:C.dia.pellet}[mat];
+  const d=Math.max(dia*ppc,1.6), nx=Math.max(8,Math.round(230/d)), ny=2*Math.max(4,Math.round(115/(d*.87)));
+  const W=Math.max(1,Math.round(nx*d*dpr)),H=Math.max(1,Math.round(ny*d*.87*dpr));
+  const cv=document.createElement("canvas");cv.width=W;cv.height=H;const g=cv.getContext("2d");
+  const zone=state>0?D.zone_colors[state-1]:null, pal=BASE[mat];
+  g.fillStyle=zone||pal[2];g.fillRect(0,0,W,H);
+  const R=rng(mat.length*77+state*13+5), px=W/nx, py=H/ny;
+  const fluxP=D.f_flux/(1-C.v_coke/C.v_charge);
+  const grow=[0.56,0.62,0.6,0.45][state];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const fl=mat!=="coke"&&R()<fluxP*(state?0:1), p=fl?BASE.flux:pal;
+    const x=(i+(j%2)/2+.25*(R()-.5))*px,y=(j+.5+.25*(R()-.5))*py,r=px*grow*(.8+.35*R()),rot=R()*6.28;
+    const sides=5+Math.floor(R()*3),jit=[];for(let k=0;k<sides;k++)jit.push(.78+.36*R());
+    const lum=R();
+    for(const ox of[-W,0,W])for(const oy of[-H,0,H]){
+      const X=x+ox,Y=y+oy;if(X<-r*2||X>W+r*2||Y<-r*2||Y>H+r*2)continue;
+      g.beginPath();
+      if(mat==="pellet"&&!fl)g.ellipse(X,Y,r*.92,r*.92*(state?0.8:1),0,0,7);
+      else for(let k=0;k<sides;k++){const a=rot+k*6.283/sides,q=r*jit[k];g[k?"lineTo":"moveTo"](X+q*Math.cos(a),Y+q*Math.sin(a)*(state?.75:1))}
+      g.closePath();
+      g.globalAlpha=state?[0,.62,.34,.12][state]:1;
+      g.fillStyle=lum>.62?p[1]:p[0];g.fill();
+      if(!state&&r>2*dpr){g.globalAlpha=.55;g.strokeStyle=p[2];g.lineWidth=.6*dpr;g.stroke();
+        g.globalAlpha=.35;g.fillStyle="#fff";g.beginPath();g.arc(X-r*.3,Y-r*.32,r*(mat==="pellet"?.24:.13),0,7);g.fill();
+        if(mat==="sinter"&&!fl){g.globalAlpha=.6;g.fillStyle=p[2];g.beginPath();g.arc(X+r*.25,Y+r*.15,r*.2,0,7);g.arc(X-r*.15,Y+r*.35,r*.13,0,7);g.fill()}}
+      g.globalAlpha=1}}
+  return cv}
+class Skin{constructor(ctx,ppc,dpr){this.p={};this.dpr=dpr;
+    for(const m of["coke","sinter","lump_ore","pellet"])for(let s=0;s<(m==="coke"?1:4);s++){
+      const cv=tile(m,s,ppc,dpr),pt=ctx.createPattern(cv,"repeat");pt.setTransform(new DOMMatrix().scale(1/dpr));this.p[m+s]=pt}}}
+/* ---------- scene: used for the furnace and for the magnified window */
+const XS=NX<2?[-1,1]:Array.from({length:41},(_,i)=>i/20-1);
+function region(g,v,top,bot){               // between two depth curves of xi (null = open end)
+  g.beginPath();const lim=[-9,ZBOT+9],n=60;
+  const pt=(c,i,open)=>{const s=i/n*2-1,z=c?Math.min(curve(c,Math.abs(s)),ZBOT+9):open;
+    const r=radius(Math.max(0,Math.min(z,D.H)));const x=Math.abs(s)>.999?s*(r+30):s*r;return[v.X(x),v.Y(z)]};
+  for(let i=0;i<=n;i++)g.lineTo(...pt(top,i,lim[0]));
+  for(let i=n;i>=0;i--)g.lineTo(...pt(bot,i,lim[1]));
+  g.closePath();g.clip()}
+function inner(g,v,z0,z1){g.beginPath();const zs=[z0,...D.zp.filter(z=>z>z0&&z<z1),z1];
+  zs.forEach(z=>g.lineTo(v.X(-radius(z)),v.Y(z)));zs.reverse().forEach(z=>g.lineTo(v.X(radius(z)),v.Y(z)));g.closePath()}
+function band(g,v,va,vb,fill,ox){           // va, vb: functions of |xi| giving cumulative volume
+  const za=XS.map(s=>depth(Math.max(0,Math.min(VTOT,va(Math.abs(s)))))),zb=XS.map(s=>depth(Math.max(0,Math.min(VTOT,vb(Math.abs(s))))));
+  if(Math.max(...zb)-Math.min(...za)<1e-6)return;
+  const y0=v.Y(Math.min(...za));
+  g.save();g.translate(ox,y0);g.beginPath();
+  XS.forEach((s,i)=>g.lineTo(v.X(s*radius(za[i])*1.02)-ox,v.Y(za[i])-y0));
+  for(let i=XS.length-1;i>=0;i--)g.lineTo(v.X(XS[i]*radius(zb[i])*1.02)-ox,v.Y(zb[i])-y0);
+  g.closePath();g.fillStyle=fill;g.fill();g.restore()}
+function layers(g,v,skin,time,state,vmin,vmax){
+  const Vs=C.v_charge,base=Math.floor(time),ph=time-base,N=Math.ceil(VTOT/Vs)+1;
+  for(let n=0;n<=N;n++){
+    const v0=(n+ph-1)*Vs,v1=v0+Vs;if(v1<vmin||v0>vmax||v1<=0||v0>=VTOT)continue;
+    const id=base-n,ox=((id*37)%101+101)%101;
+    // coke lies below the ore of the same charge
+    let c0=xi=>0;
+    for(let k=0;k<D.ore_names.length;k++){
+      const sh=D.ore_share[k];if(sh<=0)continue;const a=c0,b=xi=>a(xi)+sh*(curve(D.f_ore,xi)+D.f_flux);
+      band(g,v,xi=>v0+a(xi)*Vs,xi=>v0+b(xi)*Vs,skin.p[D.ore_names[k]+state],ox);c0=b}
+    const top=c0;band(g,v,xi=>v0+top(xi)*Vs,xi=>v1,skin.p.coke0,ox)}}
+function heatColor(t){const q=[[700,0],[1100,.12],[1500,.34],[1800,.55],[2300,.72]];
+  const a=interp(t,q.map(e=>e[0]),q.map(e=>e[1]));const gr=Math.round(interp(t,[1000,1500,2000],[50,95,170]));return[255,gr,Math.round(interp(t,[1500,2200],[20,80])),Math.round(a*255)]}
+const heatCv=document.createElement("canvas");{const n=NX<2?1:48,m=240;heatCv.width=n;heatCv.height=m;const g=heatCv.getContext("2d"),im=g.createImageData(n,m);
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){const xi=NX<2?.5:Math.abs((i+.5)/n*2-1);im.data.set(heatColor(field("t",(j+.5)/m*D.H,xi)),4*(j*n+i))}
+  g.putImageData(im,0,0)}
+function heat(g,v){                          // rows follow the wall, so xi stays on its column
+  g.save();g.globalCompositeOperation="screen";g.imageSmoothingEnabled=true;const m=heatCv.height,h=D.H/m;
+  for(let j=0;j<m;j++){const q=z=>Math.round(v.Y(z)*v.dpr)/v.dpr,y=q(j*h),y2=q((j+1)*h);if(y2<=y)continue;if(y2<0||y>v.h)continue;const r=radius((j+.5)*h);
+    g.drawImage(heatCv,0,j,heatCv.width,1,v.X(-r)-1,y,2*r*v.s+2,y2-y)}
+  g.restore()}
+function drops(g,v,time,size,z0,z1){         // molten iron and slag running through the coke
+  const R=rng(9),n=170;g.save();
+  for(let i=0;i<n;i++){const xi=R()*2-1,off=R(),sp=.5+R(),slag=R()<.4;
+    const zt=Math.min(curve(D.iso[3],Math.abs(xi)),D.H+HEARTH*.45),zb=D.H+HEARTH*.55;
+    if(zt>=zb)continue;const z=zt+((off+time*sp)%1)*(zb-zt);if(z<z0||z>z1)continue;
+    const x=v.X(xi*.95*radius(Math.min(z,D.H))),y=v.Y(z);
+    g.fillStyle=slag?"#ffb347":"#fff0b0";g.beginPath();g.ellipse(x,y,size*.55,size*1.5,0,0,7);g.fill()}
+  g.restore()}
+function bed(g,v,skin,time,o){
+  const V=z=>interp(Math.max(0,Math.min(D.H,z)),ZV,VV),vmin=V(o.z0),vmax=V(o.z1);
+  g.save();inner(g,v,0,D.H);g.clip();
+  g.fillStyle="#101216";g.fillRect(0,0,v.w,v.h);
+  const I=D.iso,cuts=[[null,I[0]],[I[0],I[1]],[I[1],I[2]],[I[2],I[3]]];
+  cuts.forEach(([a,b],s)=>{g.save();region(g,v,a,b);layers(g,v,skin,time,s,vmin,vmax);g.restore()});
+  g.save();region(g,v,I[3],null);g.fillStyle=skin.p.coke0;g.fillRect(0,0,v.w,v.h);g.restore();
+  if(o.heat)heat(g,v);
+  g.restore();
+  drops(g,v,time,o.drop,o.z0,o.z1)}
+/* ---------- main drawing */
+let time=D.phase||0,playing=D.autoplay&&!matchMedia("(prefers-reduced-motion: reduce)").matches,probe={z:null,xi:0},mainSkin,zoomSkin,M,Z;
+const mc=$("main"),zc=$("zoom"),mg=mc.getContext("2d"),zg=zc.getContext("2d");
+const DPR=()=>Math.max(1,Math.min(3,devicePixelRatio||1));
+function setup(){
+  const dpr=DPR(),w=mc.clientWidth||600,narrow=w<560,h=Math.min(D.compact||980,(ZBOT-ZTOP)*Math.min(33,(w-(narrow?160:320))/(2*RMAX+1.6)));
+  mc.style.height=h+"px";mc.width=w*dpr;mc.height=h*dpr;
+  const s=h/(ZBOT-ZTOP),cx=46+(RMAX+.8)*s;M={w,h,s,dpr,cx,narrow,X:x=>cx+x*s,Y:z=>(z-ZTOP)*s};
+  const zw=zc.clientWidth||330,zh=Math.round(zw*.72);zc.style.height=zh+"px";zc.width=zw*dpr;zc.height=zh*dpr;
+  Z={w:zw,h:zh,s:zh/1.3,dpr};
+  mainSkin=new Skin(mg,s/100*4,dpr);zoomSkin=new Skin(zg,Z.s/100,dpr)}
+function text(g,s,x,y,o={}){g.fillStyle=o.c||INK;g.font=(o.b?"600 ":"")+(o.z||12.5)+'px system-ui,"Segoe UI",sans-serif';g.textAlign=o.a||"left";g.textBaseline="middle";
+  const words=s.split("\n");words.forEach((t,i)=>g.fillText(t,x,y+(i-(words.length-1)/2)*(o.z||12.5)*1.25))}
+function shell(g,v){
+  const wall=(d,fill)=>{g.beginPath();const zs=[-1.1,...D.zp,D.H+HEARTH];const r=z=>radius(Math.max(0,Math.min(z,D.H)));
+    zs.forEach(z=>g.lineTo(v.X(-r(z)-d),v.Y(z)));zs.reverse().forEach(z=>g.lineTo(v.X(r(z)+d),v.Y(z)));g.closePath();g.fillStyle=fill;g.fill()};
+  const lin=g.createLinearGradient(v.X(-RMAX-.7),0,v.X(RMAX+.7),0);lin.addColorStop(0,"#7d8896");lin.addColorStop(.12,"#aeb8c4");lin.addColorStop(.5,"#5c6673");lin.addColorStop(.88,"#aeb8c4");lin.addColorStop(1,"#6b7583");
+  g.beginPath();g.rect(v.X(-RMAX-1),v.Y(D.H+HEARTH),(2*RMAX+2)*v.s,.35*v.s);g.fillStyle="#6b7583";g.fill();
+  wall(.62,lin);wall(.5,"#6d4a3c");
+  g.save();g.strokeStyle="rgba(20,12,9,.55)";g.lineWidth=1;const st=.42;      // brick courses
+  for(let z=-1.1;z<D.H+HEARTH;z+=st){const r=radius(Math.max(0,Math.min(z,D.H)));for(const q of[-1,1]){g.beginPath();g.moveTo(v.X(q*r),v.Y(z));g.lineTo(v.X(q*(r+.5)),v.Y(z));g.stroke()}}
+  g.restore()}
+function top(g,v){                            // throat space and bell (schematic)
+  const r=D.Rp[0];g.fillStyle="#1a1f27";g.fillRect(v.X(-r),v.Y(-1.1),2*r*v.s,1.1*v.s+1);
+  g.fillStyle="#8c97a5";g.beginPath();g.moveTo(v.X(-r-.62),v.Y(-1.1));g.lineTo(v.X(-r*.55),v.Y(-1.9));g.lineTo(v.X(-r*.42),v.Y(-1.9));g.lineTo(v.X(-r*.5),v.Y(-1.1));g.closePath();g.fill();
+  g.beginPath();g.moveTo(v.X(r+.62),v.Y(-1.1));g.lineTo(v.X(r*.55),v.Y(-1.9));g.lineTo(v.X(r*.42),v.Y(-1.9));g.lineTo(v.X(r*.5),v.Y(-1.1));g.closePath();g.fill();
+  g.fillStyle="#b9c2cd";g.beginPath();g.moveTo(v.X(0),v.Y(-1.75));g.lineTo(v.X(r*.5),v.Y(-1.05));g.lineTo(v.X(-r*.5),v.Y(-1.05));g.closePath();g.fill();
+  g.fillRect(v.X(-.07),v.Y(-2.3),.14*v.s,.6*v.s)}
+function hearth(g,v){                         // schematic: outside the model
+  const r=D.Rp[D.Rp.length-1],y0=v.Y(D.H),zs=D.H+HEARTH*.5,zi=D.H+HEARTH*.68;
+  g.save();g.beginPath();g.rect(v.X(-r),y0,2*r*v.s,HEARTH*v.s);g.clip();
+  g.fillStyle=mainSkin.p.coke0;g.fillRect(0,y0,v.w,v.h);g.fillStyle="rgba(255,120,30,.38)";g.fillRect(0,y0,v.w,v.h);
+  g.fillStyle="#e8842c";g.fillRect(0,v.Y(zs),v.w,v.Y(zi)-v.Y(zs));
+  const m=g.createLinearGradient(0,v.Y(zi),0,v.Y(D.H+HEARTH));m.addColorStop(0,"#ffe08a");m.addColorStop(1,"#ff9d2e");g.fillStyle=m;g.fillRect(0,v.Y(zi),v.w,v.h);
+  g.restore();
+  for(const q of[-1,1]){const x=v.X(q*(r-.75)),y=v.Y(D.H);
+    const f=g.createRadialGradient(x,y,1,x,y,1.05*v.s);f.addColorStop(0,"rgba(255,255,235,1)");f.addColorStop(.35,"rgba(255,214,110,.85)");f.addColorStop(1,"rgba(255,120,20,0)");
+    g.save();g.beginPath();g.rect(v.X(-r),0,2*r*v.s,v.h);g.clip();g.fillStyle=f;g.fillRect(x-1.1*v.s,y-1.1*v.s,2.2*v.s,2.2*v.s);g.restore();
+    g.fillStyle="#c98a52";g.beginPath();g.moveTo(v.X(q*(r-.3)),y-.1*v.s);g.lineTo(v.X(q*(r+1.0)),y-.2*v.s);g.lineTo(v.X(q*(r+1.0)),y+.2*v.s);g.lineTo(v.X(q*(r-.3)),y+.1*v.s);g.closePath();g.fill()}}
+function gas(g,v,clock){const R=rng(4),n=110;g.save();inner(g,v,0,D.H);g.clip();g.strokeStyle="rgba(205,228,255,.5)";g.lineWidth=1.3;g.lineCap="round";
+  for(let i=0;i<n;i++){const xi=(R()*2-1)*.96,z=D.H*(1-((R()+clock*(.05+.03*R()))%1)),a=.3;
+    g.beginPath();g.moveTo(v.X(xi*radius(z)),v.Y(z));g.lineTo(v.X(xi*radius(z-a)),v.Y(z-a));g.stroke()}
+  g.restore()}
+const cut=(c,xi=1)=>Math.min(curve(c,xi),D.H);
+function labels(g,v){
+  text(g,"m",36,v.Y(0)-16,{c:INK2,a:"right",z:11.5});
+  for(let z=0;z<=D.H;z+=5){text(g,String(z),36,v.Y(z),{c:INK2,a:"right",z:11.5});g.fillStyle="#6b7583";g.fillRect(39,v.Y(z)-.5,5,1)}
+  const lx=v.X(RMAX)+.95*v.s+14,min=30,items=[];
+  const short=["Charging","Lumpy","Direct red.","Softening","Soft + melt","Molten","Dripping","Tuyeres","Hearth"];let ni=0;
+  const add=(z0,z1,s,c)=>{if(v.narrow)s=short[ni];ni++;if(z1-z0>.03)items.push({z:(z0+z1)/2,z0,z1,s,c})};
+  const d=cut(D.direct),a=cut(D.iso[0]),b=cut(D.iso[1]),c=cut(D.iso[2]),e=cut(D.iso[3]);
+  add(-1.1,0,"Charging bell (schematic)",null);
+  add(0,Math.min(d,a),"Lumpy zone: ore and coke layers\nreduction by gas (CO, H₂)","#9ecae1");
+  add(Math.min(d,a),a,"Lumpy zone: CO₂ used up,\ndirect reduction with coke","#c7e9c0");
+  add(a,b,`Cohesive: softens, from ${D.temps[0].toFixed(0)} K (dashed)`,D.zone_colors[0]);add(b,c,"Cohesive: softens and melts",D.zone_colors[1]);add(c,e,`Cohesive: molten, to ${D.temps[3].toFixed(0)} K (solid line)`,D.zone_colors[2]);
+  add(e,D.H,"Dripping zone: coke only,\niron and slag drip","#fff0b0");
+  add(D.H,D.H+.02+.02,"Tuyeres and raceway","#ffd66e");add(D.H+.5,D.H+HEARTH,"Hearth: slag above hot metal\n(schematic, not modelled)",null);
+  const hh=t=>t.s.includes("\n")?36:20;items.forEach(t=>t.y=v.Y(t.z));
+  for(let i=1;i<items.length;i++){const m=(hh(items[i])+hh(items[i-1]))/2;if(items[i].y<items[i-1].y+m)items[i].y=items[i-1].y+m}
+  let lim=v.h-4;for(let i=items.length-1;i>=0;i--){const m=hh(items[i])/2;if(items[i].y+m>lim)items[i].y=lim-m;lim=items[i].y-m}
+  for(const t of items){const zm=t.z,xw=v.X(radius(Math.max(0,Math.min(zm,D.H)))+.62)+3;
+    if(t.c){g.fillStyle=t.c;g.fillRect(lx-9,t.y-hh(t)/2+3,4,hh(t)-6)}
+    g.strokeStyle="#5a6675";g.lineWidth=1;g.beginPath();g.moveTo(xw,v.Y(zm));g.lineTo(lx-20,v.Y(zm));g.lineTo(lx-12,t.y);g.stroke();
+    text(g,t.s,lx,t.y,{z:12.5})}}
+function lines(g,v){g.save();inner(g,v,0,D.H);g.clip();
+  [[D.iso[0],[6,4]],[D.iso[3],[]]].forEach(([c,dash])=>{g.beginPath();g.setLineDash(dash);g.strokeStyle="#fff";g.lineWidth=1.4;
+    for(let i=0;i<=80;i++){const s=i/40-1,z=curve(c,Math.abs(s));if(z>D.H+1)continue;g.lineTo(v.X(s*radius(z)),v.Y(z))}g.stroke()});
+  g.restore()}
+function pz(){return probe.z===null?D.H*.35:probe.z}
+function drawMain(clock){const g=mg,v=M;g.setTransform(v.dpr,0,0,v.dpr,0,0);g.fillStyle=PAGE;g.fillRect(0,0,v.w,v.h);
+  shell(g,v);top(g,v);hearth(g,v);
+  bed(g,v,mainSkin,time,{z0:0,z1:D.H+HEARTH,heat:$("heat").checked,drop:1.7});
+  if($("gas").checked)gas(g,v,clock);
+  lines(g,v);labels(g,v);
+  if(D.compact)return;
+  const w=Z.w/Z.s,h=Z.h/Z.s,x=v.X(probe.xi*radius(pz())),y=v.Y(pz());
+  g.strokeStyle="#fff";g.lineWidth=1.6;g.strokeRect(x-w/2*v.s,y-h/2*v.s,w*v.s,h*v.s)}
+function drawZoom(){const g=zg,v=Z,r=radius(pz()),half=v.w/v.s/2,x0=Math.max(-r+half,Math.min(r-half,probe.xi*r)),zz=Math.max(v.h/v.s/2,Math.min(D.H-v.h/v.s/2,pz()));
+  v.X=x=>(x-x0)*v.s+v.w/2;v.Y=z=>(z-zz)*v.s+v.h/2;g.setTransform(v.dpr,0,0,v.dpr,0,0);
+  bed(g,v,zoomSkin,time,{z0:zz-1,z1:zz+1,heat:$("heat").checked,drop:3});
+  g.fillStyle="rgba(10,12,16,.72)";g.fillRect(v.w-.2*v.s-58,v.h-26,.2*v.s+50,20);g.fillStyle="#fff";g.fillRect(v.w-.2*v.s-52,v.h-17,.2*v.s,2);text(g,"20 cm",v.w-46,v.h-16,{z:11.5})}
+function where(z,xi){                         // which layer is at this point
+  const t=field("t",z,xi);if(z>curve(D.iso[3],xi))return"Coke with dripping iron and slag";
+  const q=interp(z,ZV,VV)/C.v_charge-time,f=((q%1)+1)%1;let a=0,n="Coke";
+  for(let k=0;k<3;k++){const b=a+D.ore_share[k]*(curve(D.f_ore,xi)+D.f_flux);if(f>=a&&f<b){n=LABEL[D.ore_names[k]];break}a=b}
+  return n+(n!=="Coke"&&z>curve(D.iso[0],xi)?" (cohesive)":"")}
+let lastRead=0;
+function read(now){if(now-lastRead<150)return;lastRead=now;const z=pz(),xi=Math.abs(probe.xi),A=Math.PI*radius(z)**2,cm=v=>(100*v/A).toFixed(0)+" cm";
+  const ore=(curve(D.f_ore,xi)+D.f_flux)*C.v_charge;
+  $("zt").textContent=`Magnified: depth ${z.toFixed(1)} m`;$("rt").textContent=`Model values at ${z.toFixed(1)} m`+(NX>1?`, r/R ${xi.toFixed(2)}`:"");
+  const melted=z>curve(D.iso[3],xi);
+  const rows=[["Material here",where(z,xi)],["Ore layer / coke layer",melted?"no layers (melted)":cm(ore)+" / "+cm(C.v_charge-ore)],["Solid temperature t",field("t",z,xi).toFixed(0)+" K"],["Gas temperature T",field("T",z,xi).toFixed(0)+" K"],
+    ["Reduction degree f_s",field("fs",z,xi).toFixed(2)],["CO / CO₂",(100*field("x",z,xi)).toFixed(1)+" / "+(100*field("y",z,xi)).toFixed(1)+" %"]];
+  const tb=$("read");tb.textContent="";for(const[a,b]of rows){const r=tb.insertRow();r.insertCell().textContent=a;r.insertCell().textContent=b}}
+/* ---------- side panel */
+$("title").textContent=D.name+": ore and coke layers";
+$("subtitle").textContent=`Temperatures and conversion from the ${D.model} model. `+(D.custom_mix?"Ore mix chosen by the user (drawing only).":"Materials per charge from Muchi (1967), Table 1.");
+{const k=$("key"),add=(m,vol)=>{if(!(vol>0))return;const c=document.createElement("canvas");c.width=78;c.height=54;const g=c.getContext("2d");
+    if(m==="flux"){g.fillStyle="#2c1a14";g.fillRect(0,0,78,54);g.fillStyle=BASE.flux[0];for(const[x,y]of[[18,16],[48,14],[33,36],[62,38]]){g.beginPath();for(let i=0;i<6;i++)g.lineTo(x+10*Math.cos(i*1.05+x),y+9*Math.sin(i*1.05+x));g.fill()}}
+    else{g.fillStyle=g.createPattern(tile(m,0,m==="coke"?4.4:9,1),"repeat");g.fillRect(0,0,78,54)}
+    const s=document.createElement("span");s.textContent=LABEL[m];const t=document.createElement("span");t.className="v";t.textContent=(100*vol/C.v_charge).toFixed(1)+" %";k.append(c,s,t)};
+  add("coke",C.v_coke);D.ore_names.forEach(m=>add(m,C.vol[m]));add("flux",C.v_flux)}
+const setPlay=()=>$("play").textContent=playing?"Pause":"Play";setPlay();
+$("play").onclick=()=>{playing=!playing;setPlay();kick()};
+$("heat").onchange=$("gas").onchange=()=>kick();
+$("png").onclick=()=>mc.toBlob(b=>{const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="blast_furnace_layers.png";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)});
+mc.addEventListener("pointermove",e=>{const b=mc.getBoundingClientRect(),z=(e.clientY-b.top)/M.s+ZTOP,x=(e.clientX-b.left-M.cx)/M.s;
+  if(z<0||z>D.H)return;const r=radius(z);if(Math.abs(x)>r)return;probe={z,xi:x/r};lastRead=0;kick()});
+let prev=0,clock=0,queued=false;
+function frame(now){queued=false;const dt=Math.min(.1,(now-prev)/1000);prev=now;if(playing){time+=dt*+$("speed").value;clock+=dt}
+  drawMain(clock);drawZoom();read(now);if(playing)kick()}
+function kick(){if(!queued){queued=true;requestAnimationFrame(frame)}}
+let rw=0;new ResizeObserver(()=>{if(mc.clientWidth!==rw){rw=mc.clientWidth;setup();kick()}}).observe(mc);
+})();
+</script></body></html>
