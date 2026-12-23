@@ -1,8 +1,8 @@
 """Heat balance of a 2D result, stock line to tuyere level (the model domain).
 
 Uses the model's own heat capacities (Eqs. 78-80), heats of reaction and wall loss (Eq. 83); nothing is
-added or fitted. Sensible heats are above 298 K. The hearth, the combustion in the raceway and the heat of
-fusion are outside this balance, because they are outside the model.
+added or fitted. Sensible heats are above 298 K. The hearth and the combustion in the raceway are outside this balance,
+because they are outside the model; so is the heat of fusion, unless the run had ``latent_heat`` on.
 """
 from __future__ import annotations
 
@@ -43,6 +43,12 @@ def heat_balance(case: dict, kin: dict, field: Field2D) -> dict:
     outputs = {"Absorbed by reactions": sum(v for v in absorbed.values() if v > 0),
                "Burden at tuyeres": solid(field["rho_b"][-1] * m.Fs_j, field["t"][-1]) * KCAL_TO_GJ,
                "Top gas": g(tg), "Wall loss": wall}
+    s = field.meta["settings"]
+    if s.get("latent_heat"):
+        lo, hi = s["latent_range"]
+        ore = m.Fs_j * m.cH0_j
+        outputs["Melting of the ore"] = float(case["operation"]["sum_latent"] * np.sum(ore * np.clip((field["t"][-1] - lo) / (hi - lo), 0, 1))
+                                              / np.sum(ore)) * KCAL_TO_GJ
     tin, tout = sum(inputs.values()), sum(outputs.values())
     return dict(inputs=inputs, outputs=outputs, reactions={REACTIONS[k]: v for k, v in absorbed.items()},
                 total_in=tin, total_out=tout, closure=tout / tin, wall_share=wall / tin)

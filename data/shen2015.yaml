@@ -1,0 +1,57 @@
+# Y. Shen, B. Guo, S. Chew, P. Austin and A. Yu, "Three-Dimensional Modeling of Flow and Thermochemical Behavior in a Blast
+# Furnace", Metall. Mater. Trans. B 46 (2015) 432-448. Used by bfmodel/shen2015.py. `# ASSUMED` = not printed in the paper.
+
+furnace:                      # diameters printed (Sec. II-E); heights read from Figs. 13, 15 and 16 (25 m = whole height)
+  D0: 6.4                     # throat
+  Db: 8.8                     # belly (the drawings show about 8.5)
+  D1: 7.2                     # hearth
+  z_shaft: 1.85               # depth below the burden surface where the shaft begins [m]
+  z_belly: 14.75
+  z_bosh: 18.95
+  z_hearth: 22.95
+  z_tuyere: 24.0              # the 2D model ends here; the journal's ends at the liquid surface, 25 m
+  H: 25.0
+
+operation:                    # Table VI
+  gas_volume: 1511.0          # gas at the tuyeres [Nm3/t hot metal]
+  CO_in: 0.3495               # mole fraction, rest N2
+  T_gas_in: 2313.0            # [K]
+  p_top: 2.0                  # [atm]
+  solid_rate: 1.22            # burden [kg/m2 s] at the furnace top
+  ore: 1.64                   # [t/t hot metal]
+  coke: 0.5023                # [t/t hot metal]
+  Fe2O3: 0.656                # mass fraction in the ore
+  FeO: 0.157
+  slag: 0.377                 # [t/t hot metal]
+  T_solid_in: 473.0           # [K], lowest value of the scale of Fig. 13; not printed as a condition    # ASSUMED
+  heat_of_fusion: 131.9       # iron and slag [kcal/kg hot metal]: Muchi (1967), Table 2, furnace A, 19.23e6 kcal/h for 145.8 t/h      # ASSUMED
+
+burden:                       # Fig. 4, straight lines from the centre to the wall
+  ore_volume_ratio: [0.4, 0.8]    # ore / (ore + coke)
+  d_ore: 0.03                     # [m]
+  d_coke: [0.06, 0.03]            # [m]
+  rho_coke: 1000.0            # [kg/m3] sets the bed volume only; the mass flows are those of Table VI             # ASSUMED
+  void_cohesive_factor: 0.2   # ore void at the lower edge of the cohesive zone / at the top: Dong et al. (2010), ref. 27 of the paper
+
+raceway_depth: 1.0            # [m], cavity of 1.0 m diameter in front of the tuyere (Sec. II-E)
+heat_exchange: {factor: 0.2, Re_factor: 9.0, factor_hot: 0.02, t_range: [1473.0, 1673.0]}   # Table III and Sec. II-B
+wall_loss_factor: 0.0         # 1 = Muchi (1967) Eq. 83; the paper gives no heat loss at the wall                    # ASSUMED
+grid: {nr: 10, dz: 0.2}
+
+kinetics:                     # solution loss follows its rate equation, as in the paper (its own constants, Hatano et al. 1980, are not printed)
+  R2: {k2: {A: 2.99e13}}      # Yagi & Muchi, Trans. ISIJ 10 (1970) 392, Eq. (4)                                    # ASSUMED instead of Hatano
+model2d:
+  t_solution_loss: 9999.0     # no switch: coke does not gasify all CO2 at once above a temperature
+  melt_window: 60.0           # [K] numerical width of the change from solid to molten ore
+  latent_heat: true           # heat of fusion between 1473 and 1673 K (Table IV: melting goes linearly between two temperatures)
+
+settings:                     # page Validation: name -> changes to the blocks above
+  journal: {label: "Settings of this journal"}
+  simulator:                  # the furnace and charge of the journal with the equations the simulator uses by default (Muchi 1967)
+    label: "Current settings of the simulator"
+    raceway_depth: null
+    wall_loss_factor: 1.0
+    heat_exchange: {factor: 1.0, Re_factor: 1.0, factor_hot: null}
+    kinetics: {R2: {k2: {A: 2.99e3}}}
+    case: {options: {pressure_in_concentration: false, pressure_in_diffusivity: false}}
+    model2d: {t_solution_loss: 1273.0, melt_window: 20.0, latent_heat: false, gas_flow: mixed}

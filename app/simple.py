@@ -7,9 +7,10 @@ import math
 import pandas as pd
 import streamlit as st
 
+import furnace3d as f3
 import furnacefig as ff
 from bfmodel import available_furnaces, load_case, simulate, simulate2d
-from bfmodel.config import display_name
+from bfmodel.config import deep_merge, display_name
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import heat_balance
 from bfmodel.layers import build_html, payload
@@ -17,6 +18,7 @@ from bfmodel.massbalance import basicity
 from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides, predicted_balance
 from bfmodel.plotmass import sankey_figure
 from bfmodel.raceway import summary as raceway_summary
+from bfmodel.shen2015 import simulator_options
 from bfmodel.validation import load_paper_points
 from bfmodel.zones2d import zones
 
@@ -36,9 +38,9 @@ st.markdown("""<style>
 
 
 @st.cache_data(show_spinner=False, max_entries=40)
-def solve(furnace: str, overrides: str, settings: str, _start=None):
+def solve(furnace: str, overrides: str, settings: str, kinetics: str = "{}", _start=None):
     """2D run. Always started from the furnace file's own case, so a result does not depend on what was shown before."""
-    args = (furnace, json.loads(overrides), None, json.loads(settings))
+    args = (furnace, json.loads(overrides), json.loads(kinetics), json.loads(settings))
     f = simulate2d(*args, init=_start)
     if _start is not None and not f.meta["converged"] and not all(
             math.isfinite(v) for v in f.meta["top_gas"].values()):
@@ -78,6 +80,12 @@ with left, st.container(border=True, height=760, key="p_in"):
             del st.session_state[k]
     case0, _ = load_case(furnace)
     base = default_inputs(case0)
+    ek = pre + "eq"
+    st.session_state.setdefault(ek, "Muchi (1967)")
+    shen = st.segmented_control("Equations", ["Muchi (1967)", "Shen et al. (2015)"], key=ek, required=True, help=(
+        "**Muchi (1967)**: the start setting; fits the profiles of that journal best.\n\n**Shen et al. (2015)**: the settings of the "
+        "2D validation against that journal: gas flow through ore and coke layers and a raceway, slower heat transfer, "
+        "coke gasification by its rate equation, reaction rates that depend on pressure, and heat for melting the ore.")) != "Muchi (1967)"
 
     def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None):
         """Number box; returns the exact file value until the user changes the (rounded) number shown."""
@@ -154,6 +162,10 @@ if race:
     settings["raceway_depth"] = 1.35
 if layered:
     settings.update(gas_flow="layers", layer_angles=angles)
+kin_over = {}
+if shen:
+    eq_over, kin_over, eq_set = simulator_options(case0)
+    settings = {**eq_set, **settings}
 error = None
 try:
     over = model_overrides(case0, inp)
@@ -167,10 +179,12 @@ try:
         if abs(v - v0) > 1e-6:
             over.setdefault(block, {})[key] = v
     is_base = not over and not settings
+    if shen:
+        over = deep_merge(over, eq_over)
     over_s, set_s = json.dumps(over, sort_keys=True), json.dumps(settings, sort_keys=True)
     with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
         f0 = solve(furnace, "{}", "{}")
-        f = f0 if is_base else solve(furnace, over_s, set_s, _start=f0)
+        f = f0 if is_base else solve(furnace, over_s, set_s, json.dumps(kin_over), _start=f0)
     if not all(math.isfinite(v) for v in f.meta["top_gas"].values()):
         raise ValueError("the calculation did not find a stable furnace state")
 except Exception as exc:  # noqa: BLE001  (any failure of the solver is shown, not raised)
@@ -180,7 +194,7 @@ if error:
         st.error(f"These inputs cannot be calculated: {error}. Change them, or press Reset.")
     st.stop()
 
-case, kin = load_case(furnace, over)
+case, kin = load_case(furnace, over, kin_over)
 bal, bal0 = predicted_balance(case0, inp), predicted_balance(case0, base)
 stream = lambda b, n: next(s.mass for s in b.streams if s.name == n)     # noqa: E731
 tg, mean, mk = f.meta["top_gas"], f.mean_profile(), ff.marks(f)
@@ -188,10 +202,17 @@ charge = sum(inp[k] for k in (*ORES, "coke", "limestone"))
 
 # ----------------------------------------------------------------------------- 2. furnace
 with mid, st.container(border=True, height=760, key="p_mid"):
-    views = ["Layers", *ff.VIEWS, "Zones"]
-    st.session_state.setdefault("in_view", "Gas temp.")
+    views = ["Layers", *f3.VIEWS, "Zones"]
+    st.session_state.setdefault("in_view", "Solid temp.")
     view = st.segmented_control("View", views, key="in_view", label_visibility="collapsed", required=True)
-    if view == "Layers":
+    st.session_state.setdefault("in_flat", False)
+    solid = view in f3.VIEWS and not (view in ff.VIEWS and st.toggle("Flat section with values", key="in_flat"))
+    if solid:
+        st.plotly_chart(f3.furnace(f, view, height=600), width="stretch", theme=None, config=CONFIG, key="furnace3d")
+        st.caption("Drag to turn, point to read the values. Grey surfaces: start (1200 °C) and end (1400 °C) of the cohesive zone.",
+                   help="Layout of Shen et al., Metall. Mater. Trans. B 46 (2015) 432, Figs. 13-17. The 2D model is the same all around "
+                        "the axis; the picture is its result turned about the axis. The part below the tuyeres is not calculated.")
+    elif view == "Layers":
         st.iframe(build_html(payload(case, f), compact=600), height=650)
         st.caption("Layer heights follow the charge. " + (
                        "The model calculates with layers too, but sloping ones; the drawing shows them flat. " if layered else
@@ -311,6 +332,6 @@ with right, st.container(border=True, height=760, key="p_out"):
         st.dataframe(pd.DataFrame([{"Reaction": k, "Heat absorbed [GJ/h]": round(v, 1)}
                                    for k, v in hb["reactions"].items()]), hide_index=True, width="stretch")
         st.caption("Between stock line and tuyere level, above 25 °C. Negative: the reaction releases heat. Combustion at "
-                   "the tuyeres, the hearth and the heat of fusion are outside the model.")
+                   "the tuyeres and the hearth are outside the model" + ("." if shen else ", and so is the heat of fusion."))
     st.download_button("Download 2D results (CSV)", lambda: f.to_frame().to_csv(index=False).encode(),
                        "field_2d.csv", key="dl")

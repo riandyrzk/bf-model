@@ -1,4 +1,5 @@
-"""Page "Validation": the model against Muchi (1967), Yagi & Muchi (1970) and Yagi, Takeda & Omori (1982), variable by variable."""
+"""Page "Validation": the model against Muchi (1967), Yagi & Muchi (1970), Yagi, Takeda & Omori (1982) and
+Shen et al. (2015), variable by variable."""
 from __future__ import annotations
 
 import json
@@ -10,6 +11,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 import figure6
+import shen2015view
 from bfmodel import simulate, simulate2d
 from bfmodel import yagi1970 as yg
 from bfmodel import yagi1970b as yb
@@ -327,7 +329,8 @@ def yagi_1982() -> None:
 
 st.markdown("#### Validation against the journal")
 PAGES = {"Muchi (1967)": muchi_1967, "Yagi & Muchi (1970)": yagi_1970,
-         "Yagi & Muchi (1970), productivity": yagi_1970_productivity, "Yagi et al. (1982), 2D": yagi_1982}
+         "Yagi & Muchi (1970), productivity": yagi_1970_productivity, "Yagi et al. (1982), 2D": yagi_1982,
+         "Shen et al. (2015), 2D": shen2015view.page}
 paper = st.segmented_control("Journal", list(PAGES), default="Muchi (1967)", required=True, key="val_paper",
                              label_visibility="collapsed")
 PAGES[paper]()
