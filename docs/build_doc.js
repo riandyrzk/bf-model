@@ -451,6 +451,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["4", "Wall loss Eq. 83 for other shapes: D_b = largest diameter, D₁ = diameter at the tuyeres", "6.1"],
   ["5", "Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (Yu et al. keep productivity fixed)", "2.2"],
   ["6", "Tuyere zone: fixed coke temperature and η, corrected Eq. 91, borrowed coal analysis, complete burnout (added 23 Dec 2026)", "6.7"],
+  ["7", "Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses (added 23 Dec 2026)", "6.8"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -463,7 +464,7 @@ c.push(table(["#", "Assumption", "Why"], [
   ["6", "Top gas is the dry analysis of Table 4; the H balance uses H₂ only", "No H₂O given; explains H at 88% for D"],
   ["7", "Charge moisture and coke volatiles are not included", "Not given in the paper"],
   ["8", "B.F. (D): F_b 2837 (Table 2) instead of 1413, V_b 35.5 (Tables 1–2) instead of 15.3, silica 1311 kg/h added (Table 1)", "Table 3 values close neither N₂ nor H; silica is charged per Table 1"],
-  ["9", "Computed mode: no FeO in the slag; hot metal analysis and dust stay as in Tables 1, 3, 5 when inputs change", "One operating point in the paper; editable in the app"],
+  ["9", "Computed mode of the tab on page Details: no FeO in the slag; hot metal analysis and dust stay as in Tables 1, 3, 5 when inputs change", "One operating point in the paper; editable in the app"],
   ["10", "Computed mode: unanalysed part of the charge goes to the slag as 'not analysed'; H leaves as H₂ unless η_H2 > 0", "Mostly coke ash; Table 4 is a dry analysis"],
   ["11", "Mass balance on the page Details: PCI has no default analysis, the user types it (page Model: Section 6.7)", "No PCI in the paper"],
   ["12", "Dolomite default is pure CaMg(CO₃)₂ (CaO 30.4%, MgO 21.9%); flux CaO and MgO charged as carbonates", "The paper charges no dolomite; stoichiometry"],
@@ -477,7 +478,8 @@ c.push(table(["Item", "Value", "Reason"], [
   ["Pellet bulk density", "2.0 t/m³ (Table 1, A: 0.20 t / 0.10 m³), also for D", "D charges no pellet. From a very small amount: replace with plant data"],
   ["Sinter, lump ore and pellet", "same analysis and same mean particle size; a new mix changes only the bed volume", "One ore analysis in Table 5; the effect of pellet size and reducibility is therefore **not** calculated"],
   ["Particle size dp, N", "N follows the ore share of the bed; dp by the Sauter mean of ore, coke and limestone", "As in the 2D model for a radial burden"],
-  ["Mn ore, silica, scrap, dust, hot metal analysis", "as in the file", "Not on the page"],
+  ["Mn ore, silica, scrap, dust", "as in the file", "Not on the page"],
+  ["Hot metal analysis", "the file's analysis for the inputs of the 1D and 2D models; the results shown on the page use Section 6.8", "Keeps the furnace calculation as validated; the effect on slag rate and top gas is small"],
   ["Slag rate Ws, top gas x0, y0, w0", "file's value + change in the element balance (Section 6.5, computed mode)", "Starting values of the 1D run and hydrogen input of the 2D run"],
   ["Limestone 0", "0.1% of the file's rate in the models", "They divide by its concentration"],
   ["Coke rate", "the 2D model burns coke by blast and reactions, not by t/h charged; the page warns when the two differ by more than 5% from the ratio of the paper's case (A 1.00, D 1.05)", "No feedback of the carbon balance on the furnace"],
@@ -496,11 +498,42 @@ c.push(table(["Item", "Value", "Reason"], [
   ["Coal analysis (dry)", "C 80.6, H 4.1, O 4.6, N 2.2, ash 8.2%, HHV 32.3 MJ/kg", "SSAB BF 4: Kesavan et al., ~Materials~ 18 (2025) 3061. **Replace with plant data** (raceway: coal:). Taken as dry"],
   ["Heat to break down the coal", "from analysis and HHV (Hess), no separate assumption", ""],
   ["Coal and oil", "burn completely at the tuyeres, enter at 298 K; ash and its heat neglected in the flame temperature", "Real burnout is lower (73–79% at the raceway outlet: Zhou et al., ~ISIJ Int.~ 57 (2017) 279), so high coal rates are too favourable"],
-  ["Coal ash", "goes to the slag as \"not analysed\"; no effect on basicity", "No ash analysis"],
+  ["Coal ash", "in the slag shown on the page: SiO₂ and Al₂O₃ by Section 6.8, the rest \"not analysed\"", "No ash analysis of this coal"],
   ["Added oxygen", "percentage points above 21%; the dry blast includes it", "Total blast stays the same, nitrogen falls"],
 ], [2100, 3500, 3426]));
 c.push(gap());
 c.push(P("Effect on the flame temperature of the base case: +100 °C blast +70 K; +1% O₂ about +44 K; +10 g/Nm³ moisture −48 K; +10 kg/t coal about −13 K. Check with a published case with 200 kg/t coal (Bailera et al., ISIJ Int. 62 (2022) 2454, Table 4): 2214 °C here, 2117 °C in the reference data, 2405 °C in their own model. The page warns outside 2000–2300 °C, the usual range (Bailera et al., Open Research Europe (2021), doi:10.12688/openreseurope.14275.1)."));
+c.push(H2("6.8 Hot metal and slag composition (page Model only, added 23 Dec 2026)"));
+c.push(P("bfmodel/composition.py calculates C, Si, Mn, P and S of the hot metal and the oxides and basicity of the slag from the inputs. A published relation gives the change of each element from the measured operating point of the furnace file, so the start values return exactly the hot metal of Table 1. That agreement is by construction, not a validation. The slag is not fitted: it is what remains of the charge. The 1D and 2D models and all validation results do not use this and are unchanged."));
+c.push(table(["Item", "Method", "Source or reason"], [
+  ["Hot metal temperature", "Table 1 (A 1450 °C, D 1377 °C) + change of the mean gas temperature at the tuyeres (Section 6.7), or a measured value", "**ASSUMED** that both change by the same number of degrees; a change of ore or coke alone does not change it"],
+  ["Si", "silica reduced by coke, first order, rate constant k₈, melt temperature linear from 1673 K to the tuyere level; f_Si = 1 − exp(−order), order ∝ mean k₈ / slag rate", "Yagi & Muchi (1970), Eqs. 3–4. Level from Table 1 (f_Si A 0.117, D 0.106). No effect of basicity on the rate"],
+  ["Melt at tuyere level", "hot metal temperature + 99 K", "1822 K (Yagi & Muchi 1970, Fig. 1) − 1723 K (Table 1), furnace A; used for D too"],
+  ["C", "Table 1 + change of saturation: 1.34 + 2.54×10⁻³ T(°C) − 0.30 Si + 0.04 Mn − 0.35 P − 0.54 S", "Gao et al., ~Processes~ 14 (2026) 1754, Eq. 6. At Table 1: A 4.79% (measured 4.59), D 4.59% (measured 4.78)"],
+  ["S", "L_S = (%S)/[%S]; log L_S = log C_S − 935/T + 1.375 + log f_S − log a_O; level from Table 1 (A 26, D 28)", "Andersson et al., ~ISIJ Int.~ 39 (1999) 1140, Eq. 13; a_O fixed by carbon saturation, taken as constant"],
+  ["Sulphide capacity", "log C_S = −6.08 + 4.49/Λ + (15893 − 15864/Λ)/T; Λ = optical basicity", "Zhang, Chou & Pal, ~ISIJ Int.~ 53 (2013) 761, Eq. 10, Table 2"],
+  ["f_S", "0.113 C + 0.063 Si − 0.026 Mn (log f_S)", "Slović et al., ~Mater. Tehnol.~ 46 (2012) 683"],
+  ["Mn", "constant share of the charged Mn: A 73%, D 83%", "From Table 1. **ASSUMED** independent of temperature and basicity"],
+  ["P", "all of the charged P goes to the metal", "**ASSUMED**; usual for blast furnaces"],
+  ["S and P in the charge", "all S from the coke (A 0.80%, D 0.60%), all P from the ore (A 0.116%, D 0.077%)", "Not analysed in the paper; values that meet Table 1. For A the sulphur of the oil is counted as coke sulphur. S in top gas and dust neglected"],
+  ["Al₂O₃ of the coke ash", "0.479 × SiO₂ of the coke", "Not in Table 5. Mean of three cokes: Xing et al., ~ISIJ Int.~ 56 (2016) 786, Table 1"],
+  ["Coal ash (PCI)", "SiO₂ 54.5%, Al₂O₃ 26.2% of the ash; S as in the coke", "**ASSUMED**, the coke ash of Xing et al.; replace with plant data (hearth: block)"],
+], [1700, 3900, 3426]));
+c.push(gap());
+c.push(P("Slag of the start values against Table 1, model / measured, scaled to CaO + MgO + SiO₂ + Al₂O₃ = 100% (nothing fitted):"));
+c.push(table(["", "CaO", "MgO", "SiO₂", "Al₂O₃", "CaO/SiO₂"], [
+  ["A", "43.3 / 42.4", "5.6 / 4.6", "34.9 / 36.0", "16.3 / 17.1", "1.24 / 1.18"],
+  ["D", "40.8 / 43.9", "7.3 / 6.4", "38.8 / 35.2", "13.2 / 14.6", "1.05 / 1.25"],
+], [1026, 1600, 1600, 1600, 1600, 1600]));
+c.push(gap());
+c.push(P("Test of the trends: furnace D predicted from the measured point of A (own temperature, own S and P input), mass %:"));
+c.push(table(["", "C", "Si", "Mn", "P", "S"], [
+  ["D, predicted from A", "4.43", "0.55", "0.89", "0.12", "0.063"],
+  ["D, measured", "4.78", "0.76", "1.00", "0.12", "0.028"],
+], [2526, 1300, 1300, 1300, 1300, 1300]));
+c.push(gap());
+c.push(P("C and Mn are within about 10%, Si is 27% too low and S more than twice too high. D makes more Si at a 73 °C lower temperature, which a relation that depends on temperature alone cannot give. P agrees because its input comes from the same measurement. Use Si and S for the direction of a change, not as exact values, until plant data are available. In the start case (A), +100 °C hot blast raises the hot metal by 44 °C, Si 0.58 → 0.75%, S 0.038 → 0.027%, CaO/SiO₂ 1.24 → 1.29; without limestone CaO/SiO₂ is 0.82 and S 0.089%."));
+c.push(...figure("app_hot_metal_slag.png", "Figure H1. Page Model, tab Metal and slag: hot blast raised from 1093 to 1150 °C.", 6.3));
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
 c.push(P("bfmodel/model2d.py uses the same rates, heats of reaction, gas–solid heat transfer (Eq. 81) and Ergun law (Eq. 74) as the 1D model, on rows of 0.2 m and 8 radial columns. Gas flows up in r and z along the pressure field of the vector Ergun law and takes the more permeable path; species are marched cell by cell with molar flows, so N₂, C, H and O are conserved exactly, and the water-gas shift is held at equilibrium in each cell. Solids descend in plug flow (one stream tube per column) and the ore/coke ratio can vary with radius. Gas and solid energy are solved together, with the wall loss at the outer ring."));
@@ -783,15 +816,15 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.",
   "**Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.",
   "**Cohesive zone physics**: it is now displayed (1473–1673 K, Yu et al. 2022) and, with the layered gas flow, has its own flow resistance. Left: softening–melting of ore layers, coke slits, extra pressure drop.",
-  "**Raceway / tuyere zone**: Eqs. 91–92 are in since Dec 23, 2026 (Section 6.7). Left: coke temperature from the overall heat balance (Eq. 90), eta from the raceway size, coal burnout against PCI rate, coal ash in the slag.",
+  "**Raceway / tuyere zone**: Eqs. 91–92 are in since Dec 23, 2026 (Section 6.7). Left: coke temperature from the overall heat balance (Eq. 90), eta from the raceway size, coal burnout against PCI rate.",
   "**Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (layered_voids); the softening of ore layers in the CZ (cz_softening) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).",
   "**Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
   "**Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.",
-  "**Decide the six assumptions in Section 6.4.**",
+  "**Decide the seven assumptions in Section 6.4.**",
   "**Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H₂O** so that the minor elements and H close (needs plant data).",
   "**Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
-  "**Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.",
-  "**Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al₂O₃, Fe₂O₃, CaO, SiO₂ of coke ash of that era) to replace the unanalysed part; check D slag rate (observed 42.9 vs calculated 48.8 t/h).",
+  "**Hot metal and slag**: composition is in since Dec 23, 2026 (Section 6.8). Left: Si and S against plant data (the test on furnace D is weak), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.",
+  "**Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al₂O₃, Fe₂O₃, CaO, SiO₂ of coke ash of that era) to replace the unanalysed part (Al₂O₃ of the coke ash is in, Section 6.8; it does not change CaO/SiO₂); check D slag rate (observed 42.9 vs calculated 48.8 t/h).",
   "**Zone below the melting level (1970 cases)**: overheating mostly solved Dec 23, 2026 (coke surface). Left: about 300 K at the tuyeres for A (0.30), ore reduction too low at the melting level, liquid surface of the droplets (Mada's equation, as in Hashimoto et al. 2019), and whether the thesis furnace should use the coke surface too.",
   "**Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. The productivity paper (1970, p. 392) prints the actual pressure, with diffusivities about  1/P'; without it top pressure has no effect on production. Decide which form the thesis furnace should use.",
   "**Tuyere level**: end the model at the tuyeres of Fig. 5 (25.25 m A, 26.05 m D) instead of the bottom of the bosh, and recalibrate.",
@@ -806,7 +839,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
 c.push(H1("14. How to reproduce"));
 c.push(P("From the repository folder (see README.md):"));
 c.push(B("python scripts/run_mass_balance.py A (or D, --observed, --computed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
-c.push(B("streamlit run app/streamlit_app.py — page Model: inputs in t/h, 2D furnace and results on one screen (Sections 6.6 and 6.7); page Validation: model against the five papers; page Details: all sliders and the reaction checks R1–R7."));
+c.push(B("streamlit run app/streamlit_app.py — page Model: inputs in t/h, 2D furnace and results on one screen (Sections 6.6 to 6.8); page Validation: model against the five papers; page Details: all sliders and the reaction checks R1–R7."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
 c.push(B("python scripts/run_case_2d.py A (or D) — 2D model: CSV per cell, maps and profiles in results/; in the app, tab 2D model (r, z)."));

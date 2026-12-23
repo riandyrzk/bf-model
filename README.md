@@ -81,6 +81,7 @@ bfmodel/heatbalance.py   heat balance of a 2D result
 bfmodel/raceway.py       tuyere zone: hot blast, oxygen, coal -> flame temperature and gas
 scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
+bfmodel/composition.py   hot metal (C, Si, Mn, P, S) and slag composition, temperature, basicity
 bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
 app/tabmass.py           app tab Mass balance
 bfmodel/layers.py        layer view of ore and coke (display only); page template in bfmodel/assets/
@@ -312,7 +313,8 @@ With the furnace file's own inputs nothing is scaled: the page shows exactly the
 | Pellet bulk density | 2.0 t/m3 (Table 1, A: 0.20 t / 0.10 m3), also for D | D charges no pellet. From a very small amount: replace with plant data |
 | Sinter, lump ore and pellet | same analysis and same mean particle size; a new mix changes only the bed volume | One ore analysis in Table 5; the effect of pellet size and reducibility is therefore **not** calculated |
 | Particle size dp, N | N follows the ore share of the bed; dp by the Sauter mean of ore, coke and limestone | As in the 2D model for a radial burden |
-| Mn ore, silica, scrap, dust, hot metal analysis | as in the file | Not on the page |
+| Mn ore, silica, scrap, dust | as in the file | Not on the page |
+| Hot metal analysis | file's analysis for the inputs of the 1D and 2D models; the results shown on the page use list 3g | Keeps the furnace calculation as validated; the effect on slag rate and top gas is small |
 | Slag rate Ws, top gas x0, y0, w0 | file's value + change in the element balance (list 7, computed mode) | Starting values of the 1D run and hydrogen input of the 2D run |
 | Limestone 0 | 0.1 % of the file's rate in the models | They divide by its concentration |
 | Coke rate | the 2D model burns coke by blast and reactions, not by t/h charged; the page warns when the two differ by more than 5 % from the ratio of the paper's case (A 1.00, D 1.05) | No feedback of the carbon balance on the furnace |
@@ -333,12 +335,54 @@ temperature at tuyere level is T_m = (1 - eta) T_t + eta t_c. The 1D and 2D mode
 | Coal analysis (dry) | C 80.6, H 4.1, O 4.6, N 2.2, ash 8.2 %, HHV 32.3 MJ/kg | SSAB BF 4: Kesavan et al., *Materials* 18 (2025) 3061. **Replace with plant data** (`raceway: coal:`). Taken as dry |
 | Heat to break down the coal | from analysis and HHV (Hess), no separate assumption | |
 | Coal and oil | burn completely at the tuyeres, enter at 298 K; ash and its heat neglected in the flame temperature | Real burnout is lower (73-79 % at the raceway outlet: Zhou et al., *ISIJ Int.* 57 (2017) 279), so high coal rates are too favourable |
-| Coal ash | goes to the slag as "not analysed"; no effect on basicity | No ash analysis |
+| Coal ash | in the slag shown on the page: SiO2 and Al2O3 by list 3g, the rest "not analysed" | No ash analysis of this coal |
 | Added oxygen | percentage points above 21 %; the dry blast includes it | Total blast stays the same, nitrogen falls |
 
 Effect on the flame temperature of the base case: +100 C blast +70 K, +1 % O2 about +44 K, +10 g/Nm3 moisture -48 K, +10 kg/t coal about -13 K. Check with a
 published case with 200 kg/t coal (Bailera et al., *ISIJ Int.* 62 (2022) 2454, Table 4): 2214 C here, 2117 C in the reference data, 2405 C in their own model
 (coke at 1200 C). The page warns outside 2000-2300 C, the usual range (Bailera et al., *Open Research Europe* (2021), doi:10.12688/openreseurope.14275.1).
+
+**3g. Hot metal and slag composition (`bfmodel/composition.py`, page Model only, Dec 23, 2026)**
+
+The hot metal analysis now follows from the inputs (before: fixed). A published relation gives the *change* of each element from the measured operating
+point of the furnace file, so the start values return exactly the hot metal of Muchi (1967), Table 1. **That agreement is by construction, not a validation.**
+The slag is not fitted: it is what remains of the charge. The 1D and 2D models and all validation results do not use this and are unchanged.
+
+| Item | Method | Source or reason |
+|---|---|---|
+| Hot metal temperature | Table 1 (A 1450 C, D 1377 C) + change of the mean gas temperature at the tuyeres (list 3f), or a value typed by the user | **ASSUMED** that both change by the same number of degrees. A change of ore or coke alone does not change it |
+| Si | silica reduced by coke, first order in silica, rate constant k8, melt temperature linear from 1673 K to the tuyere level; f_Si = 1 - exp(-order), order ~ mean k8 / slag rate | Yagi & Muchi (1970), Eqs. (3)-(4). Level fixed by Table 1 (f_Si A 0.117, D 0.106). No effect of basicity on the rate |
+| Melt at the tuyere level | hot metal temperature + 99 K | 1822 K (Yagi & Muchi 1970, Fig. 1) - 1723 K (Table 1), furnace A; used for D too |
+| C | Table 1 + change of the saturation: 1.34 + 2.54e-3 T(C) - 0.30 Si + 0.04 Mn - 0.35 P - 0.54 S | Gao et al., *Processes* 14 (2026) 1754, Eq. (6). At Table 1 the formula gives 4.79 % (A, measured 4.59) and 4.59 % (D, measured 4.78) |
+| S | charged S shared by L_S = (%S)/[%S]; log L_S = log C_S - 935/T + 1.375 + log f_S - log a_O; level from Table 1 (L_S A 26, D 28) | Andersson et al., *ISIJ Int.* 39 (1999) 1140, Eq. (13). a_O is fixed by carbon saturation and taken as constant |
+| Sulphide capacity | log C_S = -6.08 + 4.49/L + (15893 - 15864/L)/T, L = optical basicity | Zhang, Chou & Pal, *ISIJ Int.* 53 (2013) 761, Eq. (10), Table 2 |
+| f_S | 0.113 C + 0.063 Si - 0.026 Mn | Slovic et al., *Mater. Tehnol.* 46 (2012) 683 |
+| Mn | constant share of the charged Mn goes to the metal: A 73 %, D 83 % | From Table 1. **ASSUMED** independent of temperature and basicity |
+| P | all of the charged P goes to the metal | **ASSUMED**; usual for blast furnaces, the slag analysis lists no P |
+| S and P in the charge | all S assigned to the coke (A 0.80 %, D 0.60 %), all P to the ore (A 0.116 %, D 0.077 %), so that hot metal and slag of Table 1 are met | Not analysed in the paper. For A the oil's sulphur is therefore counted as coke sulphur. S in the top gas and dust neglected |
+| Al2O3 of the coke ash | 0.479 x SiO2 of the coke | Table 5 gives no Al2O3 of coke. Mean of three cokes: Xing et al., *ISIJ Int.* 56 (2016) 786, Table 1 |
+| Coal ash (PCI) | SiO2 54.5 %, Al2O3 26.2 % of the ash; S as in the coke | **ASSUMED**, the coke ash of Xing et al.: replace with plant data (`hearth:` block) |
+| Fe in the slag | none | as in list 7, no. 8 |
+
+Slag of the start values against Table 1 (CaO + MgO + SiO2 + Al2O3 = 100 %; nothing fitted):
+
+| | CaO | MgO | SiO2 | Al2O3 | CaO/SiO2 |
+|---|---|---|---|---|---|
+| A, model / measured | 43.3 / 42.4 | 5.6 / 4.6 | 34.9 / 36.0 | 16.3 / 17.1 | 1.24 / 1.18 |
+| D, model / measured | 40.8 / 43.9 | 7.3 / 6.4 | 38.8 / 35.2 | 13.2 / 14.6 | 1.05 / 1.25 |
+
+**Test of the trends.** Furnace D predicted from the measured point of A (own temperature, own S and P input), mass %:
+
+| | C | Si | Mn | P | S |
+|---|---|---|---|---|---|
+| D, predicted from A | 4.43 | 0.55 | 0.89 | 0.12 | 0.063 |
+| D, measured | 4.78 | 0.76 | 1.00 | 0.12 | 0.028 |
+
+C and Mn are within about 10 %, Si is 27 % too low and S more than twice too high. D makes more Si at a 73 C lower temperature, which a relation that depends on
+temperature alone cannot give. P agrees because its input is derived from the same measurement. Use Si and S for the direction of a change, not as exact values, until plant data are available.
+
+Effect in the start case (A): +100 C hot blast raises the hot metal by 44 C, Si 0.58 -> 0.75 %, S 0.038 -> 0.027 %, CaO/SiO2 1.24 -> 1.29.
+Without limestone: CaO/SiO2 0.82, S 0.089 %.
 
 **4. Additions and interpretations of the paper's equations**
 
@@ -379,6 +423,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
 | 5 | Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (they scale production with volume) | Furnace geometry |
 | 6 | Tuyere zone: fixed coke temperature and eta, corrected Eq. 91, borrowed coal analysis, complete burnout | list 3f |
+| 7 | Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses | list 3g |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -463,7 +508,7 @@ fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
 | 6 | Top gas H2O is not in Table 4 (dry analysis); the H balance uses H2 only | paper gives dry gas; explains D H at 88% |
 | 7 | Charge moisture and coke volatiles are not included | not given in the paper |
 | 8 | Computed mode: no FeO in the slag (all Fe not in dust goes to the hot metal) | Table 1 slag analysis has no FeO |
-| 9 | Computed mode: hot metal analysis and dust (rate, analysis) stay as in Tables 1, 3, 5 when inputs change | the paper gives one operating point; change them in the panel if you have data |
+| 9 | Computed mode of the tab on page Details: hot metal analysis and dust (rate, analysis) stay as in Tables 1, 3, 5 when inputs change | the paper gives one operating point; change them in the panel if you have data |
 | 10 | Computed mode: the unanalysed part of the charge (coke ash not analysed, LOI, ...) goes to the slag as "not analysed" | it is mostly ash; keeps the total at 100 % |
 | 11 | Computed mode: H leaves as H2 unless eta_H2 > 0 | Table 4 is a dry analysis |
 | 12 | PCI has no default analysis: the user types it (plant data) | no PCI in the paper |
@@ -784,15 +829,15 @@ The single list of what is still to be done; keep it current together with the a
 2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
 4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) and, with the layered gas flow, has its own flow resistance. Left: softening-melting of ore layers, coke slits, extra pressure drop.
-5. **Raceway / tuyere zone**: Eqs. 91-92 are in since Dec 23, 2026 (list 3f). Left: coke temperature from the overall heat balance (Eq. 90), eta from the raceway size, coal burnout against PCI rate, coal ash in the slag.
+5. **Raceway / tuyere zone**: Eqs. 91-92 are in since Dec 23, 2026 (list 3f). Left: coke temperature from the overall heat balance (Eq. 90), eta from the raceway size, coal burnout against PCI rate.
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the six assumptions in list 6.**
+9. **Decide the seven assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
-12. **Si partition between slag and hot metal** as a function of basicity and temperature (now the hot metal Si is fixed), and a slag viscosity / liquidus check for the chosen basicity.
-13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part; check D slag rate (observed 42.9 vs calculated 48.8 t/h).
+12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Left: Si and S against plant data (the test on furnace D is weak), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.
+13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part (Al2O3 of the coke ash is in since Dec 23, 2026, list 3g; it does not change CaO/SiO2); check D slag rate (observed 42.9 vs calculated 48.8 t/h).
 14. **Zone below the melting level (1970 cases)**: overheating mostly solved Dec 23, 2026 (coke surface). Left: about 300 K at the tuyeres for A (0.30), ore reduction too low at the melting level, liquid surface of the droplets (Mada's equation, as in Hashimoto et al. 2019), and whether the thesis furnace should use the coke surface too.
 15. **Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. The productivity paper (1970, p. 392) prints the actual pressure, with diffusivities ~ 1/P'; without it top pressure has no effect on production. Decide which form the thesis furnace should use.
 16. **Tuyere level**: end the model at the tuyeres of Fig. 5 (25.25 m A, 26.05 m D) instead of the bottom of the bosh, and recalibrate.

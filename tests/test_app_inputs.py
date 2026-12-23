@@ -94,3 +94,15 @@ def test_page_runs_and_reacts():
     assert not at.exception and not at.error
     at.number_input(key="in_A_coke").set_value(30.0).run()
     assert not at.exception and "cannot be calculated" in at.error[0].value
+
+
+def test_page_hot_metal_and_slag():
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=90).run()
+    at.checkbox(key="in_A_ownT").check().run()
+    at.number_input(key="in_A_T_hm").set_value(1500)
+    at.number_input(key="in_A_cokeS").set_value(0.60).run()
+    assert not at.exception and not at.error
+    hm = next(d.value for d in at.dataframe if "Element" in d.value.columns).set_index("Element")
+    assert float(hm.loc["Si", "Calculated"]) > float(hm.loc["Si", "Start"]) == 0.58
+    assert float(hm.loc["S", "Calculated"]) < float(hm.loc["S", "Start"])
