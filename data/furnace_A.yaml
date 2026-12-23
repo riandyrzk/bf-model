@@ -53,6 +53,13 @@ raceway:                  # tuyere zone (bfmodel/raceway.py), used by the page M
   coal:                   # dry, mass fractions; HHV in MJ/kg. Coal of SSAB BF 4 Oxelosund: Kesavan et al., Materials 18 (2025) 3061
     {C: 0.806, H: 0.041, O: 0.046, N: 0.022, ash: 0.082, HHV: 32.3}   # ASSUMED for this furnace: replace with plant data
 
+hearth:                   # hot metal and slag composition (bfmodel/composition.py), used by the page Model; the 1D and 2D models do not use it
+  T_hot_metal: 1723.0     # hot metal temperature at tapping [K] (1450 C), Table 1
+  dT_tuyere: 99.0         # melt at tuyere level minus hot metal at tapping [K]: 1822 K (Yagi & Muchi 1970, Fig. 1) - 1723 K, furnace A
+  coke_ash_Al2O3: 0.479   # Al2O3 / SiO2 of coke ash [-], mean of 3 cokes: Xing et al., ISIJ Int. 56 (2016) 786, Table 1. Table 5 gives no Al2O3 of coke
+  coal_ash: {SiO2: 0.545, Al2O3: 0.262}   # mass fractions of the coal ash  # ASSUMED: the coke ash of Xing et al. (2016); replace with plant data
+  coal_S: null            # S in the coal [mass fraction]; null = same as the coke  # ASSUMED: replace with plant data
+
 burden:
   dp: 2.97e-2             # mean particle diameter [m], Table 2 (Eq. 82)
   d_ore: 2.10e-2          # ore particle diameter for R1 and R5 [m]  # ASSUMED: fitted to Fig. 6, between sinter 1.85 and lump ore 2.18 cm (Table 1; 1.94 together). null = dp

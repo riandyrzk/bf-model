@@ -289,6 +289,7 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
       hot metal  = (Fe in - Fe in dust) / Fe fraction of the hot metal (no FeO in slag)
       slag       = CaO, MgO, Al2O3, TiO2 from Ca, Mg, Al, Ti in - dust;
                    SiO2 and MnO from Si, Mn in - hot metal - dust;
+                   S from S in - hot metal, if the charge analyses contain S;
                    plus the unanalysed part of the solid charge (coke ash, LOI, ...), shown as "not analysed"
       top gas    = C in - hot metal - dust; all N and H; O in - slag - dust.
                    CO/CO2 follow from the C and O balances; H2O = eta_H2 * H.
@@ -325,6 +326,8 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
     for sp, m in slag_ox.items():
         for e in FORMULA[sp]:
             slag_el[e] += m * frac(sp, e)
+    if tot["S"] > 0:            # sulphur analysed in the charge: what is not in the hot metal goes to the slag
+        slag_ox["S"] = slag_el["S"] = max(rest["S"], 0.0)
     slag = sum(slag_ox.values()) + max(unan, 0.0)
     slag_comp = {k: v / slag for k, v in slag_ox.items() if v > 0} if slag > 0 else {}
 
