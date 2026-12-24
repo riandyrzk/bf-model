@@ -9,12 +9,13 @@ import streamlit as st
 
 import furnace3d as f3
 import furnacefig as ff
+import layerfig as lf
 from bfmodel import available_furnaces, load_case, simulate, simulate2d
 from bfmodel.composition import assumed_point, charge_impurities, composition, modern_data
 from bfmodel.config import deep_merge, display_name
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import heat_balance
-from bfmodel.layers import build_html, payload
+from bfmodel.layers import build_html, charge_layers, payload
 from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides
 from bfmodel.plotmass import sankey_figure
 from bfmodel.raceway import summary as raceway_summary
@@ -24,6 +25,7 @@ from bfmodel.zones2d import zones
 
 K0 = 273.15
 CONFIG = {"displayModeBar": False}
+BEDS = ["Mixed", "Sloping layers, averaged", "Every layer"]
 st.markdown("""<style>
 .block-container, [data-testid="stMainBlockContainer"] {padding:3.6rem 1.2rem .5rem; max-width:none}
 .st-key-p_in, .st-key-p_mid, .st-key-p_out {height:calc(100vh - 8.4rem) !important; flex:0 0 auto !important; min-height:520px}
@@ -165,13 +167,16 @@ with left, st.container(border=True, height=760, key="p_in"):
         race = st.checkbox("Gas enters only near the wall (raceway 1.35 m)", key=rk,
                            help="Depth measured at Baosteel No. 3 BF: Wei & Chen, ISIJ Int. 55 (2015) 586. "
                                 "Off: gas enters over the whole section, as in Muchi (1967).")
-        lk = pre + "layers"
-        st.session_state.setdefault(lk, False)
-        layered = st.checkbox("Gas flows through ore and coke layers", key=lk,
-                              help="Layered bed and cohesive zone of Yagi et al., Trans. ISIJ 22 (1982) 884, with the reactions of "
-                                   "Muchi (1967). Voids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. "
-                                   "Best used together with the raceway. Off: one mixed bed, as in Muchi (1967), "
-                                   "which fits that journal better.")
+        lk = pre + "bed"
+        st.session_state.setdefault(lk, BEDS[0])
+        bed = st.selectbox("Ore and coke in the calculation", BEDS, key=lk,
+                           help="**Mixed**: one uniform bed, as in Muchi (1967), which fits that journal best. With the equations of Shen et al. "
+                                "(2015): the average of flat layers, as in that journal.\n\n**Sloping layers, averaged**: Yagi et al., Trans. ISIJ 22 "
+                                "(1982) 884.\n\n**Every layer**: each ore layer and coke layer calculated by itself; thickness from the charge. "
+                                "The cohesive zone forms in the ore layers and gas passes through the coke between them, as in Dong et al., "
+                                "Metall. Mater. Trans. B 41 (2010) 330.\n\nVoids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. Both "
+                                "layer options work best together with the raceway.")
+        layered, explicit = bed == BEDS[1], bed == BEDS[2]
         angles = None
         if layered:
             c = st.columns(2)
@@ -206,6 +211,9 @@ try:
     for block, key, v, v0 in (("top", "t0", t0 + K0, case0["top"]["t0"]), ("top", "p0_gauge", p0, case0["top"]["p0_gauge"])):
         if abs(v - v0) > 1e-6:
             over.setdefault(block, {})[key] = v
+    if explicit:
+        ch = charge_layers(deep_merge(case0, over))
+        settings.update(gas_flow="explicit", dz=0.1, layer_stack=dict(pair_height=round(ch["h_ore"] + ch["h_coke"], 4)))
     is_base = not over and not settings
     if shen:
         over = deep_merge(over, eq_over)
@@ -241,8 +249,12 @@ with mid, st.container(border=True, height=760, key="p_mid"):
                    help="Layout of Shen et al., Metall. Mater. Trans. B 46 (2015) 432, Figs. 13-17. The 2D model is the same all around "
                         "the axis; the picture is its result turned about the axis. The part below the tuyeres is not calculated.")
     elif view == "Layers":
-        st.iframe(build_html(payload(case, f), compact=600), height=650)
-        st.caption("Layer heights follow the charge. " + (
+        if explicit:
+            st.plotly_chart(lf.figure(f, 620), width="stretch", theme=None, config=CONFIG, key="furnace_layers")
+        else:
+            st.iframe(build_html(payload(case, f), compact=600), height=650)
+        st.caption("These are the layers of the calculation, at one moment. Strokes: direction of the gas, the dot is where it comes from."
+                   if explicit else "Layer heights follow the charge. " + (
                        "The model calculates with layers too, but sloping ones; the drawing shows them flat. " if layered else
                        "Layers are a drawing: the model calculates with a mixed bed. ") + "Colours follow the solid temperature.")
     else:

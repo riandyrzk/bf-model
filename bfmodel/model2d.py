@@ -62,6 +62,8 @@ DEFAULTS_2D = dict(
                           # EXPERIMENTAL: strong feedback, may not converge, raises the pressure drop
     gas_flow="mixed",     # "mixed": one bed with the calibrated void (Muchi 1967); "layers": sloping ore and coke layers and a
                           # cohesive zone as in Yagi et al., Trans. ISIJ 22 (1982) 884; bed properties: LAYER_BED
+                          # "explicit": every ore layer and coke layer has its own cells (settings: layer_stack)
+    layer_stack=None,     # {"pair_height": m of one ore + coke pair at the stock line, "phase": 0..1}; gas_flow = "explicit" only
     layer_angles=None,    # {"ore": deg, "coke": deg}: surface angles at the stock line; they set the radial ore share
     layers={},            # changes to LAYER_BED. "layers" replaces layered_voids and cz_softening
     raceway_depth=None,   # m: gas enters only through the annulus R1 - depth .. R1 at tuyere level (raceway);
@@ -82,6 +84,7 @@ LAYER_BED = dict(         # layered gas flow of Yagi, Takeda & Omori (1982)
     # factor 0.785 (after Yamada et al. 1974). Yagi et al. (1982), Table 2, use 0.36 and 0.45 / 0.90: half the pressure drop in the shaft
     void_ore=0.28, void_coke=0.42, phi_coke=0.785,
     void_cohesive=0.10, phi_ore=0.84,                                   # Yagi et al. (1982), Table 2
+    size_cohesive=1.0,               # ore size at the end of the cohesive zone / at the start (Dong et al. 2010: 0.4)
     f_equal=0.50, f_flat=0.83,       # share of the height at which both slopes are equal / the layers are flat (18 and 10 m there)
     t_soft=1473.0,                   # K, start of the cohesive zone (Dong et al. 2010); it ends at t_melt
     relax=0.05)                      # per iteration, for the permeability
@@ -150,8 +153,8 @@ class Furnace2D:
         s.update(case.get("model2d", {}) or {})
         s.update(settings or {})
         self.s = s
-        if s["gas_flow"] not in ("mixed", "layers"):
-            raise ValueError(f'gas_flow must be "mixed" or "layers", not {s["gas_flow"]!r}')
+        if s["gas_flow"] not in ("mixed", "layers", "explicit"):
+            raise ValueError(f'gas_flow must be "mixed", "layers" or "explicit", not {s["gas_flow"]!r}')
         self.m1 = Furnace1D(case, kin)          # shared constants: env, psi, U, top state
         self.geo = ShaftGeometry.from_dict(case["geometry"])
         self.opts = self.m1.opts
@@ -187,6 +190,7 @@ class Furnace2D:
         self._lay = {**LAYER_BED, **s["layers"]}
         self._lay_d = (d_ore, dc_j, phiO * m + phiL)           # sizes and ore-layer share of the bed volume
         self._lay_K = None
+        self.fo_cell = self._stack() if s["gas_flow"] == "explicit" else None
         self.env = []
         for j in range(nr):
             e = dict(self.m1.env)
@@ -327,6 +331,13 @@ class Furnace2D:
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             raw = kv.rates(st["T"], tt, st["fs"], st["fl"], st["x"], st["y"], st["w"], st["v"],
                            st["p"], rho, G, self._env_arrays(), kin, o)
+        if self.fo_cell is not None:
+            # the ore reacts in the ore layers and the coke in the coke layers; where the ore has melted only coke is left, everywhere
+            fo = self._lay_d[2][None, :]
+            ore, coke = self.fo_cell / fo, (1.0 - self.fo_cell) / (1.0 - fo)
+            coke = coke + phi * (1.0 - coke)
+            for k, share in (("R1", ore), ("R5", ore), ("R4", ore), ("R2", coke), ("R6", coke)):
+                raw[k] = raw[k] * share
         done = st["fs"] >= 1.0
         f5 = np.ones_like(phi) if r5_melt else (1.0 - phi)
         out = {
@@ -506,6 +517,25 @@ class Furnace2D:
             raise ValueError("with these layer angles the ore or coke layer vanishes at some radius; bring the two angles closer")
         return share / fo
 
+    def _stack(self) -> np.ndarray:
+        """(nz, nr) ore-layer share of every cell when the layers are followed one by one (gas_flow = "explicit").
+
+        One pair = ore layer on top of its coke layer. Every pair keeps its volume on the way down (the burden sinks in plug flow),
+        so the layers get thinner where the furnace gets wider. phase: where the pattern stands at the stock line; the burden
+        moves by one pair as it goes from 0 to 1. A cell crossed by a boundary gets the exact share of each layer."""
+        q = {"phase": 0.0, **(self.s["layer_stack"] or {})}
+        if not q.get("pair_height", 0) > 0:
+            raise ValueError('gas_flow = "explicit" needs layer_stack = {"pair_height": metres}')
+        if self.s["layer_angles"]:
+            raise ValueError('gas_flow = "explicit" works with flat layers; give the radial ore share with ore_profile')
+        pair = q["pair_height"] * math.pi * self.Rf[0] ** 2 * self.af                         # m3 per column
+        fo = self._lay_d[2][None, :]
+        n = np.vstack([np.zeros((1, self.nr)), np.cumsum(self.V, axis=0)]) / pair + q["phase"]
+        if np.diff(n, axis=0).max() > 0.5:
+            raise ValueError("the rows are too high for these layers: use at least 2 rows per ore + coke pair (dz)")
+        ore = np.floor(n) * fo + np.minimum(n - np.floor(n), fo)                              # ore above each level, in pairs
+        return np.clip(np.diff(ore, axis=0) / np.diff(n, axis=0), 0.0, 1.0)
+
     def _layer_slope(self) -> np.ndarray:
         """tan of the slope of the layers in every row; they rise towards the wall and flatten on the way down."""
         a = self.s["layer_angles"] or {"ore": 0.0, "coke": 0.0}
@@ -514,7 +544,7 @@ class Furnace2D:
         return np.tan(np.radians(np.interp(f, [0.0, q["f_equal"], q["f_flat"]], [mean, low, 0.0])))
 
     def _ergun_layers(self, st: dict, rho: np.ndarray):
-        """Permeability of the layered bed: (vertical, radial, cross) [kg/m2 hr per kgf/m3], gas_flow = "layers".
+        """Permeability of the layered bed: (vertical, radial, cross) [kg/m2 hr per kgf/m3], gas_flow = "layers" or "explicit".
 
         Ergun equation in each layer; across the layers the resistances add up, along them the permeabilities do.
         The layers are thinner than the furnace is wide, so the bed acts as one anisotropic medium turned by the slope."""
@@ -528,12 +558,12 @@ class Furnace2D:
         Gz, Gr = rho * st["Nz"], rho * st["Nr"]
         Gn, Gt = np.abs(Gz * cos - Gr * sin), np.abs(Gz * sin + Gr * cos)      # mean flow across and along the layers
         sh = np.clip((t - q["t_soft"]) / max(self.t_melt - q["t_soft"], 1e-6), 0.0, 1.0)
-        fo = np.broadcast_to(fo[None, :], t.shape) * (1.0 - self._melt_fraction(t))              # molten: coke only
+        fo = (np.broadcast_to(fo[None, :], t.shape) if self.fo_cell is None else self.fo_cell) * (1.0 - self._melt_fraction(t))              # molten: coke only
         eo = q["void_ore"] + (q["void_cohesive"] - q["void_ore"]) * sh
 
         def ab(e, d):
             return (150.0 * (1 - e) ** 2 * mu / (pr.GC * e ** 3 * d ** 2 * rho_act), 1.75 * (1 - e) / (pr.GC * e ** 3 * d * rho_act))
-        (ao, bo), (ac, bc) = ab(eo, d_o * q["phi_ore"]), ab(np.asarray(q["void_coke"], float), d_c * q["phi_coke"])
+        (ao, bo), (ac, bc) = ab(eo, d_o * q["phi_ore"] * (1.0 - (1.0 - q["size_cohesive"]) * sh)), ab(np.asarray(q["void_coke"], float), d_c * q["phi_coke"])
         prev = self._lay_K
         # flow along the layers: the same pressure gradient in both, so the coke carries more of it
         ko, kc = (1.0 / (ao + bo * np.hypot(Gn, Gt)), 1.0 / (ac + bc * np.hypot(Gn, Gt))) if prev is None else prev[2:]
@@ -608,7 +638,7 @@ class Furnace2D:
         nz, nr, N = self.nz, self.nr, self.N
         rho = pr.gas_density_std(st["y"], st["w"], st["v"])
         Kx = None
-        if self.s["gas_flow"] == "layers":
+        if self.s["gas_flow"] != "mixed":
             Kz, Kr, Kx = self._ergun_layers(st, rho)
         else:
             Kz, Kr = self._ergun(st, rho)
@@ -908,7 +938,14 @@ class Furnace2D:
         # gas-solid heat transfer coefficient per m3 bed (Eq. 81)
         G = rho * np.hypot(st["Nz"], st["Nr"])
         mu = pr.viscosity(T)
-        dp = self.dp_j[None, :]
+        dp, void = self.dp_j[None, :], self.void
+        if self.fo_cell is not None:
+            # particle size and void of the layer in the cell. Where the ore has melted, burden and liquid are one stream in this
+            # model, so that stream keeps the surface of the mixture, as with the other settings of gas_flow
+            d_o, d_c, _ = self._lay_d
+            fo, m = self.fo_cell, st["melted"]
+            dp = 1.0 / ((1.0 - m) * (fo / d_o + (1.0 - fo) / d_c) + m / dp)
+            void = (1.0 - m) * (fo * self._lay["void_ore"] + (1.0 - fo) * np.asarray(self._lay["void_coke"], float)) + m * void
         Re = dp * G / mu
         kg = C * mu / self.Pr
         hx = {**DEFAULTS_2D["heat_exchange"], **self.s["heat_exchange"]}
@@ -916,7 +953,7 @@ class Furnace2D:
         if hx["factor_hot"] is not None:
             lo, hi = hx["t_range"]
             hp = hp * (1.0 + (hx["factor_hot"] / hx["factor"] - 1.0) * np.clip((t - lo) / (hi - lo), 0.0, 1.0))
-        ah = 6.0 * (1.0 - self.void) * hp / (self.m1.env["phi_ore"] * dp)
+        ah = 6.0 * (1.0 - void) * hp / (self.m1.env["phi_ore"] * dp)
         Vah = (self.V * ah).ravel()
         # radial conduction (gas dispersion and burden)
         kgas = (C * G * dp / self.s["Pe_r_heat"])
@@ -1076,6 +1113,8 @@ class Furnace2D:
         data["q3"] = ah * (st["T"] - st["t"])
         data["q4"] = q4
         data["V"] = self.V.copy()          # cell volume [m3]
+        if self.fo_cell is not None:
+            data["ore_layer"] = self.fo_cell.copy()
         topgas = self._top_gas(st, flows, Nout)
         meta = dict(name=self.case.get("name", ""), converged=converged, iterations=len(hist),
                     history=hist, seconds=time.time() - t_start, p_bottom=pb, top_gas=topgas,
@@ -1084,6 +1123,10 @@ class Furnace2D:
                     Fs_col=self.Fs_j.tolist(), volume_cells=float(self.V.sum()),
                     volume_geometry=self.geo.volume(), H=self.geo.H, t_melt=float(self.t_melt), warm_start=warm, relax_end=(om, omT),
                     settings={k: v for k, v in self.s.items()})
+        if self.fo_cell is not None:
+            meta["layer_stack"] = dict(pair_height=self.s["layer_stack"]["pair_height"], phase=self.s["layer_stack"].get("phase", 0.0),
+                                       ore_share=self._lay_d[2].tolist(), depth=self.zf.tolist(),
+                                       volume=np.r_[0.0, np.cumsum(self.V.sum(axis=1))].tolist(), throat_area=math.pi * float(self.Rf[0]) ** 2)
         return Field2D(data, self.zc.copy(), self.xi_c.copy(), self.Rc.copy(), self.af.copy(), meta)
 
     def _cell_outflow(self, flows):

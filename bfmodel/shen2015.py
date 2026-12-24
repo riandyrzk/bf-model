@@ -78,7 +78,8 @@ def build(cfg: dict | None = None) -> tuple[dict, dict, dict]:
         ore_profile=dict(r=q.tolist(), rel=(vo / phi).tolist()), coke_size_profile=dict(r=q.tolist(), rel=(dc / dcm).tolist()),
         gas_flow="layers", layer_angles=None,
         layers=dict(void_ore=e_ore, void_coke=e_coke.tolist(), phi_ore=1.0, phi_coke=1.0,
-                    void_cohesive=bu["void_cohesive_factor"] * e_ore))
+                    void_cohesive=bu["void_cohesive_factor"] * e_ore, size_cohesive=bu["size_cohesive_factor"]),
+        layer_stack=cfg["layers"])
     return case, kin, {**settings, **cfg.get("model2d", {})}
 
 

@@ -818,6 +818,33 @@ c.push(table(["#", "Assumption or departure", "Reason"], [
   ["15", "Reading of the figures: about ±0.2 m, ±1% of the scale; Fig. 17 from its slices (left and right half agree within 0.02 on average). Error% is relative to the range, because large parts of the maps are zero", ""],
 ], [500, 4100, 4426]));
 c.push(gap());
+c.push(H2("12.3 Every ore and coke layer calculated"));
+c.push(P("Shen et al. (2015) do **not** calculate the layers one by one: \"the layered structure is not explicitly considered in this model\" (Sec. III-A). They use an average bed that is harder to pass across the layers than along them, and our setting for this journal already did the same. The new option gas_flow = \"explicit\" goes one step further, along the lines of Dong, Yu, Chew, Zulli, Metall. Mater. Trans. B 41 (2010) 330 (ref. 27 of the paper, same furnace): each ore layer and each coke layer has its own cells. Ore reacts in the ore layers and coke in the coke layers, the ore layers soften between 1473 and 1673 K and close (void down to 20 %), and the gas passes through the coke between them."));
+c.push(...figure("app_validation_2015_layers.png", "App page Validation: calculated layers, the cohesive zone enlarged, and the gas flow through it.", 6.3));
+c.push(table(["", "Average bed (journal)", "Every layer"], [
+  ["Solid temperature", "11.9%", "11.9%"],
+  ["CO in the gas", "26.6%", "26.8%"],
+  ["Gas utilisation", "14.3%", "14.4%"],
+  ["Reduction of the ore", "7.3%", "7.2%"],
+  ["Coke in the burden", "13.1%", "12.9%"],
+  ["Iron oxides and iron", "13.4%", "13.3%"],
+  ["Cohesive zone, axis", "13.3 to 17.8 m", "13.2 to 17.8 m"],
+  ["Pressure drop", "25 kPa", "26 kPa"],
+], [3826, 2600, 2600]));
+c.push(gap());
+c.push(B("**The errors do not change** (all differences 0.2 points or less). So the average bed of the journal is good enough for temperature and composition, and the missing layers were not the reason for the thick cohesive zone and the cold coke below it. Burden flow towards the raceway and a separate liquid phase remain the likely reasons, still not tested."));
+c.push(B("**What is new**: coke windows. In the cohesive zone about 8 times more gas flows sideways through the coke layers than through the soft ore layers."));
+c.push(B("Pairs of 0.5 and 1.2 m, rows of 0.05 m and 20 columns change the errors by at most 0.8 points (python scripts/validate_shen2015.py --layers)."));
+c.push(B("Simulator: page ~Model~, ~Across the radius~, ~Ore and coke in the calculation~ = ~Every layer~; thickness from the charge of Table 1 (A 1.13 m, D 0.85 m). Off by default. With the raceway furnace A settles, with a tuyere pressure of 3.24 kg/cm2 (journal 2.96); furnace D settles only with the equations of 2015, otherwise the page says that the result is approximate."));
+c.push(gap());
+c.push(table(["#", "Assumption", "Reason"], [
+  ["1", "One ore + coke pair is 0.82 m high at the stock line", "fitted to the 33 coke bands drawn in Fig. 6(d), +/-0.02 m; every pair keeps its volume on the way down (bands follow this within 0.11 m). Mean ore layer at the belly 0.26 m, at the wall 0.35 m; Dong et al. (2010) print \"around 30 cm\" for the same furnace"],
+  ["2", "Flat layers, ore on top of its coke, one moment of the descent", "the layers move; at three other moments the errors change by at most 0.3 points. Dong et al. average eight moments"],
+  ["3", "Burden temperature: ore and coke in a cell share one temperature, and heat moves down with the mean flow", "as in the averaged model; one stream of burden"],
+  ["4", "Below the melting line only coke is left for the gas flow, but burden and liquid still exchange heat as one stream with the surface of the mixture", "there is no separate liquid phase"],
+  ["5", "Size of the softening ore does not change", "not printed by Shen et al.; with x 0.4 (Dong et al. 2010) the pressure drop rises from 26 to 46 kPa and CO error to 28.3%"],
+], [500, 4100, 4426]));
+c.push(gap());
 c.push(H1("13. Known gaps and next steps"));
 c.push(B("**Furnace D, reduction.** With the ore size of Table 1 and nothing fitted, f_s lags below 16 m in the 1D model (error 24%)."));
 c.push(B("**Limestone** decomposes within about 1 m of the paper's height, but its error stays near 20% because R4 is very sensitive to temperature."));
