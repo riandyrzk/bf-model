@@ -2,6 +2,7 @@
 
     python scripts/validate_shen2015.py              the settings of the page Validation (about 30 s)
     python scripts/validate_shen2015.py --layers     also other moments, thicknesses and grids of the layers (about 1 minute on 4 cores)
+    python scripts/validate_shen2015.py --flow       also changes to the burden flow and the liquid (about 2 minutes)
     python scripts/validate_shen2015.py --variants   also single changes of the inputs (about 2 minutes on 4 cores)
 """
 import sys
@@ -13,7 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bfmodel import shen2015 as sh  # noqa: E402
 from bfmodel.zones2d import boundary_depth  # noqa: E402
 
-RUNS = [("settings of the journal", "journal", {}), ("the same, every layer", "layers", {}), ("simulator, current", "simulator", {})]
+RUNS = [("settings of the journal", "journal", {}), ("the same, every layer", "layers", {}), ("burden flow and liquid", "flow", {}), ("simulator, current", "simulator", {})]
+FLOW = [(f"liquid heat exchange x {h}", {"model2d": {"liquid": {"heat": h}}}) for h in (0.05, 0.15, 0.3, 1.0)] + [
+    ("no sideways flow", {"model2d": {"burden_flow": "columns"}}), ("ore melts at 1673 K", {"model2d": {"liquid": {"melting": "end"}}}),
+    ("liquid volume 0.005", {"model2d": {"liquid": {"holdup": 0.005}}}), ("rows of 0.1 m", {"grid": {"dz": 0.1}}), ("20 columns", {"grid": {"nr": 20}})]
 LAYERS = [(f"phase {p}", {"layers": {"phase": p}}) for p in (0.25, 0.5, 0.75)] + [
     ("pair 0.5 m", {"layers": {"pair_height": 0.5}}), ("pair 1.2 m", {"layers": {"pair_height": 1.2}}),
     ("ore size x 0.4 when soft", {"burden": {"size_cohesive_factor": 0.4}}), ("rows of 0.05 m", {"grid": {"dz": 0.05}}),
@@ -41,6 +45,7 @@ def line(job) -> str:
 if __name__ == "__main__":
     jobs = RUNS + ([(n, "journal", o) for n, o in VARIANTS] if "--variants" in sys.argv else [])
     jobs += [(n, "layers", o) for n, o in LAYERS] if "--layers" in sys.argv else []
+    jobs += [(n, "flow", o) for n, o in FLOW] if "--flow" in sys.argv else []
     with ProcessPoolExecutor(4) as pool:
         for text in pool.map(line, jobs):
             print(text, flush=True)

@@ -57,6 +57,13 @@ settings:                     # page Validation: name -> changes to the blocks a
     label: "Settings of this journal, every layer calculated"
     grid: {dz: 0.1}
     model2d: {gas_flow: explicit}
+  flow:                       # solids flow to the raceway around a deadman, liquid iron and slag apart (bfmodel/burden.py)
+    label: "Settings of this journal, burden flow and liquid"
+    model2d:
+      burden_flow: potential
+      damp_after: 150
+      liquid: {heat: 0.1}     # heat exchange of the liquid with gas and coke. FITTED to the six maps of this paper (lowest mean error of 0.05,
+                              # 0.1, 0.15, 0.2, 0.3, 1): the contact surface of the liquid is not printed. 1 = drops of 2.9 mm, Tables II and III
   simulator:                  # the furnace and charge of the journal with the equations the simulator uses by default (Muchi 1967)
     label: "Current settings of the simulator"
     raceway_depth: null

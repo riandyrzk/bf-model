@@ -97,6 +97,7 @@ def run(overrides: dict | None = None, init: Field2D | None = None, setting: str
                           coke=m.Fs_j * m.phiC_j / np.sum(m.Fs_j * m.phiC_j) * 1000 * b["hot_metal"] * op["coke"])
     f.meta["coke_used"] = 12.0 * np.cumsum(f["V"] * (f["R2"] + f["R3"] + f["R6"]), axis=0)
     f.meta["balance"] = b
+    f.meta["H0"] = m.Fs_j * m.cH0_j
     return f
 
 
@@ -140,6 +141,10 @@ def quantities(f: Field2D) -> dict:
     ore = s["ore_oxides"][None, :] * (1.0 - s["O_share"] * (f["fs"] - s["fs0"]) / (1.0 - s["fs0"])) * (1.0 - f["melted"])
     rest = s["rest"][None, :] * (1.0 - f["melted"])
     coke = s["coke"][None, :] - f.meta["coke_used"]
+    if "coke_flow" in f.data:                                            # solids that flow to the raceway, liquid apart
+        per_H = s["ore_oxides"] / f.meta["H0"]
+        ore = f["ore_H"] * per_H * (1.0 - s["O_share"] * (f["fs_solid"] - s["fs0"]) / (1.0 - s["fs0"]))
+        rest, coke = f["ore_H"] * s["rest"] / f.meta["H0"], f["coke_flow"]
     total = ore + rest + coke
     return dict(Ts=f["t"], Tg=f["T"], wCO=M_CO * x / m, eta=M_CO2 * y / np.maximum(M_CO * x + M_CO2 * y, 1e-12),
                 eta_vol=y / np.maximum(x + y, 1e-12), fs=f["fs"], MFcoke=coke / total, MFore=ore / total)

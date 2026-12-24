@@ -31,6 +31,8 @@ def heat_balance(case: dict, kin: dict, field: Field2D) -> dict:
     solid = lambda flow, t: float(np.sum(flow * ((a + b * t) * t - (a + b * T_REF) * T_REF)))     # noqa: E731
     zero = {k: np.zeros_like(field["R1"]) for k in REACTIONS}
     st = {"fs": field["fs"], "t": field["t"]}
+    if "fs_solid" in field.data:
+        st.update(fs=field["fs_solid"], fs_in=field["fs_in"])
     absorbed = {}
     for k in REACTIONS:
         q1, q4, _ = m._heat_sources({**zero, k: field[k]}, st)
@@ -44,7 +46,16 @@ def heat_balance(case: dict, kin: dict, field: Field2D) -> dict:
                "Burden at tuyeres": solid(field["rho_b"][-1] * m.Fs_j, field["t"][-1]) * KCAL_TO_GJ,
                "Top gas": g(tg), "Wall loss": wall}
     s = field.meta["settings"]
-    if s.get("latent_heat"):
+    bd = field.meta.get("burden")
+    if bd:                                      # solids and liquid leave apart from each other
+        outputs["Burden at tuyeres"] = solid(np.array(bd["solid"]), np.array(bd["t_solid"])) * KCAL_TO_GJ
+        outputs["Liquid at tuyeres"] = solid(np.array(bd["liquid"]), np.array(bd["t_liquid"])) * KCAL_TO_GJ
+        if s.get("latent_heat"):
+            lo, hi = s["latent_range"]
+            part = np.clip((np.array(bd["t_solid"]) - lo) / (hi - lo), 0, 1) * (bd["melting"] != "linear")
+            outputs["Melting of the ore"] = float(case["operation"]["sum_latent"] * (np.sum(bd["H_liquid"]) + np.sum(part * bd["H_solid"]))
+                                                  / bd["H"]) * KCAL_TO_GJ
+    elif s.get("latent_heat"):
         lo, hi = s["latent_range"]
         ore = m.Fs_j * m.cH0_j
         outputs["Melting of the ore"] = float(case["operation"]["sum_latent"] * np.sum(ore * np.clip((field["t"][-1] - lo) / (hi - lo), 0, 1))

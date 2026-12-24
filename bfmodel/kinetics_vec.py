@@ -69,6 +69,16 @@ def K1(t, fs, kin):
     return out
 
 
+def rate_R3(t, fs, env, kin):
+    """Molten FeO + coke, fs: reduction of the melt."""
+    c = kin["R3"]
+    k3 = c["k3"]["A"] * np.exp(-c["k3"]["Ea"] / (kin["gas_constant_kcal"] * t))
+    A_V = c["beta_area"] * 6.0 * (1.0 - env["void"]) / (env["phi_coke"] * env["dc"])
+    nW = 3.0 * env["FmH"] * np.maximum(1.0 - fs, 0.0)
+    cW = nW / (env["Ws"] / env["rho_slag"] + 71.85 * nW / env["rho_wustite"])
+    return k3 * A_V * cW ** 2
+
+
 def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     """Return dict R1..R6 (before the melting split): R1, R3, R5 as in kinetics.py with
     phi = 0 / 1 applied by the caller."""
@@ -97,13 +107,7 @@ def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     with np.errstate(divide="ignore"):
         res = np.where(k2 > 0, 1.0 / kf + 6.0 / (dc * rc * Ef * k2), np.inf)
     out["R2"] = np.pi * dc ** 2 / phic * Nc * _conc(np.maximum(y, 0.0), t, p, opts) / res
-    # R3
-    c = kin["R3"]
-    k3 = c["k3"]["A"] * np.exp(-c["k3"]["Ea"] / (Rk * t))
-    A_V = c["beta_area"] * 6.0 * (1.0 - env["void"]) / (env["phi_coke"] * env["dc"])
-    nW = 3.0 * env["FmH"] * np.maximum(1.0 - fs, 0.0)
-    cW = nW / (env["Ws"] / env["rho_slag"] + 71.85 * nW / env["rho_wustite"])
-    out["R3"] = k3 * A_V * cW ** 2
+    out["R3"] = rate_R3(t, fs, env, kin)
     # R4
     dL, NL, phiL = env["dL"], env["N_lime"], env["phi_lime"]
     c = kin["R4"]

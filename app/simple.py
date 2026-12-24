@@ -7,6 +7,7 @@ import math
 import pandas as pd
 import streamlit as st
 
+import burdenfig as bf
 import furnace3d as f3
 import furnacefig as ff
 import layerfig as lf
@@ -25,7 +26,7 @@ from bfmodel.zones2d import zones
 
 K0 = 273.15
 CONFIG = {"displayModeBar": False}
-BEDS = ["Mixed", "Sloping layers, averaged", "Every layer"]
+BEDS = ["Mixed", "Sloping layers, averaged", "Every layer", "Burden flow and liquid"]
 st.markdown("""<style>
 .block-container, [data-testid="stMainBlockContainer"] {padding:3.6rem 1.2rem .5rem; max-width:none}
 .st-key-p_in, .st-key-p_mid, .st-key-p_out {height:calc(100vh - 8.4rem) !important; flex:0 0 auto !important; min-height:520px}
@@ -174,9 +175,12 @@ with left, st.container(border=True, height=760, key="p_in"):
                                 "(2015): the average of flat layers, as in that journal.\n\n**Sloping layers, averaged**: Yagi et al., Trans. ISIJ 22 "
                                 "(1982) 884.\n\n**Every layer**: each ore layer and coke layer calculated by itself; thickness from the charge. "
                                 "The cohesive zone forms in the ore layers and gas passes through the coke between them, as in Dong et al., "
-                                "Metall. Mater. Trans. B 41 (2010) 330.\n\nVoids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. Both "
+                                "Metall. Mater. Trans. B 41 (2010) 330.\n\n**Burden flow and liquid**: averaged flat layers; ore and coke flow to the raceway "
+                                "around the deadman, liquid iron and slag drip down with their own temperature, after Shen et al. (2015). Always with "
+                                "the raceway.\n\nVoids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. Both "
                                 "layer options work best together with the raceway.")
         layered, explicit = bed == BEDS[1], bed == BEDS[2]
+        flowing = bed == BEDS[3]
         angles = None
         if layered:
             c = st.columns(2)
@@ -214,6 +218,8 @@ try:
     if explicit:
         ch = charge_layers(deep_merge(case0, over))
         settings.update(gas_flow="explicit", dz=0.1, layer_stack=dict(pair_height=round(ch["h_ore"] + ch["h_coke"], 4)))
+    if flowing:
+        settings.update(gas_flow="layers", burden_flow="potential", damp_after=150, liquid={"heat": 0.1}, raceway_depth=1.35)
     is_base = not over and not settings
     if shen:
         over = deep_merge(over, eq_over)
@@ -238,7 +244,9 @@ charge = sum(inp[k] for k in (*ORES, "coke", "limestone"))
 
 # ----------------------------------------------------------------------------- 2. furnace
 with mid, st.container(border=True, height=760, key="p_mid"):
-    views = ["Layers", *f3.VIEWS, "Zones"]
+    views = ["Layers", *f3.VIEWS, "Zones"] + (["Burden flow"] if flowing else [])
+    if st.session_state.get("in_view") not in views:
+        st.session_state["in_view"] = "Solid temp."
     st.session_state.setdefault("in_view", "Solid temp.")
     view = st.segmented_control("View", views, key="in_view", label_visibility="collapsed", required=True)
     st.session_state.setdefault("in_flat", False)
@@ -248,6 +256,10 @@ with mid, st.container(border=True, height=760, key="p_mid"):
         st.caption("Drag to turn, point to read the values. Grey surfaces: start (1200 °C) and end (1400 °C) of the cohesive zone.",
                    help="Layout of Shen et al., Metall. Mater. Trans. B 46 (2015) 432, Figs. 13-17. The 2D model is the same all around "
                         "the axis; the picture is its result turned about the axis. The part below the tuyeres is not calculated.")
+    elif view == "Burden flow":
+        st.plotly_chart(bf.figure(f, 620), width="stretch", theme=None, config=CONFIG, key="furnace_flow")
+        st.caption("Ore and coke turn towards the raceway; molten iron and slag drip straight down.",
+                   help="The heat exchange of the liquid is fitted to Shen et al. (2015), x 0.1.")
     elif view == "Layers":
         if explicit:
             st.plotly_chart(lf.figure(f, 620), width="stretch", theme=None, config=CONFIG, key="furnace_layers")
