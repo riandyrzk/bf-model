@@ -1,0 +1,10 @@
+# Plant means of hot metal and slag [mass %], temperature of the hot metal [C], slag rate [t per t hot metal]. Used by bfmodel/composition.py, partition_test.
+# A, D: Muchi (1967), Tables 1, 4 (observed rates). SSAB: Condo, doctoral thesis KTH (2018), Table 8, averages of blast furnace 4 Oxelosund; P and slag rate not given.
+# Cardoso: Cardoso, di Felice & Baptista, Mater. Res. 25 (2022) e20210439, Tables 8-13 (furnace not named). Ma: Ma et al., ISIJ Int. 62 (2022) 2236, Tables 1-2, 3200 m3;
+# its C and Mn are not given: C 4.65 and Mn 0.29 ASSUMED (0.1 % C changes L_S by about 5 %).
+furnace,T,C,Si,Mn,P,S,CaO,MgO,SiO2,Al2O3,S_slag,slag_rate
+A,1450,4.59,0.58,0.76,0.184,0.038,39.54,4.24,33.50,15.90,0.98,0.2864
+D,1377,4.78,0.76,1.00,0.122,0.028,43.40,6.29,34.80,14.40,0.77,0.3438
+Cardoso,1508.3,4.635,0.337,0.29,0.074,0.023,43.06,6.83,36.05,10.71,1.15,0.24699
+SSAB,1485,4.65,0.728,0.285,0,0.049,31.5,18.3,35.0,15.1,1.40,
+Ma,1497,4.65,0.42,0.29,0,0.021,39.07,9.06,31.87,16.60,0.82,0.310

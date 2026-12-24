@@ -1,10 +1,15 @@
 """Hot metal and slag composition (bfmodel/composition.py)."""
+from pathlib import Path
+
+import numpy as np
 import pytest
 
 from bfmodel import load_case
-from bfmodel.composition import (SOLUTES, carbon_saturation, composition, cross_check, log_sulphide_capacity,
-                                 optical_basicity, reference)
+from bfmodel.composition import (LOG_EFFICIENCY, SOLUTES, carbon_saturation, composition, cross_check, log_sulphide_capacity,
+                                 optical_basicity, partition_test, reference)
 from bfmodel.operating import default_inputs, predicted_balance
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def rate(b, name):
@@ -57,6 +62,8 @@ def test_directions():
     assert composition(case, {**b, "T_blast": b["T_blast"] + 50}).T > r0.T
     with pytest.raises(ValueError):
         composition(case, b, T_hot_metal=1550.0)
+    ash = composition(case, {**b, "coke": 0.9 * b["coke"]})        # less coke ash, same flame: less Si
+    assert ash.T_flame == pytest.approx(r0.T_flame) and 0.85 < ash.hot_metal["Si"] / r0.hot_metal["Si"] < 0.95
 
 
 def test_relations():
@@ -70,22 +77,36 @@ def test_relations():
 def test_cross_check_stays_as_documented():
     """README list 3g: furnace D predicted from furnace A [mass %]."""
     p = cross_check()["predicted"].hot_metal
-    for e, v in {"C": 4.43, "Si": 0.55, "Mn": 0.89, "P": 0.12, "S": 0.063}.items():
+    for e, v in {"C": 4.37, "Si": 0.74, "Mn": 0.89, "P": 0.12, "S": 0.061}.items():
         assert 100 * p[e] == pytest.approx(v, rel=0.03), e
 
 
+def test_sulphur_partition_of_five_furnaces():
+    """README list 3g: equilibrium x one efficiency for all furnaces; each predicted without its own data."""
+    rows = {q["furnace"]: q for q in partition_test()}
+    assert sum(q["log_ratio"] for q in rows.values()) / 5 == pytest.approx(LOG_EFFICIENCY, abs=0.001)
+    for q in rows.values():
+        assert q["LS"] == pytest.approx(q["LS_measured"], rel=0.16), q["furnace"]
+    for n, S in {"A": 0.037, "D": 0.030, "Cardoso": 0.027, "Ma": 0.019}.items():
+        assert rows[n]["S"] == pytest.approx(S, abs=0.0006), n
+
+
+def test_silicon_level_is_not_a_function_of_temperature_between_furnaces():
+    """README list 3g: why the Si level is taken from the literature and only its change is calculated."""
+    q = np.genfromtxt(ROOT / "validation" / "jiao2017_furnaces.csv", delimiter=",", names=True, skip_header=1)
+    assert len(q) == 21 and q["Si"].mean() == pytest.approx(0.434, abs=0.001)
+    assert abs(np.corrcoef(q["T"], q["Si"])[0, 1]) < 0.15
+
+
 def test_assumed_modern_data():
-    from bfmodel.composition import assumed_point, modern_check
+    from bfmodel.composition import assumed_point
     case, _ = load_case("A")
     b = default_inputs(case)
     c, ref, chem = assumed_point(case)
     r = composition(c, b, ref=ref, **chem)
     assert r.balance.closure == pytest.approx(1.0, abs=1e-7) and not r.balance.meta["warnings"]
-    assert 0.2 < 100 * r.hot_metal["Si"] < 0.7 and 0.005 < 100 * r.hot_metal["S"] < 0.04
+    assert 100 * r.hot_metal["Si"] == pytest.approx(0.44, abs=0.005) and 0.005 < 100 * r.hot_metal["S"] < 0.04
     assert sum(r.hot_metal.values()) == pytest.approx(1.0)
     pci = composition(c, {**b, "pci": 15.0, "coke": 55.0, "oil": 0.0}, ref=ref, **chem)
     assert pci.balance.closure == pytest.approx(1.0, abs=1e-7)
     assert composition(case, b).hot_metal["Si"] == pytest.approx(0.0058)       # the 1967 data stay as they were
-    k = modern_check()                                                          # README list 3g
-    assert k["S"][0] == pytest.approx(0.030, abs=0.001) and k["LS"][0] == pytest.approx(37.5, abs=0.5)
-    assert k["C"][0] == pytest.approx(4.80, abs=0.02)

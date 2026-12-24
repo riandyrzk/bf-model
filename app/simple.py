@@ -383,10 +383,12 @@ with right, st.container(border=True, height=760, key="p_out"):
         c[1].dataframe(analysis("Oxide", comp.slag_analysed, comp0.slag_analysed, journal["slag"], 1), hide_index=True, width="stretch")
         for w in bal.meta.get("warnings", []):
             st.error(w)
-        methods = ("Si: reduction of silica by coke, Yagi & Muchi (1970). C: saturation. S: partition between slag and metal, from slag "
-                   "composition and temperature. Mn: constant recovery. P: all of it. Slag: what remains of the charge. The analysed part is "
+        methods = ("Si: SiO gas from the ash of coke and coal, faster with a hotter flame. C: saturation. S: partition between slag and metal, "
+                   "from slag composition, temperature and carbon. Mn: constant recovery. P: all of it. Slag: what remains of the charge. The analysed part is "
                    f"{100 * sum(comp.slag.values()):.0f} % of the slag; the rest is ash and losses the journal does not analyse. ")
-        limits = "How far to trust Si and S: README, list 3g. Tested on two other furnaces, S was 1.3 to 2.3 times too high and Si 27 % too low."
+        limits = ("How far to trust Si and S: README, list 3g. With a measured slag analysis, S of four furnaces is met within 16 %; with the "
+                  "calculated slag the error is larger, up to 2 times for furnace D. Si of furnace D is met within 3 %. The Si level of a "
+                  "furnace cannot be predicted, only its change. Slag basicity has no effect on Si here.")
         if modern:
             st.caption("**All start data here are assumed**: typical values of modern furnaces from several papers, not one real plant. " + methods +
                        "Literature: the modern furnaces themselves, which charge other ore, so the slag is not expected to match.", help=limits)
