@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import properties as pr
+from .moisture import LATENT
 from .model2d import Furnace2D, Field2D
 
 T_REF = 298.0
@@ -41,7 +42,7 @@ def heat_balance(case: dict, kin: dict, field: Field2D) -> dict:
         part = {q + "o": np.stack([field[f"{q}_{n}"] * (q == k) for n in ores]) for q in ("R1", "R5")} if ores else {}
         q1, q4, _ = m._heat_sources({**zero, k: field[k], **part}, st)
         absorbed[k] = -float(np.sum(m.V * (q1 + q4))) * KCAL_TO_GJ
-    g = lambda d: _gas_heat(d["F"], d["T"], d["x"], d["y"], d["w"], d["v"]) * KCAL_TO_GJ     # noqa: E731
+    g = lambda d: _gas_heat(d["F"], d["T"], d["x"], d["y"], d["w"], d["v"] + d.get("s", 0.0)) * KCAL_TO_GJ     # noqa: E731
     wall = float(np.sum(m.U * m.Awall * (field["T"][:, -1] - m.Twe))) * KCAL_TO_GJ
     inputs = {"Hot gas at tuyeres": g(gi),
               "Charge": solid(m.rho_b0_j * m.Fs_j, m.t0) * KCAL_TO_GJ,
@@ -49,6 +50,8 @@ def heat_balance(case: dict, kin: dict, field: Field2D) -> dict:
     outputs = {"Absorbed by reactions": sum(v for v in absorbed.values() if v > 0),
                "Burden at tuyeres": solid(field["rho_b"][-1] * m.Fs_j, field["t"][-1]) * KCAL_TO_GJ,
                "Top gas": g(tg), "Wall loss": wall}
+    if m.W_j is not None:                       # water enters as liquid of 25 C, so its only cost above that is the evaporation
+        outputs["Drying of the charge"] = field.meta["water"]["evaporated"] * LATENT * KCAL_TO_GJ
     s = field.meta["settings"]
     bd = field.meta.get("burden")
     if bd:                                      # solids and liquid leave apart from each other

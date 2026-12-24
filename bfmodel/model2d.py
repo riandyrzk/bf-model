@@ -34,6 +34,7 @@ import scipy.sparse.linalg as spla
 
 from . import kinetics as kn
 from . import kinetics_vec as kv
+from . import moisture as mo
 from . import properties as pr
 from .config import load_case
 from .geometry import ShaftGeometry
@@ -129,7 +130,7 @@ class Field2D:
         """1D-like profile (cross-section means) for comparison with the 1D model and the paper."""
         from .model1d import Profile
         d = {"z": self.z}
-        for k in ("T", "x", "y", "w", "v"):
+        for k in ("T", "x", "y", "w", "v", *(("s",) if "s" in self.data else ())):
             d[k] = self.mean(k, "gas")
         for k in ("t", "fs", "fl", "p", "rho_b", "R1", "R2", "R3", "R4", "R5", "R6", "R7", *(f"fs_{o}" for o in self.meta.get("ores", {}))):
             d[k] = self.mean(k)
@@ -229,6 +230,7 @@ class Furnace2D:
         self.t_melt = self.m1.t_melt
         self.U, self.Twe = self.m1.U, self.m1.Twe
         self.burden = None
+        self._water(op.get("burden_water"), phiC)
 
         # ---- boundary values
         top = self.m1.top
@@ -252,6 +254,46 @@ class Furnace2D:
         if s["burden_flow"] != "plug":
             from .burden import Burden
             self.burden = Burden(self)
+
+    # ------------------------------------------------------------------ water of the charge (moisture.py)
+    def _water(self, water: dict | None, phiC: float):
+        """W_j: free water that enters each column [kg/hr]; None without water. It follows the ore, coke and limestone of the column."""
+        water = {k: v for k, v in (water or {}).items() if v > 0}
+        self.W_j, self.dry = None, None
+        if not water:
+            return
+        self.dry_range = mo.drying_range(self.opts)
+        W = 0.0
+        for k, v in water.items():
+            a = self.Fs_j * (self.phiC_j / phiC if k == "coke" else 1.0 if k == "limestone" else self.m_ore)
+            W = W + v * a / a.sum()
+        self.W_j = W
+
+    def _drying(self, t: np.ndarray) -> dict:
+        """Share of the water gone at the outlet of each cell (g = s0 + ds t) and the steam set free in it [kg/hr].
+
+        The water sinks straight down with its column, also with burden_flow: it is gone long before the solids turn sideways."""
+        lo, hi = self.dry_range
+        own = mo.evaporated(t, self.dry_range)
+        g = np.maximum.accumulate(own, axis=0)                  # steam does not condense again
+        ds = np.where((t > lo) & (t < hi) & (own >= g), 1.0 / (hi - lo), 0.0)
+        return dict(g=g, ds=ds, s0=g - ds * t, steam=self.W_j[None, :] * np.diff(g, axis=0, prepend=0.0))
+
+    def _drying_heat(self, st: dict, add, bvec: np.ndarray):
+        """Heat of drying in the energy equations: out of the solids, with the steam into the gas; linearised at the old t."""
+        N, nr, ii, d, t = self.N, self.nr, np.arange(self.N), self.dry, st["t"]
+        L = (self.W_j[None, :] * mo.drying_heat(t)).ravel()
+        ds, s0 = d["ds"].ravel(), d["s0"].ravel()
+        up = ii[nr:]
+        add(ii + N, ii + N, L * ds)
+        bvec[N:2 * N] -= L * s0
+        add(up + N, up - nr + N, -L[up] * ds[up - nr])
+        bvec[up + N] += L[up] * s0[up - nr]
+        bvec[:N] += (d["steam"] * mo.steam_heat(t)).ravel()
+
+    def _h2o(self, st: dict):
+        """All water vapour: v (takes part in the reactions) + s (steam from the charge)."""
+        return st["v"] if self.W_j is None else st["v"] + st["s"]
 
     # ------------------------------------------------------------------ grid
     def _grid(self, nr: int, dz: float):
@@ -304,6 +346,8 @@ class Furnace2D:
                 st["fs_o"] = np.stack([np.repeat(np.interp(z, prof.z, prof[f"fs_{k}"])[:, None], nr, axis=1) for k in self.ore_names])
             for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7"):
                 st[k] = np.repeat(np.interp(z, prof.z, prof[k])[:, None], nr, axis=1)
+            if self.W_j is not None:
+                st["s"] = np.repeat(np.interp(z, prof.z, prof["s"])[:, None], nr, axis=1)
             st["T"][-1, :] = self.T_in
         else:
             top = self.m1.top
@@ -315,6 +359,8 @@ class Furnace2D:
                       p=lin(top["p"], top["p"] * 1.5))
             for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7"):
                 st[k] = np.zeros((nz, nr))
+            if self.W_j is not None:
+                st["s"] = np.zeros((nz, nr))
         st["rho_b"] = np.repeat(self.rho_b0_j[None, :], nz, axis=0)
         # plug-flow estimate of the gas molar flux [Nm3/m2 hr]
         F = self.gas_in["F"]
@@ -351,7 +397,7 @@ class Furnace2D:
         if self.burden is not None:
             return self.burden.rates(st, t_shift)
         kin, o = self.kin, self.opts
-        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        rho = pr.gas_density_std(st["y"], st["w"], self._h2o(st))
         G = rho * np.hypot(st["Nz"], st["Nr"])
         tt = st["t"] + t_shift
         phi = self._melt_fraction(tt)
@@ -406,7 +452,7 @@ class Furnace2D:
         nz, nr = self.nz, self.nr
         kin, o = self.kin, self.opts
         out = {k: np.zeros((nz, nr)) for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
-        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        rho = pr.gas_density_std(st["y"], st["w"], self._h2o(st))
         G = rho * np.hypot(st["Nz"], st["Nr"])
         tt = st["t"] + t_shift
         phi = self._melt_fraction(tt)
@@ -731,7 +777,7 @@ class Furnace2D:
         """Pressure and molar gas flow. Total moles conserved per cell; Ergun in vector form.
         Bottom: uniform pressure p_b (unknown) with the total inflow fixed; top: p = p_top."""
         nz, nr, N = self.nz, self.nr, self.N
-        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        rho = pr.gas_density_std(st["y"], st["w"], self._h2o(st))
         Kx = None
         if self.s["gas_flow"] != "mixed":
             Kz, Kr, Kx = self._ergun_layers(st, rho)
@@ -761,6 +807,8 @@ class Furnace2D:
         add(bot, bot, Tb), add(bot, np.full(nr, N), -Tb)
         add(np.full(nr, N), bot, -Tb), add(np.array([N]), np.array([N]), np.array([Tb.sum()]))
         b[:N] += 22.4 * (self.V * S_tot).ravel()
+        if self.dry is not None:
+            b[:N] += mo.nm3(self.dry["steam"]).ravel()
         b[N] = self.gas_in["F"]
         cross = None
         if Kx is not None and np.any(Kx) and nr > 1:
@@ -879,6 +927,10 @@ class Furnace2D:
         near = np.abs(tt - tsl) < 0.5 * Wsl
         r = {k: R[k].ravel().copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
         keys = ("x", "y", "w", "v", "n")             # n = N2
+        wet = self.dry is not None
+        if wet:                                      # s = steam from the charge: carried along, takes no part in the reactions
+            keys += ("s",)
+            steam = mo.nm3(self.dry["steam"]).ravel()
         comp = {k: np.zeros(N) for k in keys}
         Nout = np.zeros(N)
         R7 = np.zeros(N)
@@ -886,6 +938,7 @@ class Furnace2D:
         mode = self.opts.get("shift_mode", "consistent")
         gi = dict(self.gas_in)
         gi["n"] = 1.0 - gi["x"] - gi["y"] - gi["w"] - gi["v"]
+        gi["s"] = 0.0
         # upstream cells of each cell, padded to the largest in-degree (weight 0 = no edge)
         deg = np.diff(in_starts)
         K = max(int(deg.max()), 1)
@@ -928,6 +981,10 @@ class Furnace2D:
             nv = n["v"] + V * (R5 - R6)
             nn = n["n"]
             Ftot = nx + ny + nw + nv + nn
+            if wet:
+                ns = n["s"] + steam[c]
+                Ftot = Ftot + ns
+                comp["s"][c] = ns / Ftot
             x, y, w, v = (np.maximum(a, 0.0) / Ftot for a in (nx, ny, nw, nv))
             xn, yn, wn, vn = kv.shift_equilibrium(x, y, w, v, Tf[c], self.kin, mode)
             comp["x"][c], comp["y"][c], comp["w"][c], comp["v"][c] = xn, yn, wn, vn
@@ -937,7 +994,7 @@ class Furnace2D:
             r["R1"][c], r["R2"][c], r["R5"][c], r["R6"][c] = R1, R2, R5, R6
         for k in ("R1", "R2", "R5", "R6"):
             R[k] = r[k].reshape(self.nz, nr)
-        out = {k: comp[k].reshape(self.nz, nr) for k in ("x", "y", "w", "v")}
+        out = {k: comp[k].reshape(self.nz, nr) for k in keys if k != "n"}
         h = self.kin["heats"]
         self._dq4_closure = (-h["R2"] * dR2dt - h["R6"] * dR6dt).reshape(self.nz, nr)
         return out, R7.reshape(self.nz, nr), Nout.reshape(self.nz, nr)
@@ -950,7 +1007,8 @@ class Furnace2D:
           * H2O closure: likewise R6 >= H2O in + R5; CO2 and H2O never < 0;
           * the water-gas shift is brought to equilibrium (Eqs. 62-65); its extent is R7.
         The gas leaving a cell is shared between its outlet faces as in the flow solution.
-        R2, R6 (and, if CO or H2 would run out, R1, R5) are updated in R; R7 is returned."""
+        R2, R6 (and, if CO or H2 would run out, R1, R5) are updated in R; R7 is returned.
+        Reference for the tests; without the steam of a wet charge."""
         order, edges = self._upwind_order(flows)
         if order is None:
             raise RuntimeError("gas flow has a loop (downward flow somewhere); not supported")
@@ -1026,8 +1084,8 @@ class Furnace2D:
         outer column, radial dispersion. Solid: upwind downward in each column."""
         nz, nr, N = self.nz, self.nr, self.N
         T, t = st["T"], st["t"]
-        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
-        C, _ = pr.gas_cp(T, st["x"], st["y"], st["w"], st["v"])
+        rho = pr.gas_density_std(st["y"], st["w"], self._h2o(st))
+        C, _ = pr.gas_cp(T, st["x"], st["y"], st["w"], self._h2o(st))
         e = (rho * C).ravel()                                 # kcal/Nm3 K (h = e T)
         Ag = self._upwind_matrix(flows, e)
         # gas-solid heat transfer coefficient per m3 bed (Eq. 81)
@@ -1113,6 +1171,8 @@ class Furnace2D:
             bvec[N:] -= L * s0
             add(up + N, up - nr + N, -L[up] * ds[up - nr])
             bvec[up + N] += L[up] * s0[up - nr]
+        if self.dry is not None:
+            self._drying_heat(st, add, bvec)
         if dq4 is not None:
             # implicit part of the reaction heat: q4(t) ~ q4 + dq4/dt (t - t_old); a positive slope
             # (exothermic, speeding up with t) is capped so that the matrix stays diagonally dominant
@@ -1187,6 +1247,8 @@ class Furnace2D:
                     up = b.ups[c, k]
                     add(c + N, up + N, -L * w[c] * H[up] * ds[up])
                     bvec[c + N] += L * w[c] * H[up] * s0[up]
+        if self.dry is not None:
+            self._drying_heat(st, add, bvec)
         if dq4 is not None:
             D = np.minimum((self.V * dq4).ravel(), 0.5 * W)
             add(ii + N, ii + N, -D)
@@ -1214,14 +1276,25 @@ class Furnace2D:
               for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "Nz", "Nr",
                         "R1", "R2", "R3", "R4", "R5", "R6", "R7")}
         st["melted"] = self._melt_fraction(st["t"])
+        if self.W_j is not None:
+            st["s"] = np.array(d["s"], copy=True) if "s" in d else np.zeros((self.nz, self.nr))
         if self.ore_names and all(f"fs_{k}" in d for k in self.ore_names):
             st["fs_o"] = np.stack([d[f"fs_{k}"] for k in self.ore_names])
         return st
+
+    def _dry_twin(self) -> "Furnace2D":
+        """The same furnace with a dry charge of at least 450 K. A wet, cold charge does not settle from the 1D start; from here it does."""
+        c = copy.deepcopy(self.case)
+        c["operation"].pop("burden_water")
+        c["top"]["t0"] = max(c["top"]["t0"], 450.0)
+        return Furnace2D(c, self.kin, self.s)
 
     def solve(self, verbose: bool = False, callback=None, init: "Field2D | None" = None) -> Field2D:
         """Picard iteration. ``init``: an earlier 2D result to start from (warm start, e.g. after a
         small change of a slider); it converges to the same solution within tol_T / tol_f."""
         s = self.s
+        if init is None and self.W_j is not None and self.burden is None:
+            init = self._dry_twin().solve()
         st = self.warm_state(init)
         warm = st is not None
         if not warm:
@@ -1247,7 +1320,10 @@ class Furnace2D:
         if bd is not None:
             bd.initial(st)
         converged = False
+        omT_low = 0.1 if self.W_j is None else 0.03     # a wet, cold charge brings gas and burden close together at the top: smaller steps
         for it in range(int(s["max_iter"])):
+            if self.W_j is not None:
+                self.dry = self._drying(st["t"])
             # 1) kinetic rates from the current state (under-relaxed)
             Rn = self._rates(st)
             Rn.pop("phi")
@@ -1302,7 +1378,7 @@ class Furnace2D:
                 st["fs_o"] = fs_o
             dx = float(max(np.max(np.abs(comp[k] - st[k])) for k in ("x", "y")))
             if it >= int(s["damp_after"]) or warm:          # damp small limit cycles (switches at 848 K, fs stages)
-                om, omT = max(om * 0.985, 0.05), max(omT * 0.985, 0.1)
+                om, omT = max(om * 0.985, 0.05), max(omT * 0.985, omT_low)
             lim = float(s["max_step_T"])           # trust region: no cell moves more than this per iteration
             st["T"] = st["T"] + np.clip(omT * (Tn - st["T"]), -lim, lim)
             st["t"] = st["t"] + np.clip(omT * (tn - st["t"]), -lim, lim)
@@ -1324,9 +1400,11 @@ class Furnace2D:
                 break
         data = {k: st[k] for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "Nz", "Nr", "melted")}
         data.update({k: R[k] for k in R if k not in ("R1o", "R5o")})
+        if self.W_j is not None:
+            data.update(s=st["s"], drying=self.dry["steam"] / self.V, water_left=1.0 - self.dry["g"])
         for i, k in enumerate(self.ore_names):
             data.update({f"fs_{k}": st["fs_o"][i], f"R1_{k}": R["R1o"][i], f"R5_{k}": R["R5o"][i]})
-        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        rho = pr.gas_density_std(st["y"], st["w"], self._h2o(st))
         data["G"] = rho * np.hypot(st["Nz"], st["Nr"])
         data["q3"] = ah * (st["T"] - st["t"])
         data["q4"] = q4
@@ -1352,6 +1430,8 @@ class Furnace2D:
                                   coke=float(np.sum(s_["C"][-1] * bd.leave)), H=float(bd.H0.sum()), melting=bd.q["melting"],
                                   volume_error=float(np.sum(self.Fs_j) - np.sum(bd.sink) - np.sum(bd.fl["bot"])) / float(np.sum(self.Fs_j)),
                                   oxygen_out=float(np.sum(s_["H"][-1] * bd.leave * s_["fs_solid"][-1] + s_["Hl"][-1] * s_["fs_liquid"][-1])))
+        if self.W_j is not None:
+            meta["water"] = dict(charged=float(self.W_j.sum()), evaporated=float(self.dry["steam"].sum()))      # kg/hr
         if self.fo_cell is not None:
             meta["layer_stack"] = dict(pair_height=self.s["layer_stack"]["pair_height"], phase=self.s["layer_stack"].get("phase", 0.0),
                                        ore_share=self._lay_d[2].tolist(), depth=self.zf.tolist(),
@@ -1393,7 +1473,7 @@ class Furnace2D:
             Qf = np.maximum(self._cell_outflow(flows)[0], 1e-30)
             q = q / Qf * Nout[0]
         tot = q.sum()
-        out = {k: float(np.sum(q * st[k][0]) / tot) for k in ("T", "x", "y", "w", "v")}
+        out = {k: float(np.sum(q * st[k][0]) / tot) for k in ("T", "x", "y", "w", "v", *(("s",) if self.W_j is not None else ()))}
         out["F"] = float(tot)
         return out
 

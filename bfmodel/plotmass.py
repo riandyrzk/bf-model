@@ -6,7 +6,7 @@ from plotly.subplots import make_subplots
 
 from .massbalance import MassBalance, sankey_data
 
-IN_COL = {"Blast air": "#4ea8de", "Blast moisture": "#90e0ef", "Sinter": "#e76f51", "Lump ore": "#f4a261",
+IN_COL = {"Blast air": "#4ea8de", "Blast moisture": "#90e0ef", "Moisture of the charge": "#48cae4", "Sinter": "#e76f51", "Lump ore": "#f4a261",
           "Pellet": "#e9c46a", "Mn ore": "#b5838d", "Limestone": "#cdb4db", "Silica": "#adb5bd",
           "Coke": "#6c757d", "Scrap (Fe)": "#495057", "Injected oil": "#2a9d8f",
           "Unaccounted (closure)": "#d00000"}

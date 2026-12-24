@@ -21,6 +21,7 @@ FORMULA = {"FeO": {"Fe": 1, "O": 1}, "Fe2O3": {"Fe": 2, "O": 3}, "SiO2": {"Si": 
            "H2O": {"H": 2, "O": 1}, "O2": {"O": 2}}
 ELEMENTS = ["Fe", "C", "O", "N", "H", "Si", "Ca", "Mg", "Mn", "Al", "Ti", "P", "S"]
 VM = 22.4   # Nm3/kgmol
+WATER = "Moisture of the charge"
 
 
 def mw(sp: str) -> float:
@@ -218,13 +219,18 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
         p_el, p_an = oxide_elements(comp.get("pci", {}))
         add("PCI (coal)", "in", pci, {e: pci * f for e, f in p_el.items()}, "analysis from the user / plant", p_an)
 
+    # free water of the charge: leaves as steam with the top gas and takes no part in the element balances of the reactions
+    water = sum((inp.get("burden_water") or {}).values())
+    add(WATER, "in", water, {"H": water * frac("H2O", "H"), "O": water * frac("H2O", "O")}, "free water of the charge, by material: "
+        + ", ".join(f"{k.replace('_', ' ')} {v / 1e3:.2f} t/h" for k, v in (inp.get("burden_water") or {}).items()))
+
     if predicted:
         return _predict_outputs(S, mb, eta_H2)
 
     # ---------------- outputs
     if top_gas is not None:
         F0 = top_gas["F"]
-        g = {"CO": top_gas["x"], "CO2": top_gas["y"], "H2": top_gas["w"], "H2O": top_gas.get("v", 0.0)}
+        g = {"CO": top_gas["x"], "CO2": top_gas["y"], "H2": top_gas["w"], "H2O": top_gas.get("v", 0.0) + top_gas.get("s", 0.0)}
         g["N2"] = 1.0 - sum(g.values())
         gnote = "from the model run"
     else:
@@ -238,6 +244,10 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
         gm += kmol * mw(sp)
         for e, n in FORMULA[sp].items():
             gel[e] += kmol * n * M[e]
+    if water and top_gas is None:           # Table 4 is a dry analysis
+        gm += water
+        gel["H"], gel["O"] = gel["H"] + water * frac("H2O", "H"), gel["O"] + water * frac("H2O", "O")
+        gnote += " + steam of the charge"
     add("Top gas", "out", gm, gel, gnote)
     hm = out["hot_metal_observed"] if observed else out["hot_metal"]
     add("Hot metal", "out", hm, {e: hm * f for e, f in comp["hot_metal"].items() if e in ELEMENTS},
@@ -297,7 +307,9 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
     metal analysis) is reported in meta["warnings"].
     """
     out, comp = mb["outputs"], mb["compositions"]
-    ins = [s for s in S if s.kind == "in"]
+    inputs = [s for s in S if s.kind == "in"]
+    water = sum(s.mass for s in inputs if s.name == WATER)
+    ins = [s for s in inputs if s.name != WATER]
     tot = {e: sum(s.elements.get(e, 0.0) for s in ins) for e in ELEMENTS}
     unan = sum(s.mass - sum(s.elements.values()) for s in ins)   # mass of the solids not covered by analyses
     warn = []
@@ -346,6 +358,10 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
     for sp, v in n.items():
         for e, k in FORMULA[sp].items():
             gel[e] += v * k * M[e]
+    if water:
+        gm += water
+        for e in ("H", "O"):
+            gel[e] += water * frac("H2O", e)
     ndry = nCO + nCO2 + nN2 + n["H2"]
     g = {k: n[k] / ndry for k in ("CO", "CO2", "N2", "H2")}
     F0 = ndry * VM
@@ -354,6 +370,6 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
             Stream("Hot metal", "out", hm, hm_el, "computed: Fe balance, analysis of Table 3"),
             Stream("Slag", "out", slag, slag_el, "computed: oxide balance + unanalysed part of the charge"),
             Stream("Dust", "out", dust, dust_el, "Table 3 (fixed)")]
-    return MassBalance(ins + outs, mb.get("source", ""), g, slag_comp,
+    return MassBalance(inputs + outs, mb.get("source", ""), g, slag_comp,
                        meta=dict(F0=F0, observed=False, model_top_gas=False, predicted=True, warnings=warn,
-                                 top_gas_wet_H2O=nH2O * VM, slag_not_analysed=max(unan, 0.0)))
+                                 top_gas_wet_H2O=(nH2O + water / mw("H2O")) * VM, slag_not_analysed=max(unan, 0.0)))
