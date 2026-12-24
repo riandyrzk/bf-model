@@ -32,6 +32,7 @@ burden:                       # Fig. 4, straight lines from the centre to the wa
   d_coke: [0.06, 0.03]            # [m]
   rho_coke: 1000.0            # [kg/m3] sets the bed volume only; the mass flows are those of Table VI             # ASSUMED
   void_cohesive_factor: 0.2   # ore void at the lower edge of the cohesive zone / at the top: Dong et al. (2010), ref. 27 of the paper
+  size_cohesive_factor: 1.0   # ore size there / at the top. Dong et al. (2010): 0.4; Shen et al. do not print a value    # ASSUMED no change
 
 raceway_depth: 1.0            # [m], cavity of 1.0 m diameter in front of the tuyere (Sec. II-E)
 heat_exchange: {factor: 0.2, Re_factor: 9.0, factor_hot: 0.02, t_range: [1473.0, 1673.0]}   # Table III and Sec. II-B
@@ -45,8 +46,17 @@ model2d:
   melt_window: 60.0           # [K] numerical width of the change from solid to molten ore
   latent_heat: true           # heat of fusion between 1473 and 1673 K (Table IV: melting goes linearly between two temperatures)
 
+layers:                       # setting "layers": every ore layer and coke layer calculated. NOT done by Shen et al. ("the layered structure is
+                              # not explicitly considered", Sec. III-A); it follows the layered treatment of Dong et al. (2010), same furnace
+  pair_height: 0.82           # [m] one ore + coke pair at the stock line, from the 33 coke bands drawn in Fig. 6(d) (+/-0.02)
+  phase: 0.0                  # an ore layer lies on top at this moment; one pair later the picture repeats               # ASSUMED
+
 settings:                     # page Validation: name -> changes to the blocks above
   journal: {label: "Settings of this journal"}
+  layers:                     # the same, with each layer in its own cells
+    label: "Settings of this journal, every layer calculated"
+    grid: {dz: 0.1}
+    model2d: {gas_flow: explicit}
   simulator:                  # the furnace and charge of the journal with the equations the simulator uses by default (Muchi 1967)
     label: "Current settings of the simulator"
     raceway_depth: null

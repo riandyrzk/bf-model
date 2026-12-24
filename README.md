@@ -825,6 +825,36 @@ Single changes (RMSE, in brackets the mean difference):
 
 New options of the 2D model, all off by default: `latent_heat`, `heat_exchange`, `coke_size_profile`; `top: fs0` is now used by the 2D model too (0 in furnaces A and D).
 
+### Every ore and coke layer calculated (Dec 24, 2026)
+
+Shen et al. (2015) do **not** calculate the layers one by one: "the layered structure is not explicitly considered in this model" (Sec. III-A). They use an average bed that is harder to pass across the layers than along them, and our setting for this journal already did the same. The new option `gas_flow = "explicit"` goes one step further, along the lines of Dong, Yu, Chew, Zulli, Metall. Mater. Trans. B 41 (2010) 330 (ref. 27 of the paper, same furnace): each ore layer and each coke layer has its own cells. Ore reacts in the ore layers and coke in the coke layers, the ore layers soften between 1473 and 1673 K and close (void down to 20 %), and the gas passes through the coke between them.
+
+![Layers](docs/figures/app_validation_2015_layers.png)
+
+| | Average bed (journal) | Every layer |
+|---|---|---|
+| Solid temperature | 11.9 % | 11.9 % |
+| CO in the gas | 26.6 % | 26.8 % |
+| Gas utilisation | 14.3 % | 14.4 % |
+| Reduction of the ore | 7.3 % | 7.2 % |
+| Coke in the burden | 13.1 % | 12.9 % |
+| Iron oxides and iron | 13.4 % | 13.3 % |
+| Cohesive zone, axis | 13.3 to 17.8 m | 13.2 to 17.8 m |
+| Pressure drop | 25 kPa | 26 kPa |
+
+- **The errors do not change** (all differences 0.2 points or less). So the average bed of the journal is good enough for temperature and composition, and the missing layers were not the reason for the thick cohesive zone and the cold coke below it. Burden flow towards the raceway and a separate liquid phase remain the likely reasons, still not tested.
+- **What is new**: coke windows. In the cohesive zone about 8 times more gas flows sideways through the coke layers than through the soft ore layers.
+- Pairs of 0.5 and 1.2 m, rows of 0.05 m and 20 columns change the errors by at most 0.8 points (`python scripts/validate_shen2015.py --layers`).
+- Simulator: page *Model*, *Across the radius*, *Ore and coke in the calculation* = *Every layer*; thickness from the charge of Table 1 (A 1.13 m, D 0.85 m). Off by default. With the raceway furnace A settles, with a tuyere pressure of 3.24 kg/cm2 (journal 2.96); furnace D settles only with the equations of 2015, otherwise the page says that the result is approximate.
+
+| # | Assumption | Reason |
+|---|---|---|
+| 1 | One ore + coke pair is 0.82 m high at the stock line | fitted to the 33 coke bands drawn in Fig. 6(d), +/-0.02 m; every pair keeps its volume on the way down (bands follow this within 0.11 m). Mean ore layer at the belly 0.26 m, at the wall 0.35 m; Dong et al. (2010) print "around 30 cm" for the same furnace |
+| 2 | Flat layers, ore on top of its coke, one moment of the descent | the layers move; at three other moments the errors change by at most 0.3 points. Dong et al. average eight moments |
+| 3 | Burden temperature: ore and coke in a cell share one temperature, and heat moves down with the mean flow | as in the averaged model; one stream of burden |
+| 4 | Below the melting line only coke is left for the gas flow, but burden and liquid still exchange heat as one stream with the surface of the mixture | there is no separate liquid phase |
+| 5 | Size of the softening ore does not change | not printed by Shen et al.; with x 0.4 (Dong et al. 2010) the pressure drop rises from 26 to 46 kPa and CO error to 28.3 % |
+
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)
 
 ![B.F. (A)](docs/figures/combined_A.png)
@@ -848,7 +878,7 @@ The single list of what is still to be done; keep it current together with the a
 1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed in 1967 is too slow). Dec 23, 2026: Yagi & Muchi (1970, p. 392) print k2 = 2.99x10^13 instead of 10^3; it works in 2D (`data/yagi1970b.yaml`). Checked Dec 23, 2026: not used in the simulator, because the temperature profiles get worse (see the productivity section).
 2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
-4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) and, with the layered gas flow, has its own flow resistance. Left: softening-melting of ore layers, coke slits, extra pressure drop.
+4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) and, with the layered gas flow, has its own flow resistance. Since Dec 24, 2026 the layers can be calculated one by one, with softening ore layers and coke windows (option). Left: plant data for the softening.
 5. **Raceway / tuyere zone**: Eqs. 91-92 are in since Dec 23, 2026 (list 3f). Left: coke temperature from the overall heat balance (Eq. 90), eta from the raceway size, coal burnout against PCI rate.
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
@@ -866,7 +896,7 @@ The single list of what is still to be done; keep it current together with the a
 18. **Furnace D, lower part**: f_s lags below 16 m in 1D.
 20. **Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. The pressure drop was corrected on Dec 24, 2026 (voids of Ichikawa et al. 2017). Left: layer angles, voids and particle sizes from plant data; temperatures of furnace D with sloping layers; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8-9 of the 1982 paper comes out too high.
 
-21. **2D model against Shen et al. (2015)**: burden flow towards the raceway with a slow deadman, instead of plug flow (cohesive zone too thick, coke below it too cold); liquid phase; constants of Hatano et al. (1980) for coke gasification.
+21. **2D model against Shen et al. (2015)**: burden flow towards the raceway with a slow deadman, instead of plug flow (cohesive zone too thick, coke below it too cold; calculating every layer did not change this, Dec 24, 2026); liquid phase; constants of Hatano et al. (1980) for coke gasification.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

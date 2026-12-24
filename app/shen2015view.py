@@ -9,6 +9,7 @@ from plotly.subplots import make_subplots
 from scipy.interpolate import griddata
 
 import furnace3d as f3
+import layerfig as lf
 from bfmodel import shen2015 as sh
 from furnacefig import FONT, INK, MUTED
 
@@ -70,10 +71,12 @@ def maps(f, qs: dict) -> go.Figure:
 def page() -> None:
     cfg = sh.config()
     c = st.columns([1.3, 1.6, 2], vertical_alignment="bottom")
-    view = c[0].radio("Show", ["Side by side", "As in the journal (3D)"], horizontal=True, key="val15_view")
+    views = ["Side by side", "As in the journal (3D)", "Layers"]
+    view = c[0].radio("Show", views, horizontal=True, key="val15_view", help="Layers: needs the setting that calculates every layer.")
     setting = c[1].selectbox("Settings", list(cfg["settings"]), format_func=lambda k: cfg["settings"][k]["label"], key="val15_set", help=(
         "**Settings of this journal**: heat transfer and gas flow through layers as printed there; coke gasification by its rate "
-        "equation; heat for melting the ore.\n\n**Current settings of the simulator**: the equations of Muchi (1967)."))
+        "equation; heat for melting the ore.\n\n**Every layer calculated**: the same, but each ore layer and each coke layer has its own cells. "
+        "The journal itself does not do this: it calculates with an average of the layers.\n\n**Current settings of the simulator**: the equations of Muchi (1967)."))
     f, qs, err = run(setting)
     if not f.meta["converged"]:
         st.error("The model run did not finish normally, so this comparison is not valid.")
@@ -81,6 +84,16 @@ def page() -> None:
     with left:
         if view == "Side by side":
             st.plotly_chart(maps(f, qs), width="stretch", theme=None, config=CONFIG, key="val15_maps")
+        elif view == "Layers":
+            if "ore_layer" not in f.data:
+                st.info("Choose the setting \"every layer calculated\" to see the layers.")
+            else:
+                st.plotly_chart(lf.figure(f), width="stretch", theme=None, config=CONFIG, key="val15_layers")
+                ratio = lf.window_ratio(f)
+                st.caption(("" if ratio is None else f"In the cohesive zone {ratio:.0f} times more gas flows sideways through the coke layers than through "
+                            "the soft ore layers (coke windows). ") + "Strokes: direction of the gas, the dot is where it comes from.",
+                           help="Layer thickness: one ore + coke pair of 0.82 m at the stock line, counted from Fig. 6(d) of the journal. The layers "
+                                "are shown at one moment; at other moments the errors change by at most 0.3 points.")
         else:
             k = st.segmented_control("Variable", list(VARS), default="Ts", required=True, key="val15_var", format_func=lambda v: VARS[v][0],
                                      label_visibility="collapsed")
