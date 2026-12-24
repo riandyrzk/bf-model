@@ -79,6 +79,7 @@ app/details.py           page Details: all sliders and options (app/tab2d.py: th
 bfmodel/operating.py     plant inputs (t/h, blast) -> model parameters
 data/ores.yaml           sinter, lump ore and pellet: analysis, reducibility, porosity, size
 bfmodel/ores.py          separate ores: rate factor from the reducibility test, one reduction degree per ore
+scripts/check_ores_literature.py  separate ores against Deng et al. (2021) and Heikkila et al. (2020)
 scripts/compare_ores.py  one ore against separate ores, 0 to 60 % pellet, CSV + PNG
 bfmodel/heatbalance.py   heat balance of a 2D result
 bfmodel/raceway.py       tuyere zone: hot blast, oxygen, coal -> flame temperature and gas
@@ -480,6 +481,22 @@ The first three columns have 0.6 % pellet, as charged in 1967.
 - What 30 % pellet does, one property at a time (57.5 % at 0.6 % pellet): size only 61.1 %, porosity and reducibility only 56.1 %, analysis with the limestone it needs only 52.3 %. The limestone matters most.
 - This pellet is acid. In practice a more basic sinter or a fluxed pellet would replace most of the added limestone, so the 60 % column is an extreme case, not advice.
 - **Not validated**: no furnace data with the reduction of each ore apart were found. The comparison between mixes is more reliable than the level of one ore.
+
+**Check against the literature** (`python scripts/check_ores_literature.py`, `results/ores_literature.csv`, Dec 25, 2026). Industrial test of Deng et al., *Metalurgija* 60 (2021) 185 (450 m3 furnace, pellet share raised in five phases), with their sinter and pellet analyses; their lump ore is left out and slag CaO/SiO2 1.24 is **ASSUMED**, because neither is printed:
+
+| Pellet share of sinter + pellet [%] | 20 | 31 | 50 | 59 | 73 |
+|---|---|---|---|---|---|
+| Limestone, measured [kg/t] | 0 | 0 | 0 | 14 | 35 |
+| Limestone, model [kg/t] | 0 | 0 | 0 | 0 | 29 |
+| Coke, measured [kg/t] | 408 | 401 | 397 | 395 | 390 |
+| Carbon used, model [kg/t] | 413 | 412 | 410 | 409 | 410 |
+| Slag, model [kg/t] (not printed by Deng et al.) | 344 | 328 | 312 | 292 | 284 |
+| Ore reduced at 1000 C, model [%] | 61.9 | 62.6 | 63.6 | 64.2 | 63.7 |
+
+- With plant materials the limestone need agrees. It is mainly a mass balance, so it tests the analyses and not the kinetics.
+- The coke saving has the right sign but is far too small (carbon -0.6 %, coke measured -4.4 %).
+- With these less acid pellets the reduction rises a little with more pellet. The fall in the table above therefore belongs to the acid pellet of Zeng et al. and its limestone (122 kg/t at 30 % pellet), not to pellets in general.
+- Order of the ores: Heikkila et al., *Steel Res. Int.* (2020) 2000047, found lump ore slowest at every temperature, and sinter ahead of pellet from 800 C. With the sizes of furnace A the model has pellet ahead of sinter (62 against 59 % at 1000 C); with their sizes it gives their order (sinter 69, pellet 65, lump ore 37 %). The order of sinter and pellet thus depends on the sizes, and 18.5 mm for the sinter decides it here.
 
 **4. Additions and interpretations of the paper's equations**
 
