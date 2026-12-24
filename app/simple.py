@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -12,12 +13,14 @@ import furnace3d as f3
 import furnacefig as ff
 import layerfig as lf
 from bfmodel import available_furnaces, load_case, simulate, simulate2d
-from bfmodel.composition import assumed_point, charge_impurities, composition, modern_data
+from bfmodel.composition import assumed_point, charge_impurities, composition, limestone_for_basicity, modern_data
 from bfmodel.config import deep_merge, display_name
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import heat_balance
 from bfmodel.layers import build_html, charge_layers, payload
 from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides
+from bfmodel.massbalance import oxide_elements
+from bfmodel.ores import ore_data, rate_factor, separate
 from bfmodel.plotmass import sankey_figure
 from bfmodel.raceway import summary as raceway_summary
 from bfmodel.shen2015 import burden_flow_settings, simulator_options
@@ -31,6 +34,8 @@ st.markdown("""<style>
 .block-container, [data-testid="stMainBlockContainer"] {padding:3.6rem 1.2rem .5rem; max-width:none}
 .st-key-p_in, .st-key-p_mid, .st-key-p_out {height:calc(100vh - 8.4rem) !important; flex:0 0 auto !important; min-height:520px}
 .st-key-p_in [data-testid="stNumberInput"] label p {font-size:.82rem}
+.st-key-ore_table [data-testid="stNumberInput"] button {display:none} .st-key-ore_table [data-testid="stVerticalBlock"] {gap:.3rem}
+.st-key-ore_table input {padding:.2rem .5rem; font-size:.84rem} .st-key-ore_table p {font-size:.82rem; margin:0}
 .cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); gap:8px; margin:2px 0 10px}
 .card {border:1px solid #e1e4e8; border-radius:8px; padding:6px 10px; line-height:1.3}
 .card .l {font-size:.8rem; color:#666} .card .v {font-size:1.3rem; font-weight:600; color:#191919; white-space:nowrap}
@@ -90,13 +95,45 @@ with left, st.container(border=True, height=760, key="p_in"):
         "2D validation against that journal: gas flow through ore and coke layers and a raceway, slower heat transfer, "
         "coke gasification by its rate equation, reaction rates that depend on pressure, and heat for melting the ore.")) != "Muchi (1967)"
 
-    def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None):
+    def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None, hide=False):
         """Number box; returns the exact file value until the user changes the (rounded) number shown."""
         shown = float(fmt % v0)
         if pre + key not in st.session_state:
             st.session_state[pre + key] = shown
-        v = col.number_input(label, float(lo), float(hi), step=float(step), format=fmt, key=pre + key, help=help)
+        v = col.number_input(label, float(lo), float(hi), step=float(step), format=fmt, key=pre + key, help=help,
+                             label_visibility="collapsed" if hide else "visible")
         return v0 if abs(v - shown) < 1e-9 else v
+
+    mk_ = pre + "ores"
+    st.session_state.setdefault(mk_, "One ore (1967)")
+    three = st.segmented_control("Ores", ["One ore (1967)", "Separate ores"], key=mk_, required=True, help=(
+        "**One ore (1967)**: sinter, lump ore and pellet share the one analysis and size of Muchi (1967).\n\n**Separate ores**: each has its own "
+        "analysis, size, porosity and reducibility, and is reduced at its own speed. The start values are assumed, from the literature: "
+        "data/ores.yaml, README list 3i.")) != "One ore (1967)"
+    materials = None
+    if three:
+        with st.expander("Analysis and properties of the ores", expanded=True), st.container(key="ore_table"):
+            rows = {"TFe": "Fe total (%)", "FeO": "FeO (%)", "SiO2": "SiO2 (%)", "CaO": "CaO (%)", "MgO": "MgO (%)", "Al2O3": "Al2O3 (%)",
+                    "RI": "Reducibility RI (%)", "porosity": "Porosity (%)", "size": "Size (mm)"}
+            heads_ = {"sinter": "Sinter", "lump_ore": "Lump ore", "pellet": "Pellet"}
+            od = ore_data()
+            val = lambda k, r: (1000 if r == "size" else 100) * (od[k][r] if r in od[k] else od[k]["composition"][r])     # noqa: E731
+            head = st.columns([1.35, 1, 1, 1])
+            for c_, h in zip(head[1:], heads_.values()):
+                c_.markdown(f"**{h}**")
+            cell = {}
+            for r, lab in rows.items():
+                c = st.columns([1.35, 1, 1, 1], vertical_alignment="center")
+                c[0].markdown(lab)
+                for c_, k in zip(c[1:], heads_):
+                    with c_:
+                        cell[k, r] = num(st, f"ore_{k}_{r}", f"{heads_[k]}: {lab}", val(k, r), 0.0, 100.0, 1.0 if r in ("RI", "porosity", "size") else 0.1,
+                                         "%.1f" if r in ("RI", "porosity", "size") else "%.2f", hide=True) / (1000 if r == "size" else 100)
+            materials = separate({k: {"composition": {r: cell[k, r] for r in list(rows)[:6]}, **{r: cell[k, r] for r in ("RI", "porosity", "size")}}
+                                  for k in heads_})
+            st.caption("RI: reduction after 180 min at 900 °C in 30 % CO (GB/T 13241, ISO 7215).",
+                       help="Analyses and RI: Zeng et al., ISIJ Int. 65 (2025) 1803; FeO: Guo et al., Metals 16 (2026) 12; porosity: Barustan et al., "
+                            "ISIJ Int. 64 (2024) 1517; size of sinter and lump ore: Muchi (1967). All assumed for this furnace: replace with plant data.")
 
     st.markdown("**Charge** (t/h)")
     c = st.columns(2)
@@ -104,6 +141,15 @@ with left, st.container(border=True, height=760, key="p_in"):
     for i, (k, lab, step) in enumerate([("sinter", "Sinter", 5), ("lump_ore", "Lump ore", 5), ("pellet", "Pellet", 5),
                                         ("coke", "Coke", 1), ("limestone", "Limestone", 1)]):
         inp[k] = num(c[i % 2], k, lab, base[k], 0.0 if k != "coke" else 1.0, 2000, step)
+    hold = None
+    if three:
+        inp["materials"] = materials
+        c2 = st.columns([1.6, 1], vertical_alignment="bottom")
+        hk = pre + "hold"
+        st.session_state.setdefault(hk, True)
+        if c2[0].checkbox("Limestone from slag CaO/SiO2", key=hk, help="The limestone is calculated so that the slag gets this CaO/SiO2; the box Limestone is then "
+                          "not used. Sinter already brings CaO and acid pellet brings SiO2, so the need changes with the mix."):
+            hold = num(c2[1], "b2", "CaO/SiO2", 1.24, 0.6, 2.0, 0.05, "%.2f")
     t0 = num(c[1], "t0", "Charge temp. (°C)", case0["top"]["t0"] - K0, 20, 400, 10, "%.0f",
              help="Burden temperature at the stock line")
     st.markdown("**Blast**")
@@ -203,6 +249,15 @@ if shen:
     settings = {**eq_set, **settings}
 error = None
 try:
+    if three:
+        for k, h in heads_.items():
+            a_ = materials["compositions"][k]
+            if not 0.2 <= a_["TFe"] <= 0.7 or oxide_elements(a_)[1] > 1.02:
+                raise ValueError(f"the analysis of {h.lower()} is not possible: Fe must be 20 to 70 % and all oxides together at most 100 %")
+            if inp[k] > 0 and not (materials["ores"][k]["size"] > 0 and 0.02 <= materials["ores"][k]["porosity"] <= 0.7):
+                raise ValueError(f"size or porosity of {h.lower()} is out of range")
+    if hold is not None:
+        inp["limestone"] = limestone_for_basicity(case_hm, inp, hold, ref=ref_hm, **chem)
     comp0 = composition(case_hm, base, ref=ref_hm, **chem0)
     comp = composition(case_hm, inp, None if T_hm is None else T_hm + K0, ref=ref_hm, **chem)
     over = model_overrides(case0, inp)
@@ -284,7 +339,7 @@ with mid, st.container(border=True, height=760, key="p_mid"):
 
 # ----------------------------------------------------------------------------- 3. results
 with right, st.container(border=True, height=760, key="p_out"):
-    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Metal and slag", "Mass balance", "Heat balance"])
+    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Metal and slag", "Mass balance", "Heat balance"] + (["Ores"] if three else []))
     paper = load_paper_points(furnace) if is_base else None
     hb, zz = heat_balance(case, kin, f), zones(f)
     carbon = carbon_check(case0, inp, f)
@@ -423,5 +478,23 @@ with right, st.container(border=True, height=760, key="p_out"):
         st.caption("Percentages are shares of the total heat input. Between stock line and tuyere level, above 25 °C. "
                    "Negative: the reaction releases heat. Combustion at "
                    "the tuyeres and the hearth are outside the model" + ("." if shen else ", and so is the heat of fusion."))
+    if three:
+        with tabs[7]:
+            used = [k for k in ORES if k in f.meta["ores"]]
+            chart(ff.ore_reduction(mean, used, mk, 420), "ores")
+            at_ = lambda name, T: 100 * float(np.interp(T + K0, mean["t"], mean[name]))     # noqa: E731
+            total = sum(inp[k] for k in ORES)
+            ore_rows = {"Share of the ore (%)": lambda k: 100 * inp[k] / total, "Share of the iron (%)": lambda k: 100 * f.meta["ores"][k],
+                        "Reduced at 800 °C (%)": lambda k: at_(f"fs_{k}", 800), "Reduced at 1000 °C (%)": lambda k: at_(f"fs_{k}", 1000),
+                        "CaO brought in (t/h)": lambda k: inp[k] * materials["compositions"][k]["CaO"],
+                        "SiO2 brought in (t/h)": lambda k: inp[k] * materials["compositions"][k]["SiO2"],
+                        "Factor on the rate constant": lambda k: rate_factor(materials["compositions"][k], materials["ores"][k]["porosity"], materials["ores"][k]["RI"])}
+            st.dataframe(pd.DataFrame({heads_[k]: [f"{g(k):.2f}" if "Factor" in lab else f"{g(k):.1f}" for lab, g in ore_rows.items()] for k in used},
+                                      index=list(ore_rows)), width="stretch")
+            if hold is not None:
+                st.caption(f"Limestone for CaO/SiO2 {hold:.2f}: **{inp['limestone']:.1f} t/h**" + (
+                    ". The charge is already more basic than that." if inp["limestone"] == 0 else "."))
+            st.caption("The factor makes the calculated laboratory test agree with the RI; 1 is the rate constant of Muchi (1967). "
+                       "All ores melt at the same temperature.", help="Assumptions and limits: README, list 3i. No furnace data confirm the separate reduction of the ores.")
     st.download_button("Download 2D results (CSV)", lambda: f.to_frame().to_csv(index=False).encode(),
                        "field_2d.csv", key="dl")

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from .config import DATA_DIR, deep_merge, load_yaml
 from .kinetics import k8_silica
 from .massbalance import FORMULA, M, MassBalance, basicity, compute, mw
-from .operating import balance_case, default_inputs, model_overrides
+from .operating import ORES, balance_case, default_inputs, model_overrides
 from .raceway import reference_eta
 from .raceway import summary as raceway_summary
 
@@ -95,7 +95,8 @@ def _charge(case: dict, inputs: dict, coke_S: float, ore_P: float, coal_S: float
     c = balance_case(case, inputs)
     comp, h = c["mass_balance"]["compositions"], case["hearth"]
     comp["coke"] = {**comp["coke"], "Al2O3": h["coke_ash_Al2O3"] * comp["coke"]["SiO2"], "S": coke_S}
-    comp["ore"] = {**comp["ore"], "P": ore_P}
+    for k in ("ore", *(k for k in ORES if k in comp)):
+        comp[k] = {**comp[k], "P": ore_P}
     ash = case["raceway"]["coal"]["ash"]
     comp["pci"] = {**comp["pci"], **{k: ash * v for k, v in h["coal_ash"].items()}, "S": coke_S if coal_S is None else coal_S}
     return c
@@ -195,6 +196,18 @@ def composition(case: dict, inputs: dict, T_hot_metal: float | None = None, coke
     else:
         raise ValueError("no consistent hot metal analysis for these inputs")
     return Composition(T=T, hot_metal=hm, slag=b.slag_comp, LS=LS, f_Si=f_Si, T_flame=T_flame, balance=b)
+
+
+def limestone_for_basicity(case: dict, inputs: dict, target: float, **kw) -> float:
+    """Limestone [t/h] that gives the slag the CaO/SiO2 ``target``; 0 if the charge is already more basic. ``kw``: as for ``composition``."""
+    from scipy.optimize import brentq
+    g = lambda q: composition(case, {**inputs, "limestone": q}, **kw).basicity["B2"] - target       # noqa: E731
+    hi = 0.25 * sum(inputs[k] for k in ORES)
+    if g(0.0) >= 0:
+        return 0.0
+    if g(hi) < 0:
+        raise ValueError(f"slag CaO/SiO2 = {target:.2f} needs more than {hi:.0f} t/h of limestone")
+    return brentq(g, 0.0, hi, xtol=0.01)
 
 
 def modern_data() -> dict:

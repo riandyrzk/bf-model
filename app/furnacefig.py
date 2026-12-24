@@ -184,6 +184,20 @@ def profile(kind: str, mean, marks: dict, one_d=None, paper: dict | None = None,
     return fig
 
 
+ORE_STYLE = {"sinter": ("Sinter", ORANGE), "lump_ore": ("Lump ore", AQUA), "pellet": ("Pellet", BLUE)}
+
+
+def ore_reduction(mean, ores, marks: dict, height: int = 400) -> go.Figure:
+    """Degree of reduction of every ore along the height, and their mean by iron."""
+    fig = go.Figure()
+    for k in ores:
+        name, col = ORE_STYLE[k]
+        fig.add_trace(go.Scatter(x=100 * mean[f"fs_{k}"], y=mean.z, name=name, mode="lines", line=dict(color=col, width=2.2), hovertemplate="%{x:.1f}"))
+    fig.add_trace(go.Scatter(x=100 * mean["fs"], y=mean.z, name="All ores", mode="lines", line=dict(color=INK, width=1.6, dash="dot"), hovertemplate="%{x:.1f}"))
+    _depth_layout(fig, "Reduction of each ore", "%", marks, height)
+    return fig
+
+
 def reduction_rates(f, marks: dict, height: int = 340) -> go.Figure:
     """Oxygen removed per m of height by gas (indirect) and by carbon (direct)."""
     ind, dr = reduction_split(f)

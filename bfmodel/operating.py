@@ -7,6 +7,8 @@ and limestone. This module converts one into the other; it contains no furnace p
 Everything is scaled from the furnace file: a quantity of the paper's operating point is multiplied by
 (value with the new inputs) / (value with the file's inputs). With the file's own inputs the result is
 therefore exactly the validated case. Assumptions: README lists 3e and 3f.
+Separate ores: ``inputs["materials"]`` (see ores.separate) gives sinter, lump ore and pellet their own analysis (``compositions``) and
+their own size, porosity and reducibility (``ores``). The file's own operating point stays the reference (README list 3i).
 The gas temperature at the tuyeres follows from hot blast, oxygen, moisture, oil and coal (raceway.py).
 """
 from __future__ import annotations
@@ -15,6 +17,7 @@ import copy
 import math
 
 from .massbalance import MassBalance, compute
+from .ores import rate_factor
 from .raceway import VM, reference_eta, tuyere_gas_temperature
 
 ORES = ("sinter", "lump_ore", "pellet")
@@ -36,7 +39,38 @@ def default_inputs(case: dict) -> dict:
     return out
 
 
-def _bulk_density(case: dict, k: str) -> float:
+def _ore_iron(compositions: dict, inputs: dict) -> float:
+    """Iron in the ores [t/h]; an ore without an analysis of its own has the average one of the file."""
+    return sum(inputs[k] * compositions.get(k, compositions["ore"])["TFe"] for k in ORES)
+
+
+def _mean_ore_size(case: dict) -> float:
+    """Sauter mean size of the ores in the charge table of the furnace file [m] (A 1.94 cm)."""
+    m = {k: q for k, q in case["charge"]["materials"].items() if k in ORES and q.get("dia") and q["vol"] > 0}
+    return sum(q["vol"] for q in m.values()) / sum(q["vol"] / (q["dia"] / 100) for q in m.values())
+
+
+def _separate_ores(case: dict, inputs: dict, vol: dict, compositions: dict, po: float) -> tuple[dict, float]:
+    """(burden.ores, mean ore size) for ores with their own properties; po: ore share of the bed volume.
+
+    Size and number per m3 keep the ratio to the charge table that the file's d_ore and N_ore have for the single ore, so three ores of
+    the mean size, the same porosity and factor 1 react exactly like the single ore."""
+    bu, d0 = case["burden"], _mean_ore_size(case)
+    q, tot = inputs["materials"]["ores"], sum(vol[k] for k in ORES)
+    present = [k for k in ORES if vol[k] > 0]
+    iron = {k: inputs[k] * compositions[k]["TFe"] for k in present}
+    po0 = 1.0 - bu["vol_frac_coke"] - bu["vol_frac_limestone"]
+    ores = {k: dict(d=(bu.get("d_ore") or bu["dp"]) * q[k]["size"] / d0,
+                    N=bu["N_ore"] * po / po0 * vol[k] / tot * (d0 / q[k]["size"]) ** 3,
+                    porosity=q[k]["porosity"], share=iron[k] / sum(iron.values()),
+                    k_factor=q[k].get("k_factor") or rate_factor(compositions[k], q[k]["porosity"], q[k]["RI"])) for k in present}
+    return ores, tot / sum(vol[k] / q[k]["size"] for k in present)
+
+
+def _bulk_density(case: dict, k: str, materials: dict | None = None) -> float:
+    own = ((materials or {}).get("ores") or {}).get(k, {}).get("bulk")
+    if own:
+        return own
     m = case["charge"]["materials"].get(k, {})
     if m.get("vol"):
         return m["mass"] / m["vol"]
@@ -60,6 +94,7 @@ def balance_case(case: dict, inputs: dict) -> dict:
                         Vb=mb["inputs"]["Vb"] * inputs["humidity"] / base["humidity"],
                         O2_blast=0.21 + inputs["O2_enrichment"] / 100.0, pci=inputs["pci"] * 1e3, oil=inputs["oil"] * 1e3)
     mb["compositions"]["pci"] = {k: v for k, v in case["raceway"]["coal"].items() if k in ("C", "H", "O", "N")}
+    mb["compositions"].update(copy.deepcopy(inputs.get("materials", {}).get("compositions", {})))
     mb["ore_split"] = {k: inputs[k] for k in ORES}
     return c
 
@@ -72,25 +107,28 @@ def predicted_balance(case: dict, inputs: dict) -> MassBalance:
 def model_overrides(case: dict, inputs: dict) -> dict:
     """Overrides for ``simulate`` / ``simulate2d``. Empty when the inputs are those of the file."""
     base = default_inputs(case)
-    if all(math.isclose(inputs[k], base[k], rel_tol=1e-9, abs_tol=1e-9) for k in base):
+    mat = inputs.get("materials") or {}
+    if not mat and all(math.isclose(inputs[k], base[k], rel_tol=1e-9, abs_tol=1e-9) for k in base):
         return {}
     op, bu, top, mb = case["operation"], case["burden"], case["top"], case["mass_balance"]
     fixed = {k: mb["inputs"].get(k, 0.0) / 1e3 for k in ("mn_ore", "silica")}     # t/h, not varied
-    bulk = {k: _bulk_density(case, k) for k in (*ORES, "coke", "limestone")}
+    bulk0 = {k: _bulk_density(case, k) for k in (*ORES, "coke", "limestone")}
+    bulk = {k: _bulk_density(case, k, mat) for k in bulk0}
     v_fixed = sum(m / _bulk_density(case, k) for k, m in fixed.items() if m > 0)
 
-    def bed(i):
+    def bed(i, bulk):
         vol = {k: i[k] / bulk[k] for k in bulk}
         return dict(vol=vol, V=sum(vol.values()) + v_fixed, M=sum(i[k] for k in bulk) + sum(fixed.values()),
                     ore=sum(i[k] for k in ORES), v_ore=sum(vol[k] for k in ORES))
 
-    b0 = bed(base)
-    b1 = bed({**inputs, "limestone": max(inputs["limestone"], MIN_LIMESTONE * base["limestone"])})
+    b0 = bed(base, bulk0)
+    b1 = bed({**inputs, "limestone": max(inputs["limestone"], MIN_LIMESTONE * base["limestone"])}, bulk)
     rV, r_ore = b1["V"] / b0["V"], b1["ore"] / b0["ore"]
     r_lime = b1["vol"]["limestone"] / b0["vol"]["limestone"]
     comp = mb["compositions"]
     fe_mn = fixed["mn_ore"] * comp["mn_ore"]["TFe"]
-    r_fe = (b1["ore"] * comp["ore"]["TFe"] + fe_mn) / (b0["ore"] * comp["ore"]["TFe"] + fe_mn)
+    comp1 = {**comp, **mat.get("compositions", {})}
+    r_fe = (_ore_iron(comp1, inputs) + fe_mn) / (_ore_iron(comp, base) + fe_mn)
 
     # bed shares; the ore keeps its particle size, so N per m3 follows the ore share of the bed
     pc0, pl0 = bu["vol_frac_coke"], bu["vol_frac_limestone"]
@@ -98,7 +136,11 @@ def model_overrides(case: dict, inputs: dict) -> dict:
     pc, pl = pc0 * (b1["vol"]["coke"] / b0["vol"]["coke"]) / rV, pl0 * r_lime / rV
     po = 1.0 - pc - pl
     d_ore = (6.0 * (1.0 - case["assumed"]["void"]) * po0 / (math.pi * bu["N_ore"])) ** (1.0 / 3.0)
-    inv_d = lambda o, c, l: o / d_ore + c / bu["dc"] + l / bu["dL"]     # noqa: E731  Sauter mean, as in model2d
+    inv_d = lambda o, c, l, d=d_ore: o / d + c / bu["dc"] + l / bu["dL"]     # noqa: E731  Sauter mean, as in model2d
+    ores, r_d = {}, 1.0                                                 # r_d: mean ore size / that of the file
+    if mat.get("ores"):
+        ores, d1 = _separate_ores(case, inputs, b1["vol"], {k: comp1.get(k, comp1["ore"]) for k in ORES}, po)
+        r_d = d1 / _mean_ore_size(case)
 
     coal = case["raceway"]["coal"]
     raceway = dict(T_blast=inputs["T_blast"], pci=inputs["pci"] * 1e3, oil=inputs["oil"] * 1e3)
@@ -124,11 +166,15 @@ def model_overrides(case: dict, inputs: dict) -> dict:
                           N2_injected=inputs["pci"] * 1e3 * coal["N"] / 28.014 * VM,
                           CO_injected=inputs["pci"] * 1e3 * coal["O"] / 15.999 * VM),
         "raceway": raceway,
-        "burden": dict(vol_frac_coke=pc, vol_frac_limestone=pl, N_ore=bu["N_ore"] * po / po0,
-                       dp=bu["dp"] * inv_d(po0, pc0, pl0) / inv_d(po, pc, pl)),
+        "burden": dict(vol_frac_coke=pc, vol_frac_limestone=pl, N_ore=bu["N_ore"] * po / po0 / r_d ** 3,
+                       dp=bu["dp"] * inv_d(po0, pc0, pl0) / inv_d(po, pc, pl, d_ore * r_d)),
         "top": gas,
         "charge": {"materials": materials},
     }
+    if ores:
+        out["burden"].update(ores=ores, d_ore=(bu.get("d_ore") or bu["dp"]) * r_d)
+        for k in ORES:
+            materials[k]["dia"] = 100 * mat["ores"][k]["size"]
     out["operation"]["T_tuyere_gas"] = tuyere_gas_temperature({**op, **out["operation"]}, {**case["raceway"], **raceway},
                                                               reference_eta(case))
     return out

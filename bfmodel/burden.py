@@ -156,11 +156,19 @@ class Burden:
         phi = np.clip((t.ravel() - lo) / (hi - lo), 0.0, 1.0)
         col = np.tile(np.arange(nr), m.nz)
         # solids leaving each cell: hematite as charged (tracer), still solid, oxygen removed, limestone gone, limestone, coke, volumes, mass
+        # with several ores also H and O of every ore (H0, O0, H1, ...); H and O are their sums
         names = ("Ho", "H", "O", "Lg", "L", "C", "Vo", "Vc", "M")
+        ores = range(len(m.ore_names))
+        if ores:
+            r.update({k: R[k].reshape(len(ores), N).copy() for k in ("R1o", "R5o")})
+            names += tuple(f"{q}{i}" for q in "HO" for i in ores)
         X = {k: np.zeros(N) for k in names}
         start = dict(Ho=self.H0, H=self.H0, O=3 * m.fs0 * self.H0, Lg=0 * self.L0, L=self.L0, C=self.C0, Vo=m.Fs_j * self.fo0,
                      Vc=m.Fs_j * (1 - self.fo0), M=self.M0)
-        In = {k: np.zeros(N) for k in ("H", "O", "C", "M")}
+        for i in ores:
+            start.update({f"H{i}": self.H0 * m.ore_share[i], f"O{i}": 3 * m.fs0 * self.H0 * m.ore_share[i]})
+        per_ore = tuple(f"{q}{i}" for q in "HO" for i in ores)
+        In = {k: np.zeros(N) for k in ("H", "O", "C", "M", *per_ore)}
         melt = {k: np.zeros(N) for k in ("H", "O", "M")}
         capped = np.zeros(N, bool)
         top = m.idx[0]
@@ -172,10 +180,19 @@ class Burden:
                 x[k][first] += start[k][c[first]] if not np.isscalar(start[k]) else start[k]
             for k in In:
                 In[k][c] = x[k]
+            for i in ores:                                        # every ore by itself: not more oxygen than it still holds
+                tot, cap = V[c] * (r["R1o"][i, c] + r["R5o"][i, c]), np.maximum(3 * x[f"H{i}"] - x[f"O{i}"], 0.0)
+                f = np.where(tot > cap, cap / np.maximum(tot, 1e-30), 1.0)
+                capped[c] |= tot > cap * (1 + 1e-12)
+                r["R1o"][i, c] *= f
+                r["R5o"][i, c] *= f
+                x[f"O{i}"] = x[f"O{i}"] + tot * f
+            if ores:
+                r["R1"][c], r["R5"][c] = r["R1o"][:, c].sum(axis=0), r["R5o"][:, c].sum(axis=0)
             # indirect reduction: not more oxygen than the solid ore still holds
             tot, cap = V[c] * (r["R1"][c] + r["R5"][c]), np.maximum(3 * x["H"] - x["O"], 0.0)
             f = np.where(tot > cap, cap / np.maximum(tot, 1e-30), 1.0)
-            capped[c] = tot > cap
+            capped[c] |= tot > cap
             r["R1"][c] *= f
             r["R5"][c] *= f
             dO = V[c] * (r["R1"][c] + r["R5"][c])
@@ -194,7 +211,7 @@ class Burden:
             # melting: the solid ore left is at most (1 - phi) of what was charged into this stream
             stay = np.minimum(x["H"], x["Ho"] * (1.0 - phi[c])) / np.maximum(x["H"], 1e-30)
             melt["H"][c], melt["O"][c], melt["M"][c] = (x[k] * (1 - stay) for k in ("H", "O", "M"))
-            for k in ("H", "O", "M", "Vo"):
+            for k in ("H", "O", "M", "Vo", *per_ore):
                 x[k] = x[k] * stay
             for k in names:
                 X[k][c] = x[k]
@@ -216,7 +233,7 @@ class Burden:
         r["R3"] = r3.ravel()
         Ml = np.cumsum(g(melt["M"]) - 16 * Vv * r3, axis=0)
         for k in r:
-            R[k] = r[k].reshape(m.nz, nr)
+            R[k] = r[k].reshape(*r[k].shape[:-1], m.nz, nr)
         d = {k: g(X[k]) for k in names}
         tiny = 1e-12 * self.H0.sum()
         frac = lambda O, H, before: np.where(H > tiny, O / (3 * np.maximum(H, tiny)), before)         # noqa: E731
@@ -229,6 +246,10 @@ class Burden:
                    fl=np.clip(d["Lg"] / np.maximum(d["L"], 1e-30), 0.0, 1.0), melted=1.0 - d["H"] / np.maximum(d["Ho"], tiny),
                    fo=d["Vo"] / np.maximum(vol, 1e-30), H=d["H"], C=d["C"], M_ore=d["M"], M=d["M"] + d["C"], Hl=Hl, Ml=np.maximum(Ml, 0.0),
                    melt_M=g(melt["M"]), melt_H=g(melt["H"]), Ho=d["Ho"], volume=vol, capped=capped.reshape(m.nz, nr))
+        if ores:
+            pair = lambda D, before: [np.minimum(frac(g(D[f"O{i}"]), g(D[f"H{i}"]), before[i]), 1.0) for i in ores]     # noqa: E731
+            out["fs_o"] = np.stack(pair(X, [1.0] * len(ores)))
+            out["fs_in_o"] = np.stack(pair(In, out["fs_o"]))
         if sink:
             inflow = np.zeros(N)
             for a in range(4):
@@ -245,9 +266,13 @@ class Burden:
         m = self.m
         self.flow()
         zero = {k: np.zeros((m.nz, m.nr)) for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
+        if m.ore_names:
+            zero.update({k: np.zeros((len(m.ore_names), m.nz, m.nr)) for k in ("R1o", "R5o")})
         self.state = self.march(zero, st["t"])
         self.state["fs_solid"] = np.where(st["fs"] < 1, st["fs"], 1.0)
         self.state["fs_liquid"] = self.state["fs_solid"].copy()
+        if m.ore_names:
+            self.state["fs_o"] = np.minimum(st["fs_o"], 1.0)
         st["tl"] = st["t"].copy()
 
     def rates(self, st: dict, t_shift: float = 0.0) -> dict:
@@ -263,9 +288,13 @@ class Burden:
         done = s["fs_solid"] >= 1.0
         # R3 needs the melt: full rate (surface of the coke) where all ore of the column has passed as liquid
         wet = np.clip(s["Hl"] / self.H0[None, :], 0.0, 1.0)
-        return {"R1": np.where(done, 0.0, raw["R1"] * ore), "R5": np.where(done, 0.0, raw["R5"] * ore),
+        out = {"R1": np.where(done, 0.0, raw["R1"] * ore), "R5": np.where(done, 0.0, raw["R5"] * ore),
                 "R4": np.where(st["fl"] >= 1.0, 0.0, raw["R4"] * ore), "R2": raw["R2"] * coke, "R6": raw["R6"] * coke,
                 "R3": np.where(s["fs_liquid"] >= 1.0, 0.0, wet * kv.rate_R3(tt, s["fs_liquid"], env, m.kin)), "phi": s["melted"]}
+        if m.ore_names:
+            r1, r5 = m.ore_rates(st, tt, s["fs_o"], rho, G)
+            out.update(R1o=r1 * ore, R5o=r5 * ore, R1=(r1 * ore).sum(axis=0), R5=(r5 * ore).sum(axis=0))
+        return out
 
     def bed(self):
         """(ore share, coke void, coke size) of every cell; the deadman has its own coke."""

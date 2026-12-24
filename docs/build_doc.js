@@ -452,6 +452,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["5", "Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (Yu et al. keep productivity fixed)", "2.2"],
   ["6", "Tuyere zone: fixed coke temperature and η, corrected Eq. 91, borrowed coal analysis, complete burnout (added 23 Dec 2026)", "6.7"],
   ["7", "Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set; Si from the coke and coal ash at the flame temperature; S from equilibrium with carbon, 73% reached (added 23 Dec 2026)", "6.8"],
+  ["8", "Separate ores (optional): analyses, RI, porosity and size from different literature samples; one factor on k₁ and k₅ from the RI; same melting point and void for all ores (added 24 Dec 2026)", "6.10"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -475,8 +476,8 @@ c.push(H2("6.6 Inputs in t/h on the page Model and heat balance"));
 c.push(P("bfmodel/operating.py turns the plant inputs into model parameters by scaling the furnace file; bfmodel/heatbalance.py gives the heat balance of a 2D result. With the file's own inputs nothing is scaled."));
 c.push(table(["Item", "Value", "Reason"], [
   ["Bed volume flow Fs, bulk density, cH0, cL0, FmH, coke share", "paper's value x (new inputs / file's inputs), volumes from the t and m³ per charge of Table 1", "Tables 1 and 3 give slightly different totals (A 269 against Fs 271.7 m³/h); scaling keeps the validated point exact"],
-  ["Pellet bulk density", "2.0 t/m³ (Table 1, A: 0.20 t / 0.10 m³), also for D", "D charges no pellet. From a very small amount: replace with plant data"],
-  ["Sinter, lump ore and pellet", "same analysis and same mean particle size; a new mix changes only the bed volume", "One ore analysis in Table 5; the effect of pellet size and reducibility is therefore **not** calculated"],
+  ["Pellet bulk density, setting One ore (1967)", "2.0 t/m³ (Table 1, A: 0.20 t / 0.10 m³), also for D", "D charges no pellet. From a very small amount: replace with plant data"],
+  ["Sinter, lump ore and pellet, setting One ore (1967) (start setting)", "same analysis and same mean particle size; a new mix changes only the bed volume", "One ore analysis in Table 5. The setting Separate ores calculates each ore by itself: Section 6.10"],
   ["Particle size dp, N", "N follows the ore share of the bed; dp by the Sauter mean of ore, coke and limestone", "As in the 2D model for a radial burden"],
   ["Mn ore, silica, scrap, dust", "as in the file", "Not on the page"],
   ["Hot metal analysis", "the file's analysis for the inputs of the 1D and 2D models; the results shown on the page use Section 6.8", "Keeps the furnace calculation as validated; the effect on slag rate and top gas is small"],
@@ -562,6 +563,58 @@ c.push(table(["Item", "Value", "Source"], [
 c.push(gap());
 c.push(P("The materials analyses of ore, limestone and coke ash, and the coal's C, H, O, N and ash content, stay as before. The start inputs are **ASSUMED** to be the operating point where Si is 0.44%. With them: 1504 °C, C 4.65, Si 0.44, Mn 0.52, P 0.075, S 0.014%, CaO/SiO₂ 1.20. S is below the typical 0.029%, because this charge brings only 2.4 kg S per t hot metal; the furnace of Cardoso et al. has 3.1."));
 c.push(...figure("app_hot_metal_slag.png", "Figure H1. Page Model, tab Metal and slag: hot blast raised from 1093 to 1150 °C.", 6.3));
+c.push(H2("6.10 Sinter, lump ore and pellet as separate ores (page Model only, optional, added 24 Dec 2026)"));
+c.push(P("(Section 6.9 is kept free for the Indonesian materials, which are not in this version.) The start setting stays the one ore of Muchi (1967), and the validations do not use this section. With the setting Separate ores each ore has its own analysis, size, porosity and rate constant, and its own reduction degree on the way down (bfmodel/ores.py, data/ores.yaml)."));
+c.push(table(["", "Sinter", "Lump ore", "Pellet", "Source"], [
+  ["Total Fe [%]", "54.58", "64.60", "62.25", "Zeng et al., ~ISIJ Int.~ 65 (2025) 1803, Table 1 (S-A, L-A, P-A)"],
+  ["FeO [%]", "9.13", "1.01", "0.30", "Guo et al., ~Metals~ 16 (2026) 12, Table 2 (other samples)"],
+  ["SiO₂ [%]", "5.75", "5.40", "7.36", "Zeng et al. (2025)"],
+  ["CaO [%]", "11.19", "0.08", "0.66", "Zeng et al. (2025)"],
+  ["MgO [%]", "2.29", "0.01", "0.54", "Zeng et al. (2025)"],
+  ["Al₂O₃ [%]", "2.57", "1.34", "1.00", "Zeng et al. (2025)"],
+  ["MnO, TiO₂ [%]", "0.36, 0.56", "0.36, 0.56", "0.36, 0.56", "Muchi (1967), Table 5; not given by Zeng et al."],
+  ["CaO/SiO₂", "1.95", "0.01", "0.09", "from the lines above"],
+  ["Reducibility index RI [%]", "83.5", "72.4", "69.2", "Zeng et al. (2025), test GB/T 13241"],
+  ["Porosity [%]", "43.6", "11.6", "34.5", "Barustan et al., ~ISIJ Int.~ 64 (2024) 1517 (other samples)"],
+  ["Size [mm]", "18.5", "21.8", "12.0", "Muchi (1967), Table 1; pellet assumed (usual 10-16 mm)"],
+  ["Bulk density [t/m³]", "Table 1 of Muchi", "Table 1 of Muchi", "2.14", "pellet: de Medeiros & Castro, ~ISIJ Int.~ 65 (2025) no. 13, Table 3"],
+  ["Factor on k₁ and k₅ (**calibrated**)", "0.70", "1.31", "0.68", "fitted so that the calculated test gives the RI"],
+  ["RI calculated without the factor [%]", "93.9", "65.0", "82.7", "Eq. (6) as printed"]
+], [2100, 1250, 1250, 1250, 3176]));
+c.push(gap());
+c.push(P("All these values are **ASSUMED** for the furnace: they come from different samples, none Indonesian. Each can be changed on the page."));
+c.push(table(["Assumption", "Choice", "Reason"], [
+  ["Rate", "Eqs. (6) and (48) for each ore, porosity in Eqs. (10)-(11), one factor on k₁", "the only thing a single RI number can fix"],
+  ["Test for the factor", "900 °C, 30 % CO, 70 % N₂, 10-12.5 mm, 15 NL/min, 180 min; the FeO in the ore counts as reduced", "GB/T 13241"],
+  ["H₂", "same factor on k₅", "no RI with H₂ for these samples"],
+  ["Reduction at the top of the furnace", "0 for every ore; the FeO in the sinter is not counted as reduced", "as Muchi (1967)"],
+  ["Size in the furnace", "the ratio of the fitted ore size of the file (2.10 cm) to the mean of the charge table (1.94 cm) is kept for every ore", "three equal ores then give the single ore again"],
+  ["Shared by all ores", "gas, solid and gas temperature, melting point 1673 K, specific heat", "no softening data for the separate ores in these sources"],
+  ["Molten FeO (R3)", "divided over the ores in proportion to the oxygen left", "one melt"],
+  ["Void of the bed", "0.30 for every mix", "no data; the pressure drop changes only through the particle size"],
+  ["Limestone", "optional: solved for a target CaO/SiO₂ of the slag (start 1.24, the calculated value of the base case)", "otherwise the acid pellet changes the slag basicity"]
+], [2000, 4000, 3026]));
+c.push(gap());
+c.push(P("**Result, furnace A, 2D** (scripts/compare_ores.py). Pellet replaces sinter at the same iron input; coke, blast and lump ore stay the same. Pellet is in % of the ore mass; the first three columns have 0.6 % pellet, as charged in 1967."));
+c.push(table(["", "One ore (1967)", "Separate, same t/h and limestone", "Separate, CaO/SiO₂ 1.24", "30 % pellet", "60 % pellet"], [
+  ["Hot metal [t/h]", "145.8", "143.8", "143.8", "143.8", "143.8"],
+  ["Slag [kg/t]", "343", "357", "318", "314", "310"],
+  ["CaO/SiO₂ of the slag", "1.24", "1.61", "1.24", "1.24", "1.24"],
+  ["Limestone [t/h]", "11.2", "11.2", "1.5", "17.6", "32.8"],
+  ["Gas utilisation CO [%]", "40.3", "37.5", "38.6", "38.6", "39.4"],
+  ["Top gas [°C]", "343", "342", "372", "341", "328"],
+  ["Ore reduced at 1000 °C [%]", "56.8", "53.7", "57.5", "53.7", "52.2"],
+  ["Ore reduced at the tuyeres [%]", "94.7", "93.2", "96.1", "93.6", "89.9"],
+  ["Pressure drop [kg/cm²]", "1.56", "1.56", "1.62", "1.64", "1.69"],
+  ["Carbon used [kg/t]", "415", "423", "422", "423", "418"]
+], [2526, 1300, 1300, 1300, 1300, 1300]));
+c.push(gap());
+c.push(...figure("ores_comparison.png", "Figure O1. Effect of the pellet share, furnace A, slag CaO/SiO₂ 1.24.", 6.3));
+c.push(B("With one ore, 30 % pellet changes almost nothing (reduced at 1000 °C 56.2 instead of 56.8 %, slag and limestone the same). The separate ores show the effect."));
+c.push(B("At 1000 °C and 30 % pellet: pellet 62 %, sinter 59 %, lump ore 44 % reduced. The pellet is ahead because it is small, although its reducibility is the lowest."));
+c.push(B("What 30 % pellet does, one property at a time (57.5 % at 0.6 % pellet): size only 61.1 %, porosity and reducibility only 56.1 %, analysis with the limestone it needs only 52.3 %. The limestone matters most."));
+c.push(B("This pellet is acid. In practice a more basic sinter or a fluxed pellet would replace most of the added limestone, so the 60 % column is an extreme case, not advice."));
+c.push(B("**Not validated**: no furnace data with the reduction of each ore apart were found. The comparison between mixes is more reliable than the level of one ore."));
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
 c.push(P("bfmodel/model2d.py uses the same rates, heats of reaction, gas–solid heat transfer (Eq. 81) and Ergun law (Eq. 74) as the 1D model, on rows of 0.2 m and 8 radial columns. Gas flows up in r and z along the pressure field of the vector Ergun law and takes the more permeable path; species are marched cell by cell with molar flows, so N₂, C, H and O are conserved exactly, and the water-gas shift is held at equilibrium in each cell. Solids descend in plug flow (one stream tube per column) and the ore/coke ratio can vary with radius. Gas and solid energy are solved together, with the wall loss at the outer ring."));
@@ -933,7 +986,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (layered_voids); the softening of ore layers in the CZ (cz_softening) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).",
   "**Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
   "**Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.",
-  "**Decide the seven assumptions in Section 6.4.**",
+  "**Decide the eight assumptions in Section 6.4.**",
   "**Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H₂O** so that the minor elements and H close (needs plant data).",
   "**Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
   "**Hot metal and slag**: composition is in since Dec 23, 2026 (Section 6.8). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.",
@@ -945,11 +998,13 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Productivity paper**: find why the top gas holds more CO₂ than in the journal at low pressure, which weakens the effect of pressure and blast temperature; pre-reduced ore (Figs. 10–11).",
   "**Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. The pressure drop was corrected on 24 December 2026 (voids of Ichikawa et al. 2017). Left: layer angles, voids and particle sizes from plant data; temperatures of furnace D with sloping layers; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8–9 of the 1982 paper comes out too high.",
   "**2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Coke below the cohesive zone corrected Dec 24, 2026 (560 to 180 K too cold), cohesive zone Dec 25, 2026 (starts 0.7 instead of 1.5 m too high, 2.8 instead of 3.3 m thick, journal 2.3 m). Left: contact surface of the liquid from Niu et al. (1996) is in, but for this journal a factor of 0.0005 is still fitted, most likely because of its heat balance; constants of Hatano et al. (1980) for coke gasification.",
+  "**Separate ores** (Section 6.10, added 24 Dec 2026). Left: analysis, RI, porosity and size of the ores of an Indonesian plant; softening and melting temperature of each ore; bed void of a mix with small pellets; fluxed pellet; a furnace or test with the reduction of each ore measured apart.",
   "**1970 cases and R1 settings:** find out why the 1970 whole-furnace runs fit better with the earlier R1 settings (T^1.78, mean size).",
 ].forEach(t => c.push(B(t)));
 
 // 8 reproduce
 c.push(H1("14. How to reproduce"));
+c.push(B("python scripts/compare_ores.py — one ore against separate ores, 0 to 60 % pellet (Section 6.10)"));
 c.push(P("From the repository folder (see README.md):"));
 c.push(B("python scripts/run_mass_balance.py A (or D, --observed, --computed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
 c.push(B("streamlit run app/streamlit_app.py — page Model: inputs in t/h, 2D furnace and results on one screen (Sections 6.6 to 6.8); page Validation: model against the five papers; page Details: all sliders and the reaction checks R1–R7."));

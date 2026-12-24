@@ -79,24 +79,48 @@ def rate_R3(t, fs, env, kin):
     return k3 * A_V * cW ** 2
 
 
-def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
-    """Return dict R1..R6 (before the melting split): R1, R3, R5 as in kinetics.py with
-    phi = 0 / 1 applied by the caller."""
+def ore_rates(T, t, fs, x, y, w, v, p, rho, G, env, kin, opts):
+    """(R1, R5) of one ore. With several ores: called once for each, with its own fs and env."""
     fsc = np.clip(fs, 0.0, 1.0 - EPS)
-    flc = np.clip(fl, 0.0, 1.0 - EPS)
-    Rk, Ra = kin["gas_constant_kcal"], kin["gas_constant_atm"]
-    out = {}
+    Rk = kin["gas_constant_kcal"]
     pD = pr.P_STD / p if opts.get("pressure_in_diffusivity") else 1.0      # D ~ 1/P', see kinetics._pD
     # R1
     dp, N, phi = ore_diameter(env), env["N_ore"], env["phi_ore"]
     kf = _film(dp, pD * D_CO(T, kin), T, rho, p, G)
     Ds = pD * D_CO(t, kin) * env["eps_v"] * env["xi"]
-    k1 = kin["R1"]["k1"]["A"] * np.exp(-kin["R1"]["k1"]["Ea_over_R"] / t)
+    k_ore = env.get("k_factor", 1.0)
+    k1 = k_ore * kin["R1"]["k1"]["A"] * np.exp(-kin["R1"]["k1"]["Ea_over_R"] / t)
     K = K1(t, fsc, kin)
     xe = (x + y) / (1.0 + K)
     res = 1.0 / kf + (dp / 2.0) * ((1.0 - fsc) ** (-1.0 / 3.0) - 1.0) / Ds \
         + 1.0 / ((1.0 - fsc) ** (2.0 / 3.0) * k1 * (1.0 + 1.0 / K))
-    out["R1"] = np.maximum(np.pi * dp ** 2 / phi * N * (_conc(x, t, p, opts) - _conc(xe, t, p, opts)) / res, 0.0)
+    R1 = np.maximum(np.pi * dp ** 2 / phi * N * (_conc(x, t, p, opts) - _conc(xe, t, p, opts)) / res, 0.0)
+    # R5
+    c = kin["R5"]
+    kf = _film(dp, pD * _Dpow(T, c["D_H2"]), T, rho, p, G)
+    Ds = pD * _Dpow(t, c["D_H2"]) * env["eps_v"] * env["xi"]
+    lo = t < c["T_switch"]
+    K5 = np.empty_like(t, dtype=float)
+    k5 = np.empty_like(t, dtype=float)
+    for br, m in ((c["low"], lo), (c["high"], ~lo)):
+        k5[m] = br["k5_A"] * t[m] * np.exp(-br["k5_Ea"] / (Rk * t[m]))
+        K5[m] = np.exp(br["K5_a"] + br["K5_b"] / t[m])
+    k5 = k_ore * k5
+    we = (w + v) / (1.0 + K5)
+    res = 1.0 / kf + (dp / 2.0) * ((1.0 - fsc) ** (-1.0 / 3.0) - 1.0) / Ds \
+        + 1.0 / ((1.0 - fsc) ** (2.0 / 3.0) * k5 * (1.0 + 1.0 / K5))
+    R5 = np.maximum(np.pi * dp ** 2 / phi * N * (_conc(w, t, p, opts) - _conc(we, t, p, opts)) / res, 0.0)
+    return R1, R5
+
+
+def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
+    """Return dict R1..R6 (before the melting split): R1, R3, R5 as in kinetics.py with
+    phi = 0 / 1 applied by the caller."""
+    flc = np.clip(fl, 0.0, 1.0 - EPS)
+    Rk, Ra = kin["gas_constant_kcal"], kin["gas_constant_atm"]
+    out = {}
+    pD = pr.P_STD / p if opts.get("pressure_in_diffusivity") else 1.0
+    out["R1"], out["R5"] = ore_rates(T, t, fs, x, y, w, v, p, rho, G, env, kin, opts)
     # R2
     dc, Nc, phic, rc = env["dc"], env["N_coke"], env["phi_coke"], env["rho_coke"]
     c = kin["R2"]
@@ -121,20 +145,6 @@ def rates(T, t, fs, fl, x, y, w, v, p, rho, G, env, kin, opts):
     res = 1.0 / kf + dL * ((1.0 - flc) ** (-1.0 / 3.0) - 1.0) / (2.0 * Ds4) \
         + 1.0 / ((1.0 - flc) ** (2.0 / 3.0) * k4 * Ra * t / K4)
     out["R4"] = np.where(ce <= cb, 0.0, np.pi * dL ** 2 / phiL * NL * (ce - cb) / res)
-    # R5
-    c = kin["R5"]
-    kf = _film(dp, pD * _Dpow(T, c["D_H2"]), T, rho, p, G)
-    Ds = pD * _Dpow(t, c["D_H2"]) * env["eps_v"] * env["xi"]
-    lo = t < c["T_switch"]
-    K5 = np.empty_like(t, dtype=float)
-    k5 = np.empty_like(t, dtype=float)
-    for br, m in ((c["low"], lo), (c["high"], ~lo)):
-        k5[m] = br["k5_A"] * t[m] * np.exp(-br["k5_Ea"] / (Rk * t[m]))
-        K5[m] = np.exp(br["K5_a"] + br["K5_b"] / t[m])
-    we = (w + v) / (1.0 + K5)
-    res = 1.0 / kf + (dp / 2.0) * ((1.0 - fsc) ** (-1.0 / 3.0) - 1.0) / Ds \
-        + 1.0 / ((1.0 - fsc) ** (2.0 / 3.0) * k5 * (1.0 + 1.0 / K5))
-    out["R5"] = np.maximum(np.pi * dp ** 2 / phi * N * (_conc(w, t, p, opts) - _conc(we, t, p, opts)) / res, 0.0)
     # R6
     c = kin["R6"]
     k6 = c["k6"]["A"] * t * np.exp(-c["k6"]["Ea_over_R"] / t)
