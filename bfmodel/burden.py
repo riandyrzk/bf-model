@@ -30,6 +30,10 @@ LIQUID = dict(
     rho=6600.0, mu=0.005, k=28.44, sigma=1.1,       # hot metal, Table VI of Shen et al. [SI]; the slag is given the same values   # ASSUMED
     rho_slag=2600.0,
     melting="linear",         # "linear": the ore turns liquid evenly over latent_range (R4 of Table IV of Shen et al.); "end": at the melting point
+    area="drops",             # contact surface of the liquid with gas and with coke: "drops": surface of drops that fill `holdup`; "onda": wetted
+                              # surface of the packing, Onda, Takeuchi & Okumoto, J. Chem. Eng. Jpn. 1 (1968) 56
+    sigma_c=0.056,            # critical surface tension of carbon packing [N/m], as usually quoted with Onda et al.; not checked in the original   # ASSUMED
+    mu_slag=1.0, sigma_slag=0.47,                   # slag, Table VI of Shen et al. (for area = "onda", mean by mass as in the paper)
     heat=1.0,                 # factor on both heat transfers of the liquid, for the sensitivity test
     deadman_k=0.01, deadman_void=0.35, deadman_d=0.02, critical=9.0,        # v < d_coke / critical per minute
     relax=0.1, deadman_updates=150)
@@ -269,18 +273,32 @@ class Burden:
         return self.state["fo"], np.where(self.deadman, self.q["deadman_void"], e), np.where(self.deadman, self.q["deadman_d"], d)
 
     # ------------------------------------------------------------------ heat
+    def liquid_area(self, slag: float) -> np.ndarray:
+        """Wetted surface [m2/m3 bed] of Onda et al. (1968): a_w / a_t = 1 - exp(-1.45 (sigma_c / sigma)^0.75 Re^0.1 Fr^-0.05 We^0.2).
+
+        slag: mass share of the slag in the liquid; the properties are means by mass (Shen et al. 2015), the volume follows both densities."""
+        q, m = self.q, self.m
+        mean = lambda a, b: (1 - slag) * q[a] + slag * q[b]            # noqa: E731
+        mu, sigma = mean("mu", "mu_slag"), mean("sigma", "sigma_slag")
+        rho = 1.0 / ((1 - slag) / q["rho"] + slag / q["rho_slag"])
+        _, void, d = self.bed()
+        at = 6.0 * (1.0 - void) / d
+        L = np.maximum(self.state["Ml"] / 3600.0 / (m.V / m.dz), 1e-9)          # kg/m2 s
+        Re, Fr, We = L / (at * mu), L ** 2 * at / (rho ** 2 * 9.81), L ** 2 / (rho * sigma * at)
+        return at * -np.expm1(-1.45 * (q["sigma_c"] / sigma) ** 0.75 * Re ** 0.1 * Fr ** -0.05 * We ** 0.2)
+
     def liquid_exchange(self, T, G, kg_gas, hot) -> tuple[np.ndarray, np.ndarray]:
         """Heat transfer liquid-gas and liquid-coke [kcal/m3 hr K]. kg_gas: conductivity of the gas [kcal/m hr K]; hot: factor of Table III."""
         q, m, s = self.q, self.m, self.state
         dl = 0.695 / math.sqrt(q["rho"] * 9.81 / q["sigma"])       # drop size without gas drag and dynamic holdup, Table II
         present = np.clip(s["Ml"] / np.maximum(0.05 * s["Ml"].max(), 1e-9), 0.0, 1.0)
-        a = 6.0 * q["holdup"] / dl * present
+        slag = min(max(m.case["operation"]["Ws"], 0.0) / max(s["Ml"][-1].sum(), 1.0), 1.0)
+        a = self.liquid_area(slag) if q["area"] == "onda" else 6.0 * q["holdup"] / dl * present
         mu = pr.viscosity(T)
         hg = (2.0 + 0.6 * np.sqrt(dl * G / mu) * m.Pr ** (1 / 3)) * kg_gas / dl
         _, _, dc = self.bed()
         A = m.V / m.dz
-        slag = max(m.case["operation"]["Ws"], 0.0) / max(s["Ml"][-1].sum(), 1.0)
-        rho = 1.0 / (np.clip(1 - slag, 0, 1) / q["rho"] + min(slag, 1.0) / q["rho_slag"])
+        rho = 1.0 / ((1 - slag) / q["rho"] + slag / q["rho_slag"])
         U = s["Ml"] / 3600.0 / rho / A / q["holdup"]               # m/s
         cp = (m.Cs_ab[0] + m.Cs_ab[1] * 1800.0) * 4186.8
         Pr = cp * q["mu"] / q["k"]

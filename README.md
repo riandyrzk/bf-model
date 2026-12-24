@@ -861,36 +861,35 @@ Until now every column of burden sank at the speed of the stock line and molten 
 
 ![Burden flow](docs/figures/app_validation_2015_flow.png)
 
-|  | Plug flow, one stream | Burden flow and liquid, nothing fitted | Weaker heat exchange for coke too, liquid x 0.1 (fitted; until Dec 24) | Weaker heat exchange for ore only, liquid x 0.025 (fitted; now) |
+|  | Plug flow, one stream | Burden flow and liquid, surface of Onda, nothing fitted | Surface of drops, x 0.025 (fitted; before) | Surface of Onda, x 0.125 (fitted; now) |
 |---|---|---|---|---|
-| Solid temperature (13) | 11.9 % | 19.3 % | 14.6 % | 5.9 % |
-| CO in the gas (15) | 26.6 % | 16.2 % | 23.1 % | 22.9 % |
-| Gas utilisation (16) | 14.3 % | 9.0 % | 10.2 % | 10.0 % |
-| Reduction of the ore (17) | 7.3 % | 13.7 % | 6.8 % | 6.6 % |
-| Coke in the burden (14a) | 13.1 % | 21.2 % | 5.2 % | 4.2 % |
-| Iron oxides and iron (14b) | 13.4 % | 18.4 % | 8.2 % | 7.8 % |
-| Mean of the six | 14.4 % | 16.3 % | 11.4 % | 9.6 % |
-| Cohesive zone starts, axis / wall (journal 16.2 / 19.6 m) | 13.3 / 15.6 m | 18.2 / 21.1 m | 14.9 / 18.3 m | 14.7 / 18.9 m |
-| Cohesive zone ends, axis / wall (journal 18.5 / about 22 m) | 17.8 m / not molten | 22.0 / 23.7 m | 19.7 / 23.0 m | 18.0 / 22.1 m |
-| Coke at the 2240 K line | 430 K too cold | - | 560 K too cold | 180 K too cold |
+| Solid temperature (13) | 11.9 % | 18.1 % | 5.9 % | 5.8 % |
+| CO in the gas (15) | 26.6 % | 17.8 % | 22.9 % | 23.0 % |
+| Gas utilisation (16) | 14.3 % | 8.6 % | 10.0 % | 10.0 % |
+| Reduction of the ore (17) | 7.3 % | 11.7 % | 6.6 % | 6.5 % |
+| Coke in the burden (14a) | 13.1 % | 17.0 % | 4.2 % | 4.3 % |
+| Iron oxides and iron (14b) | 13.4 % | 15.0 % | 7.8 % | 8.0 % |
+| Mean of the six | 14.4 % | 14.7 % | 9.6 % | 9.6 % |
+| Cohesive zone starts, axis / wall (journal 16.2 / 19.6 m) | 13.3 / 15.6 m | 17.2 / 20.4 m | 14.7 / 18.9 m | 14.7 / 18.9 m |
+| Cohesive zone ends, axis / wall (journal 18.5 / about 22 m) | 17.8 m / not molten | 20.9 / 23.5 m | 18.0 / 22.1 m | 18.0 / 22.1 m |
+| Coke at the 2240 K line | 430 K too cold | 690 K too cold | 180 K too cold | 180 K too cold |
 
-- **Better**: every one of the six errors is lower than with plug flow. The coke below the cohesive zone is about 180 K too cold at the 2240 K line (before 560 K), and the cohesive zone is 3.3 m thick (before 4.8 m; journal about 2.3 m). The deadman comes out by itself as a cone about 2 m high on the axis, as in Figs. 6 and 10 of the journal.
-- **Why the coke was too cold**: gas around it was about 400 K hotter, so heat was there but did not reach it. The journal multiplies the gas-solid heat transfer by a factor that falls from 0.2 at 1473 K to 0.02 at 1673 K, "to account for bed movement and fusion" (Sec. II-B). We applied it to the whole bed. Below the cohesive zone only coke is left, and coke does not fuse. Now only the share of the ore falls to 0.02 and coke keeps 0.2 (`fusion_of: ore`).
-- **This is our reading, not what the paper prints**: it prints one factor for the bed. Support: Dong et al. (2010), same group and same furnace, use a constant 0.3 without any drop at high temperature.
-- **One value is fitted** to the six maps, so they are no independent test of this setting: the heat exchange of the liquid, x 0.025. Its contact surface is not printed. Tried: 0.015, 0.02, 0.025, 0.03, 0.05, 0.1 and 1. The mean error is 9.6 % with 0.025 and 9.5 % with 0.03; 0.025 was chosen because its temperature error is 5.9 %, against 8.1 %. Neither change helps alone: ore only with x 0.1 gives a mean of 13.5 %, the old factor with x 0.025 gives 14.9 %.
-- **Sensitive**: the temperature error is 8.9 % with x 0.015 and 14.4 % with x 0.05. Rows of 0.1 m and 20 columns change the errors by at most 1.1 points (`python scripts/validate_shen2015.py --flow`).
-- **Still off**: the burden is about 100 K too hot at the 1504 K line and about 180 K at the 1651 K line (two points only), the cohesive zone starts 1.5 m too high on the axis, and the CO error stays at 22.9 %.
-- **Heat balance of the journal's temperature map.** The gas enters at 2313 K. While it cools to 2240 K it can give about 45 Mcal per tonne of hot metal; heating all liquid from 1573 to 2240 K would take about 280. So the liquid must stay much colder than the coke. In the model it now reaches the tuyeres at 1833 K on average (before 1929 K), and the heat balance closes within 0.5 %.
-- Without sideways flow of the solids the mean error is 16.8 %, so with this setting the flow to the raceway matters as much as the liquid.
-- Simulator: page Model, Across the radius, Ore and coke in the calculation = Burden flow and liquid. Off by default. Against Muchi (1967) it became slightly worse, only through the smaller heat exchange of the liquid (the equations of 1967 have no factor for hot burden): gas temperature, furnace A 4.8 % (before 4.5 %), furnace D 9.4 % (before 7.9 %). The start setting, the mixed bed, does not change: 3.6 % for A.
+- **Contact surface of the liquid from a journal.** Before, the liquid was counted as drops of 2.9 mm: 6.3 m2 per m3 of bed. Now it is the wetted surface of the packing of Onda, Takeuchi & Okumoto, J. Chem. Eng. Jpn. 1 (1968) 56: a_w / a_t = 1 - exp(-1.45 (sigma_c / sigma)^0.75 Re^0.1 Fr^-0.05 We^0.2), with 0.056 N/m for carbon. It gives about 1.2 m2 per m3, because liquid iron and slag hardly wet coke, and it changes with the local flow of liquid.
+- **The fitted factor is smaller but not gone.** The formula explains a factor of 5; the heat exchange still has to be multiplied by 0.125 (before 0.025) to agree with the maps of this journal. Without it the mean error is 14.7 % and the temperature error 18.1 %. So the six maps are no independent test of this setting. Tried: 0.05, 0.1, 0.125, 0.15, 0.2 and 1; the mean is 9.6 % with 0.125 and 9.4 % with 0.15, but the temperature error is 5.8 % against 7.9 %.
+- **Likely reason for the rest: the heat balance of the journal's temperature map.** The gas enters at 2313 K. While it cools to 2240 K it can give about 45 Mcal per tonne of hot metal; heating all liquid from 1573 to 2240 K would take about 280. So the liquid must stay much colder than the coke, although the paper writes of strong heat transfer between all phases. In the model it reaches the tuyeres at 1833 K on average. The factor makes up for this and is not a property of the liquid.
+- **The simulator uses no fitted value any more.** Page Model, Across the radius, Ore and coke in the calculation = Burden flow and liquid, now takes the surface of Onda with factor 1. Against Muchi (1967) this is better than with the fitted factor: gas temperature, furnace A 4.3 % (before 4.8 %), furnace D 7.2 % (before 9.4 %). The liquid reaches the tuyeres at 1886 K (A) and 1978 K (D). The option stays off by default; the start setting, the mixed bed, does not change: 3.6 % for A.
+- **Coke keeps its heat exchange.** The journal multiplies the gas-solid heat transfer by a factor that falls from 0.2 at 1473 K to 0.02 at 1673 K, "to account for bed movement and fusion" (Sec. II-B). Coke does not fuse, so only the share of the ore falls to 0.02 (`fusion_of: ore`). This is our reading: the paper prints one factor for the bed. Support: Dong et al. (2010), same group and same furnace, use a constant 0.3. With the factor on coke too the coke at the 2240 K line was 560 K too cold.
+- **Better than plug flow** in all six errors. The cohesive zone is 3.3 m thick (journal about 2.3 m). The deadman comes out by itself as a cone about 2 m high on the axis, as in Figs. 6 and 10 of the journal.
+- **Still off**: the burden is about 100 K too hot at the 1504 K line, the cohesive zone starts 1.5 m too high on the axis, and the CO error stays at 23.0 %.
+- **Sensitive** to the fitted factor: temperature error 15.0 % with x 0.05 and 12.1 % with x 0.2. With twice the critical surface tension it is 12.8 %. Liquid volume 0.005, rows of 0.1 m and 20 columns change the errors by at most 1.4 points (`python scripts/validate_shen2015.py --flow`). Without sideways flow of the solids the mean error is 17.7 %.
 
 | # | Assumption | Reason |
 |---|---|---|
 | 1 | Solids move as a potential flow (speed proportional to the slope of a potential) | used for the blast furnace by Wang, Lu & Zhou, Powder Technol. (2022) 117903; the paper itself uses a viscous flow |
 | 2 | Deadman: slower than coke size / 9 per minute, connected to the axis; 100 times less mobile; coke 20 mm, 65 % solids | limit, coke size and solids from Sec. II-C of the paper; factor 100: Austin et al., ISIJ Int. 37 (1997) 458 |
-| 3 | Liquid volume 0.003 of the bed | read from Fig. 10(d), 0.002 to 0.005; with 0.005 the mean error is 10.5 % |
-| 4 | Drops of 2.9 mm; contact surface with the coke = surface of the drops | smallest drop of Table II; the surface with the coke is not printed |
-| 5 | Heat exchange of the liquid x 0.025 | fitted, see above |
+| 3 | Liquid volume 0.003 of the bed; it sets the speed of the liquid | read from Fig. 10(d), 0.002 to 0.005; with 0.005 the mean error is 10.0 % |
+| 4 | Contact surface of the liquid, with gas and with coke, = wetted surface of Onda et al. (1968); slag and iron as one liquid, means by mass | measured with water and organic liquids (within 20 %); used here outside its range, because liquid iron has about 15 times the surface tension of water. Properties of iron and slag: Table VI of the paper. Critical surface tension of carbon, 0.056 N/m: the value usually quoted with this equation, not yet checked in the original article |
+| 5 | Heat exchange of the liquid x 0.125, only for the case of Shen et al.; x 1 in the simulator | fitted, see above |
 | 6 | Slag has the flow and heat properties of hot metal; solids, iron and slag use the specific heat of the burden of Muchi (1967) | one liquid, as in the paper; keeps the heat balance closed |
 | 7 | The liquid drips straight down and does not go around the raceway | "almost vertically" in the paper; the detour is a 3D effect |
 | 8 | R3 (molten FeO + coke) runs on the liquid, at the rate of Muchi (1967) | as before |
@@ -938,7 +937,7 @@ The single list of what is still to be done; keep it current together with the a
 18. **Furnace D, lower part**: f_s lags below 16 m in 1D.
 20. **Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. The pressure drop was corrected on Dec 24, 2026 (voids of Ichikawa et al. 2017). Left: layer angles, voids and particle sizes from plant data; temperatures of furnace D with sloping layers; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8-9 of the 1982 paper comes out too high.
 
-21. **2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Coke below the cohesive zone corrected Dec 24, 2026 (560 to 180 K too cold). Left: cohesive zone starts too high on the axis; contact surface of the liquid from a correlation instead of the fitted factor; constants of Hatano et al. (1980) for coke gasification.
+21. **2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Coke below the cohesive zone corrected Dec 24, 2026 (560 to 180 K too cold). Left: cohesive zone starts too high on the axis; contact surface of the liquid from Onda et al. (1968) is in, but for this journal a factor of 0.125 is still fitted; constants of Hatano et al. (1980) for coke gasification.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

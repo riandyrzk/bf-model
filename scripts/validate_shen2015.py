@@ -15,8 +15,9 @@ from bfmodel import shen2015 as sh  # noqa: E402
 from bfmodel.zones2d import boundary_depth  # noqa: E402
 
 RUNS = [("settings of the journal", "journal", {}), ("the same, every layer", "layers", {}), ("burden flow and liquid", "flow", {}), ("simulator, current", "simulator", {})]
-FLOW = [(f"liquid heat exchange x {h}", {"model2d": {"liquid": {"heat": h}}}) for h in (0.015, 0.02, 0.03, 0.05, 0.1, 1.0)] + [
-    ("hot factor for coke too", {"heat_exchange": {"fusion_of": "all"}}), ("the same, liquid x 0.1", {"heat_exchange": {"fusion_of": "all"}, "model2d": {"liquid": {"heat": 0.1}}}),
+FLOW = [(f"liquid heat exchange x {h}", {"model2d": {"liquid": {"heat": h}}}) for h in (0.05, 0.1, 0.15, 0.2, 1.0)] + [
+    ("surface of drops, x 0.025", {"model2d": {"liquid": {"area": "drops", "heat": 0.025}}}),
+    ("hot factor for coke too", {"heat_exchange": {"fusion_of": "all"}}), ("drops x 0.1, the same", {"heat_exchange": {"fusion_of": "all"}, "model2d": {"liquid": {"area": "drops", "heat": 0.1}}}),
     ("no sideways flow", {"model2d": {"burden_flow": "columns"}}), ("ore melts at 1673 K", {"model2d": {"liquid": {"melting": "end"}}}),
     ("liquid volume 0.005", {"model2d": {"liquid": {"holdup": 0.005}}}), ("rows of 0.1 m", {"grid": {"dz": 0.1}}), ("20 columns", {"grid": {"nr": 20}})]
 LAYERS = [(f"phase {p}", {"layers": {"phase": p}}) for p in (0.25, 0.5, 0.75)] + [

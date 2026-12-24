@@ -63,9 +63,10 @@ settings:                     # page Validation: name -> changes to the blocks a
       burden_flow: potential
       damp_after: 600
       max_iter: 1500
-      liquid: {heat: 0.025}   # heat exchange of the liquid with gas and coke. FITTED to the six maps of this paper (0.015 to 0.1 tried; 0.025 and
-                              # 0.03 are equal in the mean, 0.025 is better for the temperature): the contact surface of the liquid is not
-                              # printed. 1 = drops of 2.9 mm, Tables II and III
+      liquid:
+        area: onda            # contact surface from Onda, Takeuchi & Okumoto, J. Chem. Eng. Jpn. 1 (1968) 56: about 1.2 m2 per m3 of bed
+        heat: 0.125           # heat exchange of the liquid with gas and coke. FITTED to the six maps of this paper (0.03 to 1 tried; the mean error is
+                              # 9.4 % with 0.15 and 9.6 % with 0.125, which is better for the temperature). 1 = nothing fitted
     heat_exchange: {fusion_of: ore}     # the drop from 0.2 to 0.02 is there "for bed movement and fusion" (Sec. II-B): only ore fuses, so coke
                               # keeps 0.2. The paper prints one factor for the whole bed; Dong et al. (2010) use 0.3 at every temperature # ASSUMED
   simulator:                  # the furnace and charge of the journal with the equations the simulator uses by default (Muchi 1967)
