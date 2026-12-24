@@ -51,12 +51,14 @@ def test_flow_pattern(field):
     assert dead[-1, 0] and not dead[:, -1].any() and not dead[f.z < 20].any()
 
 
-def test_better_shaft_and_burden_colder_dripping_zone(field):
+def test_closer_to_the_journal(field):
     a = {r["variable"]: r["pct_range"] for r in sh.errors(sh.run())}
     b = {r["variable"]: r["pct_range"] for r in sh.errors(field)}
-    for k in ("wCO", "eta", "MFcoke", "MFore"):
+    for k in ("Ts", "wCO", "eta", "MFcoke", "MFore"):
         assert b[k] < a[k] - 2, k
-    assert b["Ts"] < 16
+    p = sh.field_points()["Ts"]
+    p = p[np.abs(p[:, 2] - 2240) < 1]                                   # line of 2240 K, below the cohesive zone
+    assert abs(np.mean(sh.at(field, field["t"], p[:, 0], p[:, 1]) - 2240)) < 200
     up, low = boundary_depth(field, 1473.0), boundary_depth(field, 1673.0)
     assert np.all(np.diff(up) > 0) and np.all(np.isfinite(low))         # inverted V; all ore molten above the tuyeres
 
@@ -75,13 +77,36 @@ def test_plain_plug_flow_carries_the_same_amounts():
 
 
 def test_furnace_of_the_simulator():
-    s = dict(gas_flow="layers", burden_flow="potential", raceway_depth=1.35, damp_after=150, liquid={"heat": 0.1})
+    s = sh.burden_flow_settings({})
+    assert "heat_exchange" not in s
     f = simulate2d("A", settings=s)
     assert f.meta["converged"]
     assert heat_balance(*load_case("A"), f)["closure"] == pytest.approx(1.0, abs=0.01)
 
 
+def test_coke_keeps_its_heat_exchange():
+    """fusion_of = "ore": the factor for hot burden acts on the share of the ore only."""
+    cfg = sh.config(sh.config()["settings"]["flow"])
+    q = {}
+    for who in ("ore", "all"):
+        cfg["heat_exchange"]["fusion_of"] = who
+        m = Furnace2D(*sh.build(cfg))
+        st = m.initial_state()
+        st["t"][:] = 1800.0
+        m.burden.initial(st)
+        fo = m.burden.bed()[0]
+        seen = {}
+        m._energy_liquid = lambda *a, seen=seen: seen.update(ah=a[9])
+        flows = m._flow(st, np.zeros((m.nz, m.nr)))[2]
+        zero = np.zeros((m.nz, m.nr))
+        m._energy(st, flows, zero, zero, zero, zero)
+        q[who] = seen["ah"]
+    np.testing.assert_allclose(q["ore"] / q["all"], (0.2 - 0.18 * fo) / 0.02)
+
+
 def test_refused():
+    with pytest.raises(ValueError):
+        simulate2d("A", settings={"heat_exchange": {"fusion_of": "ore"}})
     for s in (dict(burden_flow="potential"), dict(burden_flow="potential", gas_flow="layers"), dict(burden_flow="x"),
               dict(burden_flow="potential", gas_flow="explicit", dz=0.1, raceway_depth=1.35, layer_stack={"pair_height": 1.0})):
         with pytest.raises(ValueError):

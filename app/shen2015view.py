@@ -22,7 +22,7 @@ VARS = {"Ts": ("Solid temperature", "K", 1, 0, (473, 2240), 12, "13"), "wCO": ("
         "MFore": ("Iron oxides and iron", "mass %", 100, 0, (0, 82), None, "14b")}
 
 
-@st.cache_data(show_spinner="Running the 2D model...")
+@st.cache_data(show_spinner="Running the 2D model (up to 1 minute for burden flow)...")
 def run(setting: str):
     f = sh.run(setting=setting)
     return f, sh.quantities(f), sh.errors(f)
@@ -78,8 +78,8 @@ def page() -> None:
         "**Settings of this journal**: heat transfer and gas flow through layers as printed there; coke gasification by its rate "
         "equation; heat for melting the ore.\n\n**Every layer calculated**: the same, but each ore layer and each coke layer has its own cells. "
         "The journal itself does not do this: it calculates with an average of the layers.\n\n**Burden flow and liquid**: ore and coke flow to "
-        "the raceway around the deadman, liquid iron and slag drip down with their own temperature. One value is fitted to this journal: the heat "
-        "exchange of the liquid.\n\n**Current settings of the simulator**: the equations of Muchi (1967)."))
+        "the raceway around the deadman, liquid iron and slag drip down with their own temperature. Only the ore loses heat exchange when it melts, the coke does not. One value is fitted to "
+        "this journal: the heat exchange of the liquid.\n\n**Current settings of the simulator**: the equations of Muchi (1967)."))
     f, qs, err = run(setting)
     if not f.meta["converged"]:
         st.error("The model run did not finish normally, so this comparison is not valid.")
@@ -117,7 +117,7 @@ def page() -> None:
                      hide_index=True, width="stretch", column_config={"Error %": st.column_config.NumberColumn(format="%.1f")})
         st.caption("**Error %**: typical difference from the journal, relative to the range of its values.",
                    help="Not relative to the mean as on the other tabs: large parts of these maps are zero. The coke gasification constant and the "
-                        "heat of fusion are not printed in the journal and come from two other papers. " + ("The heat exchange of the liquid is fitted (x 0.1)." if setting == "flow" else "Nothing is fitted."))
+                        "heat of fusion are not printed in the journal and come from two other papers. " + ("The heat exchange of the liquid is fitted (x 0.025)." if setting == "flow" else "Nothing is fitted."))
         tg, chk = f.meta["top_gas"], sh.journal_checks()
         st.dataframe(pd.DataFrame([
             {"Whole furnace": "Gas utilisation at the top, by volume %", "Journal": f"{100 * chk['mass']['eta_volume_top']:.0f}",

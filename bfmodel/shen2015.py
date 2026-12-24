@@ -116,6 +116,16 @@ def simulator_options(case: dict) -> tuple[dict, dict, dict]:
                              void_cohesive=float(cfg["burden"]["void_cohesive_factor"] * eo))))
 
 
+def burden_flow_settings(settings: dict) -> dict:
+    """2D settings of any furnace with burden flow and a separate liquid added: values of the setting "flow" of data/shen2015.yaml.
+    Raceway depth 1.35 m: Wei & Chen (2015), see model2d.py."""
+    flow = config()["settings"]["flow"]
+    out = {**settings, **flow["model2d"], "gas_flow": "layers", "raceway_depth": 1.35}
+    if "heat_exchange" in settings:                                      # with the equations of 2015 (Muchi 1967 has no factor for hot burden)
+        out["heat_exchange"] = {**settings["heat_exchange"], **flow["heat_exchange"]}
+    return out
+
+
 # ------------------------------------------------------------------ comparison with the figures
 def field_points() -> dict:
     """{variable: (n, 3) array of r/R, depth [m], value} read from Figs. 13-17."""

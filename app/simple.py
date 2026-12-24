@@ -20,7 +20,7 @@ from bfmodel.layers import build_html, charge_layers, payload
 from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides
 from bfmodel.plotmass import sankey_figure
 from bfmodel.raceway import summary as raceway_summary
-from bfmodel.shen2015 import simulator_options
+from bfmodel.shen2015 import burden_flow_settings, simulator_options
 from bfmodel.validation import load_paper_points
 from bfmodel.zones2d import zones
 
@@ -219,7 +219,7 @@ try:
         ch = charge_layers(deep_merge(case0, over))
         settings.update(gas_flow="explicit", dz=0.1, layer_stack=dict(pair_height=round(ch["h_ore"] + ch["h_coke"], 4)))
     if flowing:
-        settings.update(gas_flow="layers", burden_flow="potential", damp_after=150, liquid={"heat": 0.1}, raceway_depth=1.35)
+        settings = burden_flow_settings(settings)
     is_base = not over and not settings
     if shen:
         over = deep_merge(over, eq_over)
@@ -259,7 +259,7 @@ with mid, st.container(border=True, height=760, key="p_mid"):
     elif view == "Burden flow":
         st.plotly_chart(bf.figure(f, 620), width="stretch", theme=None, config=CONFIG, key="furnace_flow")
         st.caption("Ore and coke turn towards the raceway; molten iron and slag drip straight down.",
-                   help="The heat exchange of the liquid is fitted to Shen et al. (2015), x 0.1.")
+                   help="The heat exchange of the liquid is fitted to Shen et al. (2015), x 0.025.")
     elif view == "Layers":
         if explicit:
             st.plotly_chart(lf.figure(f, 620), width="stretch", theme=None, config=CONFIG, key="furnace_layers")
