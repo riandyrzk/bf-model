@@ -78,7 +78,7 @@ def test_plain_plug_flow_carries_the_same_amounts():
 
 def test_furnace_of_the_simulator():
     s = sh.burden_flow_settings({})
-    assert "heat_exchange" not in s
+    assert "heat_exchange" not in s and s["liquid"] == {"area": "onda", "heat": 1.0}
     f = simulate2d("A", settings=s)
     assert f.meta["converged"]
     assert heat_balance(*load_case("A"), f)["closure"] == pytest.approx(1.0, abs=0.01)
@@ -102,6 +102,19 @@ def test_coke_keeps_its_heat_exchange():
         m._energy(st, flows, zero, zero, zero, zero)
         q[who] = seen["ah"]
     np.testing.assert_allclose(q["ore"] / q["all"], (0.2 - 0.18 * fo) / 0.02)
+
+
+def test_liquid_surface():
+    """Onda et al. (1968) for the bed of the journal, against the equation worked out by hand."""
+    m = Furnace2D(*sh.build(sh.config(sh.config()["settings"]["flow"])))
+    b = m.burden
+    b.state = {"Ml": np.full((m.nz, m.nr), 0.5 * 3600.0) * m.V / m.dz, "fo": np.zeros((m.nz, m.nr))}      # 0.5 kg/m2 s
+    _, void, d = b.bed()
+    at = 6 * (1 - void) / d
+    want = at * (1 - np.exp(-1.45 * (0.056 / 1.1) ** 0.75 * (0.5 / (at * 0.005)) ** 0.1 * (0.25 * at / (6600.0 ** 2 * 9.81)) ** -0.05
+                            * (0.25 / (6600 * 1.1 * at)) ** 0.2))
+    np.testing.assert_allclose(b.liquid_area(0.0), want)
+    assert np.all((want > 0.5) & (want < 3)) and np.all(want < 0.05 * at)
 
 
 def test_refused():
