@@ -31,9 +31,12 @@ LIQUID = dict(
     rho_slag=2600.0,
     melting="linear",         # "linear": the ore turns liquid evenly over latent_range (R4 of Table IV of Shen et al.); "end": at the melting point
     area="drops",             # contact surface of the liquid with gas and with coke: "drops": surface of drops that fill `holdup`; "onda": wetted
-                              # surface of the packing, Onda, Takeuchi & Okumoto, J. Chem. Eng. Jpn. 1 (1968) 56
+                              # surface of the packing, Onda, Takeuchi & Okumoto, J. Chem. Eng. Jpn. 1 (1968) 56; "niu": wetted surface
+                              # measured at the contact angles of iron and slag on coke, Niu et al., Tetsu-to-Hagane 82 (1996) 647, Eq. (5)
     sigma_c=0.056,            # critical surface tension of carbon packing [N/m], as usually quoted with Onda et al.; not checked in the original   # ASSUMED
     mu_slag=1.0, sigma_slag=0.47,                   # slag, Table VI of Shen et al. (for area = "onda", mean by mass as in the paper)
+    # iron and slag for area = "niu", Table 1 of Niu et al.: density, viscosity, surface tension, contact angle on coke
+    niu_metal=(6600.0, 0.005, 1.1, 125.0), niu_slag=(2500.0, 0.3, 0.47, 105.0),
     heat=1.0,                 # factor on both heat transfers of the liquid, for the sensitivity test
     deadman_k=0.01, deadman_void=0.35, deadman_d=0.02, critical=9.0,        # v < d_coke / critical per minute
     relax=0.1, deadman_updates=150)
@@ -274,9 +277,13 @@ class Burden:
 
     # ------------------------------------------------------------------ heat
     def liquid_area(self, slag: float) -> np.ndarray:
-        """Wetted surface [m2/m3 bed] of Onda et al. (1968): a_w / a_t = 1 - exp(-1.45 (sigma_c / sigma)^0.75 Re^0.1 Fr^-0.05 We^0.2).
+        """Wetted surface [m2/m3 bed].
 
-        slag: mass share of the slag in the liquid; the properties are means by mass (Shen et al. 2015), the volume follows both densities."""
+        onda: a_w / a_t = 1 - exp(-1.45 (sigma_c / sigma)^0.75 Re^0.1 Fr^-0.05 We^0.2), Onda et al. (1968); one liquid with the means by mass of
+        iron and slag (Shen et al. 2015), the volume follows both densities.
+        niu: a_w / a_t = 0.400 Re^0.218 We^0.0428 Fr^-0.0238 (1 + cos theta)^-0.0235, Niu et al. (1996), for iron and slag apart; the two
+        surfaces are added, up to the whole surface of the coke.
+        slag: mass share of the slag in the liquid."""
         q, m = self.q, self.m
         mean = lambda a, b: (1 - slag) * q[a] + slag * q[b]            # noqa: E731
         mu, sigma = mean("mu", "mu_slag"), mean("sigma", "sigma_slag")
@@ -284,6 +291,14 @@ class Burden:
         _, void, d = self.bed()
         at = 6.0 * (1.0 - void) / d
         L = np.maximum(self.state["Ml"] / 3600.0 / (m.V / m.dz), 1e-9)          # kg/m2 s
+        if q["area"] == "niu":
+            total = 0.0
+            for share, (rho, mu, sigma, angle) in ((1 - slag, q["niu_metal"]), (slag, q["niu_slag"])):
+                if share > 0:
+                    u, s = share * L / rho, 1.0 - void
+                    total = total + 0.400 * (rho * u * d / (mu * s)) ** 0.218 * (rho * u ** 2 * d / (sigma * s ** 2)) ** 0.0428 * (
+                        u ** 2 / (d * 9.81 * s ** 2)) ** -0.0238 * (1 + math.cos(math.radians(angle))) ** -0.0235
+            return at * np.minimum(total, 1.0) * np.minimum(L / 1e-3, 1.0)          # no surface without liquid
         Re, Fr, We = L / (at * mu), L ** 2 * at / (rho ** 2 * 9.81), L ** 2 / (rho * sigma * at)
         return at * -np.expm1(-1.45 * (q["sigma_c"] / sigma) ** 0.75 * Re ** 0.1 * Fr ** -0.05 * We ** 0.2)
 
@@ -293,7 +308,7 @@ class Burden:
         dl = 0.695 / math.sqrt(q["rho"] * 9.81 / q["sigma"])       # drop size without gas drag and dynamic holdup, Table II
         present = np.clip(s["Ml"] / np.maximum(0.05 * s["Ml"].max(), 1e-9), 0.0, 1.0)
         slag = min(max(m.case["operation"]["Ws"], 0.0) / max(s["Ml"][-1].sum(), 1.0), 1.0)
-        a = self.liquid_area(slag) if q["area"] == "onda" else 6.0 * q["holdup"] / dl * present
+        a = self.liquid_area(slag) if q["area"] in ("onda", "niu") else 6.0 * q["holdup"] / dl * present
         mu = pr.viscosity(T)
         hg = (2.0 + 0.6 * np.sqrt(dl * G / mu) * m.Pr ** (1 / 3)) * kg_gas / dl
         _, _, dc = self.bed()

@@ -15,7 +15,8 @@ from bfmodel import shen2015 as sh  # noqa: E402
 from bfmodel.zones2d import boundary_depth  # noqa: E402
 
 RUNS = [("settings of the journal", "journal", {}), ("the same, every layer", "layers", {}), ("burden flow and liquid", "flow", {}), ("simulator, current", "simulator", {})]
-FLOW = [(f"liquid heat exchange x {h}", {"model2d": {"liquid": {"heat": h}}}) for h in (0.05, 0.1, 0.15, 0.2, 1.0)] + [
+FLOW = [(f"liquid heat exchange x {h}", {"model2d": {"liquid": {"heat": h}}}) for h in (0.002, 0.0025, 0.004, 0.01, 1.0)] + [
+    ("surface of Onda, x 0.125", {"model2d": {"liquid": {"area": "onda", "heat": 0.125}}}), ("surface of Onda, x 1", {"model2d": {"liquid": {"area": "onda", "heat": 1.0}}}),
     ("surface of drops, x 0.025", {"model2d": {"liquid": {"area": "drops", "heat": 0.025}}}),
     ("hot factor for coke too", {"heat_exchange": {"fusion_of": "all"}}), ("drops x 0.1, the same", {"heat_exchange": {"fusion_of": "all"}, "model2d": {"liquid": {"area": "drops", "heat": 0.1}}}),
     ("no sideways flow", {"model2d": {"burden_flow": "columns"}}), ("ore melts at 1673 K", {"model2d": {"liquid": {"melting": "end"}}}),

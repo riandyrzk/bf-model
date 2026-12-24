@@ -259,7 +259,7 @@ with mid, st.container(border=True, height=760, key="p_mid"):
     elif view == "Burden flow":
         st.plotly_chart(bf.figure(f, 620), width="stretch", theme=None, config=CONFIG, key="furnace_flow")
         st.caption("Ore and coke turn towards the raceway; molten iron and slag drip straight down.",
-                   help="Contact surface of the liquid after Onda et al. (1968); its heat exchange is not fitted.")
+                   help="Contact surface of the liquid after Niu et al. (1996); its heat exchange is not fitted.")
     elif view == "Layers":
         if explicit:
             st.plotly_chart(lf.figure(f, 620), width="stretch", theme=None, config=CONFIG, key="furnace_layers")

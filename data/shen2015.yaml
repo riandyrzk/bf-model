@@ -64,9 +64,10 @@ settings:                     # page Validation: name -> changes to the blocks a
       damp_after: 600
       max_iter: 1500
       liquid:
-        area: onda            # contact surface from Onda, Takeuchi & Okumoto, J. Chem. Eng. Jpn. 1 (1968) 56: about 1.2 m2 per m3 of bed
-        heat: 0.125           # heat exchange of the liquid with gas and coke. FITTED to the six maps of this paper (0.03 to 1 tried; the mean error is
-                              # 9.4 % with 0.15 and 9.6 % with 0.125, which is better for the temperature). 1 = nothing fitted
+        area: niu             # wetted surface of coke at the contact angles of iron and slag: Niu, Akiyama, Takahashi & Yagi, Tetsu-to-Hagane 82
+                              # (1996) 647, Eq. (5): about 50 m2 per m3 of bed, two thirds of the coke
+        heat: 0.003           # heat exchange of the liquid with gas and coke. FITTED to the six maps of this paper (0.002 to 1 tried, lowest mean
+                              # error). 1 = nothing fitted. So small that it is no property of the liquid: see the README on the heat balance
     heat_exchange: {fusion_of: ore}     # the drop from 0.2 to 0.02 is there "for bed movement and fusion" (Sec. II-B): only ore fuses, so coke
                               # keeps 0.2. The paper prints one factor for the whole bed; Dong et al. (2010) use 0.3 at every temperature # ASSUMED
   simulator:                  # the furnace and charge of the journal with the equations the simulator uses by default (Muchi 1967)
