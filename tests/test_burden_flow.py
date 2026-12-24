@@ -78,7 +78,7 @@ def test_plain_plug_flow_carries_the_same_amounts():
 
 def test_furnace_of_the_simulator():
     s = sh.burden_flow_settings({})
-    assert "heat_exchange" not in s and s["liquid"] == {"area": "onda", "heat": 1.0}
+    assert "heat_exchange" not in s and s["liquid"] == {"area": "niu", "heat": 1.0}
     f = simulate2d("A", settings=s)
     assert f.meta["converged"]
     assert heat_balance(*load_case("A"), f)["closure"] == pytest.approx(1.0, abs=0.01)
@@ -105,9 +105,10 @@ def test_coke_keeps_its_heat_exchange():
 
 
 def test_liquid_surface():
-    """Onda et al. (1968) for the bed of the journal, against the equation worked out by hand."""
+    """Onda et al. (1968) against the equation worked out by hand; Niu et al. (1996) against their own measurement."""
     m = Furnace2D(*sh.build(sh.config(sh.config()["settings"]["flow"])))
     b = m.burden
+    b.q["area"] = "onda"
     b.state = {"Ml": np.full((m.nz, m.nr), 0.5 * 3600.0) * m.V / m.dz, "fo": np.zeros((m.nz, m.nr))}      # 0.5 kg/m2 s
     _, void, d = b.bed()
     at = 6 * (1 - void) / d
@@ -115,6 +116,12 @@ def test_liquid_surface():
                             * (0.25 / (6600 * 1.1 * at)) ** 0.2))
     np.testing.assert_allclose(b.liquid_area(0.0), want)
     assert np.all((want > 0.5) & (want < 3)) and np.all(want < 0.05 * at)
+    # Fig. 7 of Niu et al.: 35 % CaCl2 solution, 109.1 degrees, 1.67e-6 m3/s in a bed of 10 cm, spheres of 10 mm (void not printed: 0.40): 0.355
+    rho, u = 1334.0, 1.67e-6 / (np.pi * 0.05 ** 2)
+    b.q.update(area="niu", niu_metal=(rho, 0.0060, 0.0901, 109.1))
+    b.bed = lambda: (None, np.full((m.nz, m.nr), 0.40), np.full((m.nz, m.nr), 0.010))
+    b.state["Ml"] = rho * u * 3600.0 * m.V / m.dz
+    np.testing.assert_allclose(b.liquid_area(0.0) / (6 * 0.60 / 0.010), 0.355, rtol=0.10)
 
 
 def test_refused():

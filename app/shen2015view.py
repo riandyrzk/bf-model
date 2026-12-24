@@ -117,7 +117,7 @@ def page() -> None:
                      hide_index=True, width="stretch", column_config={"Error %": st.column_config.NumberColumn(format="%.1f")})
         st.caption("**Error %**: typical difference from the journal, relative to the range of its values.",
                    help="Not relative to the mean as on the other tabs: large parts of these maps are zero. The coke gasification constant and the "
-                        "heat of fusion are not printed in the journal and come from two other papers. " + ("The heat exchange of the liquid is fitted (x 0.125)." if setting == "flow" else "Nothing is fitted."))
+                        "heat of fusion are not printed in the journal and come from two other papers. " + ("The heat exchange of the liquid is fitted (x 0.003)." if setting == "flow" else "Nothing is fitted."))
         tg, chk = f.meta["top_gas"], sh.journal_checks()
         st.dataframe(pd.DataFrame([
             {"Whole furnace": "Gas utilisation at the top, by volume %", "Journal": f"{100 * chk['mass']['eta_volume_top']:.0f}",
