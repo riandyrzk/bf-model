@@ -32,7 +32,7 @@ LIQUID = dict(
     melting="linear",         # "linear": the ore turns liquid evenly over latent_range (R4 of Table IV of Shen et al.); "end": at the melting point
     area="drops",             # contact surface of the liquid with gas and with coke: "drops": surface of drops that fill `holdup`; "onda": wetted
                               # surface of the packing, Onda, Takeuchi & Okumoto, J. Chem. Eng. Jpn. 1 (1968) 56
-    sigma_c=0.056,            # critical surface tension of carbon packing [N/m], Onda et al. (for area = "onda")
+    sigma_c=0.056,            # critical surface tension of carbon packing [N/m], as usually quoted with Onda et al.; not checked in the original   # ASSUMED
     mu_slag=1.0, sigma_slag=0.47,                   # slag, Table VI of Shen et al. (for area = "onda", mean by mass as in the paper)
     heat=1.0,                 # factor on both heat transfers of the liquid, for the sensitivity test
     deadman_k=0.01, deadman_void=0.35, deadman_d=0.02, critical=9.0,        # v < d_coke / critical per minute
