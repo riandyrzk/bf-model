@@ -88,7 +88,10 @@ def test_limestone_follows_the_mix(base):
         i["limestone"] = limestone_for_basicity(case, i, 1.24)
         assert composition(case, i).basicity["B2"] == pytest.approx(1.24, abs=1e-3)
         need.append(i["limestone"])
-    assert need[1] > need[0] + 10            # acid pellet
+    assert need[1] > need[0] + 5             # the lump ore is acid and there is less basic sinter
+    acid = {"CaO": 0.0066, "SiO2": 0.0736}   # pellet P-A of Zeng et al. (2025)
+    i = {**mixed(d, 70.0), "materials": separate({"pellet": {"composition": acid}})}
+    assert limestone_for_basicity(case, i, 1.24) > need[1] + 5
     assert limestone_for_basicity(case, mixed(d, 0.0), 0.8) == 0.0
 
 

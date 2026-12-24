@@ -132,7 +132,7 @@ with left, st.container(border=True, height=760, key="p_in"):
             materials = separate({k: {"composition": {r: cell[k, r] for r in list(rows)[:6]}, **{r: cell[k, r] for r in ("RI", "porosity", "size")}}
                                   for k in heads_})
             st.caption("RI: reduction after 180 min at 900 °C in 30 % CO (GB/T 13241, ISO 7215).",
-                       help="Analyses and RI: Zeng et al., ISIJ Int. 65 (2025) 1803; FeO: Guo et al., Metals 16 (2026) 12; porosity: Barustan et al., "
+                       help="RI, sinter and lump ore: Zeng et al., ISIJ Int. 65 (2025) 1803; their FeO: Guo et al., Metals 16 (2026) 12; pellet: Deng et al., Metalurgija 60 (2021) 185; porosity: Barustan et al., "
                             "ISIJ Int. 64 (2024) 1517; size of sinter and lump ore: Muchi (1967). All assumed for this furnace: replace with plant data.")
 
     st.markdown("**Charge** (t/h)")

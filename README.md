@@ -428,22 +428,22 @@ Each ore has its own analysis, size, porosity and rate constant, and its own red
 
 | | Sinter | Lump ore | Pellet | Source |
 |---|---|---|---|---|
-| Total Fe [%] | 54.58 | 64.60 | 62.25 | Zeng et al., *ISIJ Int.* 65 (2025) 1803, Table 1 (S-A, L-A, P-A) |
-| FeO [%] | 9.13 | 1.01 | 0.30 | Guo et al., *Metals* 16 (2026) 12, Table 2 (other samples) |
-| SiO2 [%] | 5.75 | 5.40 | 7.36 | Zeng et al. (2025) |
-| CaO [%] | 11.19 | 0.08 | 0.66 | Zeng et al. (2025) |
-| MgO [%] | 2.29 | 0.01 | 0.54 | Zeng et al. (2025) |
-| Al2O3 [%] | 2.57 | 1.34 | 1.00 | Zeng et al. (2025) |
-| MnO, TiO2 [%] | 0.36, 0.56 | 0.36, 0.56 | 0.36, 0.56 | Muchi (1967), Table 5; not given by Zeng et al. |
-| CaO/SiO2 | 1.95 | 0.01 | 0.09 | from the lines above |
-| Reducibility index RI [%] | 83.5 | 72.4 | 69.2 | Zeng et al. (2025), test GB/T 13241 |
+| Total Fe [%] | 54.58 | 64.60 | 61.00 | sinter, lump ore: Zeng et al., *ISIJ Int.* 65 (2025) 1803, Table 1 (S-A, L-A); pellet: Deng et al., *Metalurgija* 60 (2021) 185, Table 1 (pellet 3) |
+| FeO [%] | 9.13 | 1.01 | 1.00 | sinter, lump ore: Guo et al., *Metals* 16 (2026) 12, Table 2 (other samples); pellet: Deng et al. |
+| SiO2 [%] | 5.75 | 5.40 | 4.50 | Zeng et al. (2025); pellet: Deng et al. (2021) |
+| CaO [%] | 11.19 | 0.08 | 4.40 | Zeng et al. (2025); pellet: Deng et al. (2021) |
+| MgO [%] | 2.29 | 0.01 | 1.80 | Zeng et al. (2025); pellet: Deng et al. (2021) |
+| Al2O3 [%] | 2.57 | 1.34 | 0.79 | Zeng et al. (2025); pellet: Deng et al. (2021) |
+| MnO, TiO2 [%] | 0.36, 0.56 | 0.36, 0.56 | 0.36, 0.70 | Muchi (1967), Table 5; TiO2 of the pellet: Deng et al. |
+| CaO/SiO2 | 1.95 | 0.01 | 0.98 | from the lines above |
+| Reducibility index RI [%] | 83.5 | 72.4 | 69.2 | Zeng et al. (2025), test GB/T 13241; the pellet value is that of their acid pellet P-A, because Deng et al. print none |
 | Porosity [%] | 43.6 | 11.6 | 34.5 | Barustan et al., *ISIJ Int.* 64 (2024) 1517 (other samples) |
 | Size [mm] | 18.5 | 21.8 | 12.0 | Muchi (1967), Table 1; pellet assumed (usual 10-16 mm) |
 | Bulk density [t/m3] | Table 1 of Muchi | Table 1 of Muchi | 2.14 | pellet: de Medeiros & Castro, *ISIJ Int.* 65 (2025) no. 13, Table 3 |
-| Factor on k1 and k5 (**calibrated**) | 0.70 | 1.31 | 0.68 | fitted so that the calculated test gives the RI |
-| RI calculated without the factor [%] | 93.9 | 65.0 | 82.7 | Eq. (6) as printed |
+| Factor on k1 and k5 (**calibrated**) | 0.70 | 1.31 | 0.67 | fitted so that the calculated test gives the RI |
+| RI calculated without the factor [%] | 93.9 | 65.0 | 83.6 | Eq. (6) as printed |
 
-All these values are **ASSUMED** for the furnace: they come from different samples, none Indonesian. Each can be changed on the page.
+All these values are **ASSUMED** for the furnace: they come from different samples, none Indonesian. Each can be changed on the page. The pellet composition was changed on Dec 25, 2026 (yann) from the acid pellet P-A of Zeng et al. (Fe 62.25, SiO2 7.36, CaO 0.66 %) to pellet 3 of Deng et al., the pellet used most in their industrial test.
 
 | Assumption | Choice | Reason |
 |---|---|---|
@@ -455,31 +455,32 @@ All these values are **ASSUMED** for the furnace: they come from different sampl
 | Shared by all ores | gas, solid and gas temperature, melting point 1673 K, specific heat | no softening data for the separate ores in these sources |
 | Molten FeO (R3) | divided over the ores in proportion to the oxygen left | one melt |
 | Void of the bed | 0.30 for every mix | no data; the pressure drop changes only through the particle size |
-| Limestone | optional: solved for a target CaO/SiO2 of the slag (start 1.24, the calculated value of the base case) | otherwise the acid pellet changes the slag basicity |
+| Limestone | optional: solved for a target CaO/SiO2 of the slag (start 1.24, the calculated value of the base case) | otherwise the mix changes the slag basicity |
 
 **Result, furnace A, 2D** (`python scripts/compare_ores.py`, `results/ores_comparison.csv`). Pellet replaces sinter at the same iron input; coke, blast and lump ore stay the same. Pellet is in % of the ore mass.
 
 | | One ore (1967) | Separate, same t/h and limestone | Separate, CaO/SiO2 1.24 | 30 % pellet | 60 % pellet |
 |---|---|---|---|---|---|
 | Hot metal [t/h] | 145.8 | 143.8 | 143.8 | 143.8 | 143.8 |
-| Slag [kg/t] | 343 | 357 | 318 | 314 | 310 |
+| Slag [kg/t] | 343 | 357 | 318 | 288 | 259 |
 | CaO/SiO2 of the slag | 1.24 | 1.61 | 1.24 | 1.24 | 1.24 |
-| Limestone [t/h] | 11.2 | 11.2 | 1.5 | 17.6 | 32.8 |
-| Gas utilisation CO [%] | 40.3 | 37.5 | 38.6 | 38.6 | 39.4 |
-| Top gas [C] | 343 | 342 | 372 | 341 | 328 |
-| Ore reduced at 1000 C [%] | 56.8 | 53.7 | 57.5 | 53.7 | 52.2 |
-| Ore reduced at the tuyeres [%] | 94.7 | 93.2 | 96.1 | 93.6 | 89.9 |
-| Pressure drop [kg/cm2] | 1.56 | 1.56 | 1.62 | 1.64 | 1.69 |
-| Carbon used [kg/t] | 415 | 423 | 422 | 423 | 418 |
+| Limestone [t/h] | 11.2 | 11.2 | 1.3 | 8.4 | 15.2 |
+| Gas utilisation CO [%] | 40.3 | 37.5 | 38.6 | 39.4 | 40.2 |
+| Top gas [C] | 343 | 342 | 373 | 361 | 354 |
+| Ore reduced at 1000 C [%] | 56.8 | 53.7 | 57.5 | 57.2 | 56.8 |
+| Ore reduced at the tuyeres [%] | 94.7 | 93.2 | 96.1 | 96.2 | 96.1 |
+| Pressure drop [kg/cm2] | 1.56 | 1.56 | 1.62 | 1.68 | 1.75 |
+| Carbon used [kg/t] | 415 | 423 | 422 | 422 | 423 |
 
 The first three columns have 0.6 % pellet, as charged in 1967.
 
 ![Separate ores](docs/figures/ores_comparison.png)
 
-- With one ore, 30 % pellet changes almost nothing (reduced at 1000 C 56.2 instead of 56.8 %, slag and limestone the same). The separate ores show the effect.
-- At 1000 C and 30 % pellet: pellet 62 %, sinter 59 %, lump ore 44 % reduced. The pellet is ahead because it is small, although its reducibility is the lowest.
-- What 30 % pellet does, one property at a time (57.5 % at 0.6 % pellet): size only 61.1 %, porosity and reducibility only 56.1 %, analysis with the limestone it needs only 52.3 %. The limestone matters most.
-- This pellet is acid. In practice a more basic sinter or a fluxed pellet would replace most of the added limestone, so the 60 % column is an extreme case, not advice.
+- With one ore, 30 % pellet changes almost nothing (slag and limestone the same). With separate ores the slag falls by 30 kg/t and the limestone need rises by 7 t/h; reduction and carbon stay almost the same.
+- At 1000 C and 30 % pellet: pellet 67 %, sinter 63 %, lump ore 46 % reduced. The pellet is ahead because it is small, although its reducibility is the lowest.
+- What 30 % pellet does, one property at a time (57.5 % at 0.6 % pellet): size only 61.1 %, porosity and reducibility only 56.1 %, analysis with the limestone it needs only 55.8 %. The effects nearly cancel.
+- The remaining limestone is needed because the lump ore (38 % of the ore) is acid and the basic sinter becomes less.
+- The pellet analysis matters: with the acid pellet P-A of Zeng et al. (used until Dec 25, 2026) 30 % pellet needed 17.6 t/h limestone, slag was 314 kg/t and only 53.7 % was reduced at 1000 C.
 - **Not validated**: no furnace data with the reduction of each ore apart were found. The comparison between mixes is more reliable than the level of one ore.
 
 **Check against the literature** (`python scripts/check_ores_literature.py`, `results/ores_literature.csv`, Dec 25, 2026). Industrial test of Deng et al., *Metalurgija* 60 (2021) 185 (450 m3 furnace, pellet share raised in five phases), with their sinter and pellet analyses; their lump ore is left out and slag CaO/SiO2 1.24 is **ASSUMED**, because neither is printed:
@@ -495,8 +496,8 @@ The first three columns have 0.6 % pellet, as charged in 1967.
 
 - With plant materials the limestone need agrees. It is mainly a mass balance, so it tests the analyses and not the kinetics.
 - The coke saving has the right sign but is far too small (carbon -0.6 %, coke measured -4.4 %).
-- With these less acid pellets the reduction rises a little with more pellet. The fall in the table above therefore belongs to the acid pellet of Zeng et al. and its limestone (122 kg/t at 30 % pellet), not to pellets in general.
-- Order of the ores: Heikkila et al., *Steel Res. Int.* (2020) 2000047, found lump ore slowest at every temperature, and sinter ahead of pellet from 800 C. With the sizes of furnace A the model has pellet ahead of sinter (62 against 59 % at 1000 C); with their sizes it gives their order (sinter 69, pellet 65, lump ore 37 %). The order of sinter and pellet thus depends on the sizes, and 18.5 mm for the sinter decides it here.
+- The reduction rises a little with more pellet here, but not in the table above, where the acid lump ore stays and limestone has to be added.
+- Order of the ores: Heikkila et al., *Steel Res. Int.* (2020) 2000047, found lump ore slowest at every temperature, and sinter ahead of pellet from 800 C. With the sizes of furnace A the model has pellet ahead of sinter (67 against 63 % at 1000 C); with their sizes it gives their order (sinter 73, pellet 69, lump ore 39 %). The order of sinter and pellet thus depends on the sizes, and 18.5 mm for the sinter decides it here.
 
 **4. Additions and interpretations of the paper's equations**
 

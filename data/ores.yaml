@@ -2,10 +2,12 @@
 # (bfmodel/ores.py, README list 3i). Muchi (1967) gives one analysis for all ores, so every value here is from other
 # literature and is an ASSUMPTION for this furnace: replace with plant data.  # ASSUMED
 #
-# Composition and reducibility: Zeng et al., ISIJ Int. 65 (2025) 1803, Table 1 and text: sinter S-A, lump ore L-A, pellet P-A (acid).
-#   RI: reduction degree after the test of GB/T 13241. All three ores were measured in the same laboratory.
-#   FeO is not in that table: Guo et al., Metals 16 (2026) 12, Table 2 (other sinter, lump ore and pellet)  # ASSUMED
-#   MnO and TiO2 are not in that table either: values of the one ore of Muchi (1967), Table 5, for all three  # ASSUMED
+# Composition and reducibility: Zeng et al., ISIJ Int. 65 (2025) 1803, Table 1 and text: sinter S-A, lump ore L-A.
+#   Pellet composition: Deng, Zhang & Cang, Metalurgija 60 (2021) 185, Table 1, pellet 3, the pellet used most in their industrial test
+#   (450 m3 furnace); chosen by yann on Dec 25, 2026 in place of the acid pellet P-A of Zeng et al. Its RI is still that of P-A.  # ASSUMED
+#   RI: reduction degree after the test of GB/T 13241. Sinter S-A, lump ore L-A and pellet P-A in the same laboratory.
+#   FeO of sinter and lump ore is not in that table: Guo et al., Metals 16 (2026) 12, Table 2 (other sinter and lump ore)  # ASSUMED
+#   MnO (all three) and TiO2 (sinter, lump ore) are not in those tables: values of the one ore of Muchi (1967), Table 5  # ASSUMED
 # Porosity: Barustan et al., ISIJ Int. 64 (2024) 1517, image analysis (other samples: Australian sinter and lump ore)  # ASSUMED
 # Size [m]: sinter and lump ore Muchi (1967), Table 1, furnace A. Pellet: usual size class about 10-16 mm  # ASSUMED
 # Bulk density [t/m3 bed]: sinter and lump ore from Muchi (1967), Table 1 (null). Pellet: de Medeiros & Castro, ISIJ Int. 65 (2025) no. 13, Table 3
@@ -22,7 +24,7 @@ lump_ore:
   size: 0.0218
   bulk: null
 pellet:
-  composition: {TFe: 0.6225, FeO: 0.0030, SiO2: 0.0736, CaO: 0.0066, MgO: 0.0054, Al2O3: 0.0100, MnO: 0.0036, TiO2: 0.0056}
+  composition: {TFe: 0.6100, FeO: 0.0100, SiO2: 0.0450, CaO: 0.0440, MgO: 0.0180, Al2O3: 0.0079, MnO: 0.0036, TiO2: 0.0070}
   RI: 0.692
   porosity: 0.345
   size: 0.0120
