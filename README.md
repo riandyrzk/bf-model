@@ -842,7 +842,7 @@ Shen et al. (2015) do **not** calculate the layers one by one: "the layered stru
 | Cohesive zone, axis | 13.3 to 17.8 m | 13.2 to 17.8 m |
 | Pressure drop | 25 kPa | 26 kPa |
 
-- **The errors do not change** (all differences 0.2 points or less). So the average bed of the journal is good enough for temperature and composition, and the missing layers were not the reason for the thick cohesive zone and the cold coke below it. Burden flow towards the raceway and a separate liquid phase remain the likely reasons, still not tested.
+- **The errors do not change** (all differences 0.2 points or less). So the average bed of the journal is good enough for temperature and composition, and the missing layers were not the reason for the thick cohesive zone and the cold coke below it. Burden flow towards the raceway and a separate liquid phase were tested next, see below.
 - **What is new**: coke windows. In the cohesive zone about 8 times more gas flows sideways through the coke layers than through the soft ore layers.
 - Pairs of 0.5 and 1.2 m, rows of 0.05 m and 20 columns change the errors by at most 0.8 points (`python scripts/validate_shen2015.py --layers`).
 - Simulator: page *Model*, *Across the radius*, *Ore and coke in the calculation* = *Every layer*; thickness from the charge of Table 1 (A 1.13 m, D 0.85 m). Off by default. With the raceway furnace A settles, with a tuyere pressure of 3.24 kg/cm2 (journal 2.96); furnace D settles only with the equations of 2015, otherwise the page says that the result is approximate.
@@ -854,6 +854,43 @@ Shen et al. (2015) do **not** calculate the layers one by one: "the layered stru
 | 3 | Burden temperature: ore and coke in a cell share one temperature, and heat moves down with the mean flow | as in the averaged model; one stream of burden |
 | 4 | Below the melting line only coke is left for the gas flow, but burden and liquid still exchange heat as one stream with the surface of the mixture | there is no separate liquid phase |
 | 5 | Size of the softening ore does not change | not printed by Shen et al.; with x 0.4 (Dong et al. 2010) the pressure drop rises from 26 to 46 kPa and CO error to 28.3 % |
+
+### Burden flow to the raceway and separate liquid (Dec 24, 2026)
+
+Until now every column of burden sank at the speed of the stock line and molten ore stayed in it. With `burden_flow = "potential"` (`bfmodel/burden.py`) ore and coke flow to the raceway around a deadman and leave only there; the volume of molten ore and gasified coke disappears, so the burden slows down below the cohesive zone; liquid iron and slag drip straight down with their own temperature and exchange heat with gas and coke. The ore melts evenly between 1473 and 1673 K, as in Table IV of the paper (before: at 1673 K).
+
+![Burden flow](docs/figures/app_validation_2015_flow.png)
+
+|  | Before (plug flow, one stream) | Burden flow and liquid, nothing fitted | The same, liquid heat exchange x 0.1 (fitted) |
+|---|---|---|---|
+| Solid temperature (13) | 11.9 % | 18.4 % | 14.5 % |
+| CO in the gas (15) | 26.6 % | 16.6 % | 23.2 % |
+| Gas utilisation (16) | 14.3 % | 8.7 % | 10.3 % |
+| Reduction of the ore (17) | 7.3 % | 12.2 % | 6.8 % |
+| Coke in the burden (14a) | 13.1 % | 17.3 % | 5.2 % |
+| Iron oxides and iron (14b) | 13.4 % | 15.2 % | 8.3 % |
+| Mean of the six | 14.4 % | 14.7 % | 11.4 % |
+| Cohesive zone starts, axis / wall (journal 16.2 / 19.6 m) | 13.3 / 15.6 m | 17.5 / 20.5 m | 14.9 / 18.2 m |
+| Cohesive zone ends, axis / wall (journal 18.5 / about 22 m) | 17.8 m / not molten | 21.5 / 23.8 m | 19.6 / 23.0 m |
+
+- **Better**: composition of the burden, CO, gas utilisation, place of the cohesive zone, and all ore is now molten above the tuyeres. The deadman comes out by itself as a cone about 2 m high on the axis, as in Figs. 6 and 10 of the journal.
+- **Worse: the temperature** (11.9 to 14.5 %). The shaft is closer (1062 to 1209 K lines within 30 K, before 46 to 69 K), but the coke below the cohesive zone is now about 560 K too cold at the 2240 K line (before 430 K). The cohesive zone is still too thick: 4.7 m, journal about 2.3 m.
+- **One value is fitted**: the heat exchange of the liquid, x 0.1, the best of 0.05, 0.1, 0.15, 0.2, 0.3 and 1 (lowest mean of the six errors). The contact surface of the liquid is not printed in the paper. Without fitting, the mean error is no better than before. The six maps are therefore no independent test of this setting.
+- **Heat balance of the journal's temperature map.** The gas enters at 2313 K. While it cools to 2240 K it can give about 45 Mcal per tonne of hot metal; heating all liquid from 1573 to 2240 K would take about 280. So below the 2240 K line of the journal the liquid must stay much colder than the coke, or the map does not close the heat balance. Our model closes it within 0.5 %, so a large part of the difference in the lower furnace probably cannot disappear.
+- Most of the change comes from the separate liquid: without sideways flow of the solids the mean error is 12.3 % (`python scripts/validate_shen2015.py --flow`). Rows of 0.1 m and 20 columns change the errors by at most 0.3 points.
+- Simulator: page Model, Across the radius, Ore and coke in the calculation = Burden flow and liquid. Off by default. Against Muchi (1967), furnace A, gas temperature: 4.5 %, against 7.4 % for flat layers with raceway without it and 3.6 % for the mixed bed (the start setting).
+
+| # | Assumption | Reason |
+|---|---|---|
+| 1 | Solids move as a potential flow (speed proportional to the slope of a potential) | used for the blast furnace by Wang, Lu & Zhou, Powder Technol. (2022) 117903; the paper itself uses a viscous flow |
+| 2 | Deadman: slower than coke size / 9 per minute, connected to the axis; 100 times less mobile; coke 20 mm, 65 % solids | limit, coke size and solids from Sec. II-C of the paper; factor 100: Austin et al., ISIJ Int. 37 (1997) 458 |
+| 3 | Liquid volume 0.003 of the bed | read from Fig. 10(d), 0.002 to 0.005; with 0.005 the mean error is 11.7 % |
+| 4 | Drops of 2.9 mm; contact surface with the coke = surface of the drops | smallest drop of Table II; the surface with the coke is not printed |
+| 5 | Heat exchange of the liquid x 0.1 | fitted, see above |
+| 6 | Slag has the flow and heat properties of hot metal; solids, iron and slag use the specific heat of the burden of Muchi (1967) | one liquid, as in the paper; keeps the heat balance closed |
+| 7 | The liquid drips straight down and does not go around the raceway | "almost vertically" in the paper; the detour is a 3D effect |
+| 8 | R3 (molten FeO + coke) runs on the liquid, at the rate of Muchi (1967) | as before |
+| 9 | Works with the averaged layers only, not with every layer calculated | the layers would have to be followed along curved paths |
 
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)
 
@@ -896,7 +933,7 @@ The single list of what is still to be done; keep it current together with the a
 18. **Furnace D, lower part**: f_s lags below 16 m in 1D.
 20. **Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. The pressure drop was corrected on Dec 24, 2026 (voids of Ichikawa et al. 2017). Left: layer angles, voids and particle sizes from plant data; temperatures of furnace D with sloping layers; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8-9 of the 1982 paper comes out too high.
 
-21. **2D model against Shen et al. (2015)**: burden flow towards the raceway with a slow deadman, instead of plug flow (cohesive zone too thick, coke below it too cold; calculating every layer did not change this, Dec 24, 2026); liquid phase; constants of Hatano et al. (1980) for coke gasification.
+21. **2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Left: coke below the cohesive zone too cold, cohesive zone too thick; contact surface of the liquid from a correlation instead of the fitted factor; constants of Hatano et al. (1980) for coke gasification.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

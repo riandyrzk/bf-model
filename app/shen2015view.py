@@ -9,6 +9,7 @@ from plotly.subplots import make_subplots
 from scipy.interpolate import griddata
 
 import furnace3d as f3
+import burdenfig as bf
 import layerfig as lf
 from bfmodel import shen2015 as sh
 from furnacefig import FONT, INK, MUTED
@@ -71,12 +72,14 @@ def maps(f, qs: dict) -> go.Figure:
 def page() -> None:
     cfg = sh.config()
     c = st.columns([1.3, 1.6, 2], vertical_alignment="bottom")
-    views = ["Side by side", "As in the journal (3D)", "Layers"]
-    view = c[0].radio("Show", views, horizontal=True, key="val15_view", help="Layers: needs the setting that calculates every layer.")
+    views = ["Side by side", "As in the journal (3D)", "Layers", "Burden and liquid"]
+    view = c[0].radio("Show", views, horizontal=True, key="val15_view", help="Layers and Burden and liquid each need the setting that calculates them.")
     setting = c[1].selectbox("Settings", list(cfg["settings"]), format_func=lambda k: cfg["settings"][k]["label"], key="val15_set", help=(
         "**Settings of this journal**: heat transfer and gas flow through layers as printed there; coke gasification by its rate "
         "equation; heat for melting the ore.\n\n**Every layer calculated**: the same, but each ore layer and each coke layer has its own cells. "
-        "The journal itself does not do this: it calculates with an average of the layers.\n\n**Current settings of the simulator**: the equations of Muchi (1967)."))
+        "The journal itself does not do this: it calculates with an average of the layers.\n\n**Burden flow and liquid**: ore and coke flow to "
+        "the raceway around the deadman, liquid iron and slag drip down with their own temperature. One value is fitted to this journal: the heat "
+        "exchange of the liquid.\n\n**Current settings of the simulator**: the equations of Muchi (1967)."))
     f, qs, err = run(setting)
     if not f.meta["converged"]:
         st.error("The model run did not finish normally, so this comparison is not valid.")
@@ -94,6 +97,12 @@ def page() -> None:
                             "the soft ore layers (coke windows). ") + "Strokes: direction of the gas, the dot is where it comes from.",
                            help="Layer thickness: one ore + coke pair of 0.82 m at the stock line, counted from Fig. 6(d) of the journal. The layers "
                                 "are shown at one moment; at other moments the errors change by at most 0.3 points.")
+        elif view == "Burden and liquid":
+            if "liquid" not in f.data:
+                st.info("Choose the setting \"burden flow and liquid\" to see this.")
+            else:
+                st.plotly_chart(bf.figure(f), width="stretch", theme=None, config=CONFIG, key="val15_flow")
+                st.caption("Ore and coke slow down below the cohesive zone, because the molten ore leaves the burden, and turn towards the raceway.")
         else:
             k = st.segmented_control("Variable", list(VARS), default="Ts", required=True, key="val15_var", format_func=lambda v: VARS[v][0],
                                      label_visibility="collapsed")
@@ -108,7 +117,7 @@ def page() -> None:
                      hide_index=True, width="stretch", column_config={"Error %": st.column_config.NumberColumn(format="%.1f")})
         st.caption("**Error %**: typical difference from the journal, relative to the range of its values.",
                    help="Not relative to the mean as on the other tabs: large parts of these maps are zero. The coke gasification constant and the "
-                        "heat of fusion are not printed in the journal and come from two other papers. Nothing is fitted.")
+                        "heat of fusion are not printed in the journal and come from two other papers. " + ("The heat exchange of the liquid is fitted (x 0.1)." if setting == "flow" else "Nothing is fitted."))
         tg, chk = f.meta["top_gas"], sh.journal_checks()
         st.dataframe(pd.DataFrame([
             {"Whole furnace": "Gas utilisation at the top, by volume %", "Journal": f"{100 * chk['mass']['eta_volume_top']:.0f}",

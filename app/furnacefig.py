@@ -162,7 +162,7 @@ PROFILES = {
     "pressure": ("Gas pressure", "kg/cm² abs", [("Pressure", BLUE, "solid", _p("p", 1e-4), "p", 1e-4, 0)]),
 }
 FOR_VIEW = {"CO": "gas", "Layers": "temperature", "Solid temp.": "temperature", "Gas temp.": "temperature", "Gas ηCO": "gas",
-            "Reduction": "reduction", "Zones": "temperature"}
+            "Reduction": "reduction", "Zones": "temperature", "Burden flow": "temperature"}
 
 
 def profile(kind: str, mean, marks: dict, one_d=None, paper: dict | None = None, height: int = 400) -> go.Figure:

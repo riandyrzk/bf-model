@@ -66,6 +66,9 @@ DEFAULTS_2D = dict(
     layer_stack=None,     # {"pair_height": m of one ore + coke pair at the stock line, "phase": 0..1}; gas_flow = "explicit" only
     layer_angles=None,    # {"ore": deg, "coke": deg}: surface angles at the stock line; they set the radial ore share
     layers={},            # changes to LAYER_BED. "layers" replaces layered_voids and cz_softening
+    burden_flow="plug",   # "plug": every column sinks at the speed of the stock line, molten ore included (Muchi 1967); "potential": solids flow to
+                          # the raceway around a deadman and the melt is a separate liquid; "columns": separate liquid only. See burden.py
+    liquid={},            # changes to burden.LIQUID
     raceway_depth=None,   # m: gas enters only through the annulus R1 - depth .. R1 at tuyere level (raceway);
                           # None = whole cross-section (as in Muchi's 1D model). Measured depth: 1.35 m
                           # (1.05-1.65 m), Wei & Chen, ISIJ Int. 55 (2015) 586 (Baosteel No. 3 BF)
@@ -155,6 +158,12 @@ class Furnace2D:
         self.s = s
         if s["gas_flow"] not in ("mixed", "layers", "explicit"):
             raise ValueError(f'gas_flow must be "mixed", "layers" or "explicit", not {s["gas_flow"]!r}')
+        if s["burden_flow"] not in ("plug", "columns", "potential"):
+            raise ValueError(f'burden_flow must be "plug", "columns" or "potential", not {s["burden_flow"]!r}')
+        if s["burden_flow"] != "plug" and s["gas_flow"] != "layers":
+            raise ValueError('burden_flow = "columns" and "potential" need gas_flow = "layers"')
+        if s["burden_flow"] == "potential" and not s["raceway_depth"]:
+            raise ValueError('burden_flow = "potential" needs a raceway (raceway_depth)')
         self.m1 = Furnace1D(case, kin)          # shared constants: env, psi, U, top state
         self.geo = ShaftGeometry.from_dict(case["geometry"])
         self.opts = self.m1.opts
@@ -208,6 +217,7 @@ class Furnace2D:
         self.Cs_ab = self.m1.Cs_ab
         self.t_melt = self.m1.t_melt
         self.U, self.Twe = self.m1.U, self.m1.Twe
+        self.burden = None
 
         # ---- boundary values
         top = self.m1.top
@@ -228,6 +238,9 @@ class Furnace2D:
             self.gas_in = dict(F=F, x=CO / F, y=0.0, w=psi / F, v=0.0)
         else:                                           # dict with F, x, y, w, v
             self.gas_in = dict(s["bosh_gas"])
+        if s["burden_flow"] != "plug":
+            from .burden import Burden
+            self.burden = Burden(self)
 
     # ------------------------------------------------------------------ grid
     def _grid(self, nr: int, dz: float):
@@ -322,6 +335,8 @@ class Furnace2D:
     def _rates(self, st: dict, t_shift: float = 0.0) -> dict:
         """Rates R1..R6 in every cell from the current state (same logic as Furnace1D.rates).
         All cells at once with numpy (kinetics_vec); tests check it equals kinetics.py."""
+        if self.burden is not None:
+            return self.burden.rates(st, t_shift)
         kin, o = self.kin, self.opts
         rho = pr.gas_density_std(st["y"], st["w"], st["v"])
         G = rho * np.hypot(st["Nz"], st["Nr"])
@@ -426,7 +441,7 @@ class Furnace2D:
         # Heat of R1/R5 by reduction stage (paper). A cell whose conversion crosses a stage limit
         # gets the conversion-weighted mean of the stage heats (avoids a jump between iterations).
         b1, b2 = self.kin["stages"]["hem_mag"], self.kin["stages"]["mag_wus"]
-        fa = np.vstack([np.full((1, fs.shape[1]), self.fs0), fs[:-1]])
+        fa = st["fs_in"] if "fs_in" in st else np.vstack([np.full((1, fs.shape[1]), self.fs0), fs[:-1]])
         fb = np.maximum(fs, fa + 1e-9)
         span = fb - fa
         w0 = np.clip(np.minimum(fb, b1) - fa, 0, None) / span
@@ -558,12 +573,16 @@ class Furnace2D:
         Gz, Gr = rho * st["Nz"], rho * st["Nr"]
         Gn, Gt = np.abs(Gz * cos - Gr * sin), np.abs(Gz * sin + Gr * cos)      # mean flow across and along the layers
         sh = np.clip((t - q["t_soft"]) / max(self.t_melt - q["t_soft"], 1e-6), 0.0, 1.0)
-        fo = (np.broadcast_to(fo[None, :], t.shape) if self.fo_cell is None else self.fo_cell) * (1.0 - self._melt_fraction(t))              # molten: coke only
+        void_coke = np.asarray(q["void_coke"], float)
+        if self.burden is not None:
+            fo, void_coke, d_c = self.burden.bed()
+        else:
+            fo = (np.broadcast_to(fo[None, :], t.shape) if self.fo_cell is None else self.fo_cell) * (1.0 - self._melt_fraction(t))              # molten: coke only
         eo = q["void_ore"] + (q["void_cohesive"] - q["void_ore"]) * sh
 
         def ab(e, d):
             return (150.0 * (1 - e) ** 2 * mu / (pr.GC * e ** 3 * d ** 2 * rho_act), 1.75 * (1 - e) / (pr.GC * e ** 3 * d * rho_act))
-        (ao, bo), (ac, bc) = ab(eo, d_o * q["phi_ore"] * (1.0 - (1.0 - q["size_cohesive"]) * sh)), ab(np.asarray(q["void_coke"], float), d_c * q["phi_coke"])
+        (ao, bo), (ac, bc) = ab(eo, d_o * q["phi_ore"] * (1.0 - (1.0 - q["size_cohesive"]) * sh)), ab(void_coke, d_c * q["phi_coke"])
         prev = self._lay_K
         # flow along the layers: the same pressure gradient in both, so the coke carries more of it
         ko, kc = (1.0 / (ao + bo * np.hypot(Gn, Gt)), 1.0 / (ac + bc * np.hypot(Gn, Gt))) if prev is None else prev[2:]
@@ -946,6 +965,10 @@ class Furnace2D:
             fo, m = self.fo_cell, st["melted"]
             dp = 1.0 / ((1.0 - m) * (fo / d_o + (1.0 - fo) / d_c) + m / dp)
             void = (1.0 - m) * (fo * self._lay["void_ore"] + (1.0 - fo) * np.asarray(self._lay["void_coke"], float)) + m * void
+        if self.burden is not None:
+            fo, void_c, d_c = self.burden.bed()
+            dp = 1.0 / (fo / self._lay_d[0] + (1.0 - fo) / d_c)
+            void = fo * self._lay["void_ore"] + (1.0 - fo) * void_c
         Re = dp * G / mu
         kg = C * mu / self.Pr
         hx = {**DEFAULTS_2D["heat_exchange"], **self.s["heat_exchange"]}
@@ -961,6 +984,10 @@ class Furnace2D:
         kg_f = 0.5 * (kgas.ravel()[rI] + kgas.ravel()[rO])
         cond_g = kg_f * self.Ar.ravel() / self.dr.ravel()
         cond_s = self.s["k_solid_eff"] * self.Ar.ravel() / self.dr.ravel()
+        if self.burden is not None:
+            hot = hx["factor"] if hx["factor_hot"] is None else hx["factor"] + (hx["factor_hot"] - hx["factor"]) * np.clip(
+                (t - hx["t_range"][0]) / (hx["t_range"][1] - hx["t_range"][0]), 0.0, 1.0)
+            return self._energy_liquid(st, Ag, Vah, cond_g, cond_s, q1, q4, dq4, flows, ah, *self.burden.liquid_exchange(T, G, kg, hot))
         # solid enthalpy flow  M Cs(t) t, linearised with Cs at the old t
         a_, b_ = self.Cs_ab
         Cs = (a_ + b_ * t).ravel()
@@ -1014,11 +1041,79 @@ class Furnace2D:
         sol = spla.spsolve(A, bvec)
         return sol[:N].reshape(nz, nr), sol[N:].reshape(nz, nr), ah
 
+    def _energy_liquid(self, st, Ag, Vah, cond_g, cond_s, q1, q4, dq4, flows, ah, h_gl, h_ls):
+        """As _energy, for burden_flow != "plug": gas T, solid t and liquid tl together (3N unknowns).
+
+        The solids carry their heat along the flow of burden.py. Ore that melts takes its heat (at the temperature of the solids, with
+        the heat of fusion) into the liquid, which drips straight down."""
+        nz, nr, N = self.nz, self.nr, self.N
+        b, s = self.burden, self.burden.state
+        ii, V = np.arange(N), self.V.ravel()
+        a_, b_ = self.Cs_ab
+        t, tl = st["t"].ravel(), st["tl"].ravel()
+        Cs, Cl = a_ + b_ * t, a_ + b_ * tl
+        rows, cols, vals, bvec = [], [], [], np.zeros(3 * N)
+
+        def add(i, j, v):
+            rows.append(np.asarray(i)), cols.append(np.asarray(j)), vals.append(np.asarray(v, float))
+        # gas
+        Ag, wall, bot, (rI, rO) = Ag.tocoo(), self.idx[:, -1], self.idx[-1], self.fr
+        add(Ag.row, Ag.col, Ag.data), add(wall, wall, self.U * self.Awall)
+        bvec[wall] += self.U * self.Awall * self.Twe
+        bvec[:N] -= V * q1.ravel()
+        bvec[bot] += np.maximum(flows["bot"], 0.0) * self.gas_in_e * self.T_in
+        for c1, c2, g in ((rI, rO, cond_g), (rI + N, rO + N, cond_s)):
+            add(c1, c1, g), add(c2, c2, g), add(c1, c2, -g), add(c2, c1, -g)
+        for i, j, h in ((ii, ii + N, Vah), (ii, ii + 2 * N, V * h_gl.ravel()), (ii + N, ii + 2 * N, V * h_ls.ravel())):
+            add(i, i, h), add(j, j, h), add(i, j, -h), add(j, i, -h)
+        # solids: what leaves (as solid and as melt) minus what comes from the cells that feed this one
+        M, melt = s["M"].ravel(), s["melt_M"].ravel()
+        add(ii + N, ii + N, (M + melt) * Cs)
+        for k in range(4):
+            w = b.w[:, k]
+            c = np.nonzero(w > 0)[0]
+            up = b.ups[c, k]
+            add(c + N, up + N, -w[c] * M[up] * Cs[up])
+        bvec[self.idx[0] + N] += (b.M0 + b.C0) * (a_ + b_ * self.t0) * self.t0
+        bvec[N:2 * N] += (self.V * q4).ravel()
+        if self.s["latent_heat"]:
+            lo, hi = self.s["latent_range"]
+            L = self.case["operation"]["sum_latent"] / b.H0.sum()          # kcal per kgmol of hematite
+            H, Hm = s["H"].ravel(), s["melt_H"].ravel()
+            if b.q["melting"] == "linear":                                 # only what melts takes up heat; it follows the temperature
+                dH = np.where(Hm > 0, s["Ho"].ravel() / (hi - lo), 0.0)
+                add(ii + N, ii + N, L * dH)
+                bvec[N:2 * N] -= L * (Hm - dH * t)
+            else:                                                          # softening ore takes it up between lo and hi and carries it along
+                ds = np.where((t > lo) & (t < hi), 1.0 / (hi - lo), 0.0)
+                s0 = np.clip((t - lo) / (hi - lo), 0.0, 1.0) - ds * t
+                add(ii + N, ii + N, L * H * ds)
+                bvec[N:2 * N] -= L * (H * s0 + Hm)                         # molten ore has taken up all of it
+                for k in range(4):
+                    w = b.w[:, k]
+                    c = np.nonzero(w > 0)[0]
+                    up = b.ups[c, k]
+                    add(c + N, up + N, -L * w[c] * H[up] * ds[up])
+                    bvec[c + N] += L * w[c] * H[up] * s0[up]
+        if dq4 is not None:
+            D = np.minimum((self.V * dq4).ravel(), 0.5 * M * Cs)
+            add(ii + N, ii + N, -D)
+            bvec[N:2 * N] -= D * t
+        # liquid; without liquid its temperature is that of the solids
+        Ml = s["Ml"].ravel()
+        eps = 1e-6 * (b.M0.sum() + b.C0.sum()) * Cs.mean()
+        add(ii + 2 * N, ii + 2 * N, Ml * Cl + eps), add(ii + 2 * N, ii + N, -(melt * Cs + eps))
+        add(ii[nr:] + 2 * N, ii[:-nr] + 2 * N, -(Ml * Cl)[:-nr])
+        A = sp.csc_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(3 * N, 3 * N))
+        sol = spla.spsolve(A, bvec)
+        self._tl_new = sol[2 * N:].reshape(nz, nr)
+        return sol[:N].reshape(nz, nr), sol[N:2 * N].reshape(nz, nr), ah
+
     # ------------------------------------------------------------------ main loop
     def warm_state(self, prev: "Field2D") -> dict | None:
         """Starting state from an earlier 2D result (warm start). Used only if the grid is the
         same (same nz x nr); returns None otherwise and the 1D start is used."""
-        if prev is None:
+        if prev is None or self.burden is not None:
             return None
         d = prev.data
         if d["T"].shape != (self.nz, self.nr):
@@ -1050,6 +1145,9 @@ class Furnace2D:
         R = {k: st[k].copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7")}
         Rk = {k: st[k].copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
         S_tot = self._species_sources(R)["tot"]
+        bd = self.burden
+        if bd is not None:
+            bd.initial(st)
         converged = False
         for it in range(int(s["max_iter"])):
             # 1) kinetic rates from the current state (under-relaxed)
@@ -1067,14 +1165,24 @@ class Furnace2D:
             p, pb, flows = self._flow(st, S_tot)
             # 3) solids caps, then gas species march with closures and shift (gives R7)
             R = {k: Rk[k].copy() for k in Rk}
-            self._limit_rates(R)
-            capped = R.pop("_capped")
+            if bd is not None:
+                bd.flow()
+                bd.march(R, st["t"])
+            else:
+                self._limit_rates(R)
+                capped = R.pop("_capped")
             comp, R["R7"], Nout = self._species(flows, R, st["T"], st["t"])
             S_tot = self._species_sources(R)["tot"]
-            fs, fl = self._solid_conversion(R)
-            q1, q4, q5 = self._heat_sources(R, dict(st, fs=fs))
-            rho_bot = self.rho_b0_j[None, :] - np.cumsum(self.V * q5, axis=0) / self.Fs_j[None, :]
-            rho_top = np.vstack([self.rho_b0_j[None, :], rho_bot[:-1]])
+            if bd is not None:
+                bd.state = bd.march(R, st["t"], sink=True)
+                fs, fl, capped = bd.state["fs"], bd.state["fl"], bd.state["capped"]
+                q1, q4, q5 = self._heat_sources(R, dict(st, fs=bd.state["fs_solid"], fs_in=bd.state["fs_in"]))
+                rho_bot = rho_top = bd.state["M"] / np.maximum(bd.state["volume"], 1e-9)
+            else:
+                fs, fl = self._solid_conversion(R)
+                q1, q4, q5 = self._heat_sources(R, dict(st, fs=fs))
+                rho_bot = self.rho_b0_j[None, :] - np.cumsum(self.V * q5, axis=0) / self.Fs_j[None, :]
+                rho_top = np.vstack([self.rho_b0_j[None, :], rho_bot[:-1]])
             # 5) energy (gas and solid together)
             C_in, _ = pr.gas_cp(self.T_in, gi["x"], gi["y"], gi["w"], gi["v"])
             self.gas_in_e = rho_in * C_in
@@ -1092,11 +1200,13 @@ class Furnace2D:
             lim = float(s["max_step_T"])           # trust region: no cell moves more than this per iteration
             st["T"] = st["T"] + np.clip(omT * (Tn - st["T"]), -lim, lim)
             st["t"] = st["t"] + np.clip(omT * (tn - st["t"]), -lim, lim)
+            if bd is not None:
+                st["tl"] = st["tl"] + np.clip(omT * (self._tl_new - st["tl"]), -lim, lim)
             st["fs"], st["fl"], st["rho_b"], st["p"] = fs, fl, rho_bot, p
             st.update(comp)
             Nz, Nr = self._cell_flux(flows)
             st["Nz"], st["Nr"] = Nz, Nr
-            st["melted"] = self._melt_fraction(st["t"])
+            st["melted"] = self._melt_fraction(st["t"]) if bd is None else bd.state["melted"]
             hist.append(dict(it=it, dT=dT, dt=dt, dfs=dfs, dx=dx, T0=float(self._top_gas(st, flows)["T"])))
             if verbose:
                 h = hist[-1]
@@ -1115,6 +1225,10 @@ class Furnace2D:
         data["V"] = self.V.copy()          # cell volume [m3]
         if self.fo_cell is not None:
             data["ore_layer"] = self.fo_cell.copy()
+        if bd is not None:
+            data.update(tl=np.where(bd.state["Ml"] > 1.0, st["tl"], np.nan), solid_down=bd.speed()[0], solid_out=bd.speed()[1], deadman=bd.deadman.astype(float),
+                        ore_share=bd.state["fo"], coke_flow=bd.state["C"], ore_flow=bd.state["M_ore"], ore_H=bd.state["H"],
+                        liquid=bd.state["Ml"], fs_solid=bd.state["fs_solid"], fs_in=bd.state["fs_in"], fs_liquid=bd.state["fs_liquid"])
         topgas = self._top_gas(st, flows, Nout)
         meta = dict(name=self.case.get("name", ""), converged=converged, iterations=len(hist),
                     history=hist, seconds=time.time() - t_start, p_bottom=pb, top_gas=topgas,
@@ -1123,6 +1237,13 @@ class Furnace2D:
                     Fs_col=self.Fs_j.tolist(), volume_cells=float(self.V.sum()),
                     volume_geometry=self.geo.volume(), H=self.geo.H, t_melt=float(self.t_melt), warm_start=warm, relax_end=(om, omT),
                     settings={k: v for k, v in self.s.items()})
+        if bd is not None:
+            s_ = bd.state
+            meta["burden"] = dict(t_solid=st["t"][-1].tolist(), solid=(s_["M"][-1] * bd.leave).tolist(), H_solid=(s_["H"][-1] * bd.leave).tolist(),
+                                  t_liquid=st["tl"][-1].tolist(), liquid=s_["Ml"][-1].tolist(), H_liquid=s_["Hl"][-1].tolist(),
+                                  coke=float(np.sum(s_["C"][-1] * bd.leave)), H=float(bd.H0.sum()), melting=bd.q["melting"],
+                                  volume_error=float(np.sum(self.Fs_j) - np.sum(bd.sink) - np.sum(bd.fl["bot"])) / float(np.sum(self.Fs_j)),
+                                  oxygen_out=float(np.sum(s_["H"][-1] * bd.leave * s_["fs_solid"][-1] + s_["Hl"][-1] * s_["fs_liquid"][-1])))
         if self.fo_cell is not None:
             meta["layer_stack"] = dict(pair_height=self.s["layer_stack"]["pair_height"], phase=self.s["layer_stack"].get("phase", 0.0),
                                        ore_share=self._lay_d[2].tolist(), depth=self.zf.tolist(),
