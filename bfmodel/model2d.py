@@ -38,6 +38,7 @@ from . import properties as pr
 from .config import load_case
 from .geometry import ShaftGeometry
 from .model1d import Furnace1D, simulate
+from .specific_heat import coke_and_ore
 
 DEFAULTS_2D = dict(
     nr=8,                 # radial columns
@@ -69,6 +70,8 @@ DEFAULTS_2D = dict(
     burden_flow="plug",   # "plug": every column sinks at the speed of the stock line, molten ore included (Muchi 1967); "potential": solids flow to
                           # the raceway around a deadman and the melt is a separate liquid; "columns": separate liquid only. See burden.py
     liquid={},            # changes to burden.LIQUID
+    coke_heat=False,      # True (burden_flow != "plug"): coke and ore each with their own specific heat, see specific_heat.coke_and_ore; False: both
+                          # with the mean of the burden (Muchi 1967)
     raceway_depth=None,   # m: gas enters only through the annulus R1 - depth .. R1 at tuyere level (raceway);
                           # None = whole cross-section (as in Muchi's 1D model). Measured depth: 1.35 m
                           # (1.05-1.65 m), Wei & Chen, ISIJ Int. 55 (2015) 586 (Baosteel No. 3 BF)
@@ -78,9 +81,10 @@ DEFAULTS_2D = dict(
     # gas-solid heat transfer: h = factor (2 + 0.6 (Re_factor Re)^0.5 Pr^(1/3)) k / dp, with the factor going linearly to
     # factor_hot between the two temperatures of t_range. The defaults are Eq. 81 of Muchi (1967); Shen et al. (2015): 0.2, 9, 0.02
     # fusion_of: "all": factor_hot holds for the whole bed; "ore": only for the share of the ore, coke keeps `factor` (burden_flow != "plug")
+    # factor_coke: own factor for the share of the coke, at every temperature (with fusion_of = "ore"); None: `factor`
     latent_heat=False,    # True: melting the ore takes operation.sum_latent [kcal/hr], evenly over latent_range (enthalpy method)
     latent_range=[1473.0, 1673.0],
-    heat_exchange=dict(factor=1.0, Re_factor=1.0, factor_hot=None, t_range=[1473.0, 1673.0], fusion_of="all"),
+    heat_exchange=dict(factor=1.0, Re_factor=1.0, factor_hot=None, t_range=[1473.0, 1673.0], fusion_of="all", factor_coke=None),
 )
 
 LAYER_BED = dict(         # layered gas flow of Yagi, Takeda & Omori (1982)
@@ -982,7 +986,10 @@ class Furnace2D:
             soft = np.clip((t - lo) / (hi - lo), 0.0, 1.0)
             if hx["fusion_of"] == "ore":          # coke does not fuse: only the share of the ore softens
                 soft = soft * fo
-            hp = hp * (1.0 + (hx["factor_hot"] / hx["factor"] - 1.0) * soft)
+            coke = 0.0
+            if hx["fusion_of"] == "ore" and hx["factor_coke"] is not None:
+                coke = (hx["factor_coke"] / hx["factor"] - 1.0) * (1.0 - fo)
+            hp = hp * (1.0 + (hx["factor_hot"] / hx["factor"] - 1.0) * soft + coke)
         ah = 6.0 * (1.0 - void) * hp / (self.m1.env["phi_ore"] * dp)
         Vah = (self.V * ah).ravel()
         # radial conduction (gas dispersion and burden)
@@ -1048,6 +1055,14 @@ class Furnace2D:
         sol = spla.spsolve(A, bvec)
         return sol[:N].reshape(nz, nr), sol[N:].reshape(nz, nr), ah
 
+    def burden_cp(self, t):
+        """Specific heat of ore and of coke [kcal/kg K] at t [K]; heat content = c t."""
+        if self.burden is not None and self.s["coke_heat"]:
+            b = self.burden
+            return coke_and_ore(t, self.Cs_ab, float(b.C0.sum() / (b.C0.sum() + b.M0.sum())))
+        c = self.Cs_ab[0] + self.Cs_ab[1] * np.asarray(t, float)
+        return c, c
+
     def _energy_liquid(self, st, Ag, Vah, cond_g, cond_s, q1, q4, dq4, flows, ah, h_gl, h_ls):
         """As _energy, for burden_flow != "plug": gas T, solid t and liquid tl together (3N unknowns).
 
@@ -1056,9 +1071,9 @@ class Furnace2D:
         nz, nr, N = self.nz, self.nr, self.N
         b, s = self.burden, self.burden.state
         ii, V = np.arange(N), self.V.ravel()
-        a_, b_ = self.Cs_ab
         t, tl = st["t"].ravel(), st["tl"].ravel()
-        Cs, Cl = a_ + b_ * t, a_ + b_ * tl
+        # c_o, c_c: specific heat of ore and of coke; the liquid is molten ore
+        (c_o, c_c), Cl = self.burden_cp(t), self.burden_cp(tl)[0]
         rows, cols, vals, bvec = [], [], [], np.zeros(3 * N)
 
         def add(i, j, v):
@@ -1074,14 +1089,16 @@ class Furnace2D:
         for i, j, h in ((ii, ii + N, Vah), (ii, ii + 2 * N, V * h_gl.ravel()), (ii + N, ii + 2 * N, V * h_ls.ravel())):
             add(i, i, h), add(j, j, h), add(i, j, -h), add(j, i, -h)
         # solids: what leaves (as solid and as melt) minus what comes from the cells that feed this one
-        M, melt = s["M"].ravel(), s["melt_M"].ravel()
-        add(ii + N, ii + N, (M + melt) * Cs)
+        Mo, Mc, melt = s["M_ore"].ravel(), s["C"].ravel(), s["melt_M"].ravel()
+        W = Mo * c_o + Mc * c_c                                      # heat capacity flow of the solids that leave a cell
+        add(ii + N, ii + N, W + melt * c_o)
         for k in range(4):
             w = b.w[:, k]
             c = np.nonzero(w > 0)[0]
             up = b.ups[c, k]
-            add(c + N, up + N, -w[c] * M[up] * Cs[up])
-        bvec[self.idx[0] + N] += (b.M0 + b.C0) * (a_ + b_ * self.t0) * self.t0
+            add(c + N, up + N, -w[c] * W[up])
+        c0 = self.burden_cp(self.t0)
+        bvec[self.idx[0] + N] += (b.M0 * c0[0] + b.C0 * c0[1]) * self.t0
         bvec[N:2 * N] += (self.V * q4).ravel()
         if self.s["latent_heat"]:
             lo, hi = self.s["latent_range"]
@@ -1103,13 +1120,13 @@ class Furnace2D:
                     add(c + N, up + N, -L * w[c] * H[up] * ds[up])
                     bvec[c + N] += L * w[c] * H[up] * s0[up]
         if dq4 is not None:
-            D = np.minimum((self.V * dq4).ravel(), 0.5 * M * Cs)
+            D = np.minimum((self.V * dq4).ravel(), 0.5 * W)
             add(ii + N, ii + N, -D)
             bvec[N:2 * N] -= D * t
         # liquid; without liquid its temperature is that of the solids
         Ml = s["Ml"].ravel()
-        eps = 1e-6 * (b.M0.sum() + b.C0.sum()) * Cs.mean()
-        add(ii + 2 * N, ii + 2 * N, Ml * Cl + eps), add(ii + 2 * N, ii + N, -(melt * Cs + eps))
+        eps = 1e-6 * (b.M0.sum() + b.C0.sum()) * c_o.mean()
+        add(ii + 2 * N, ii + 2 * N, Ml * Cl + eps), add(ii + 2 * N, ii + N, -(melt * c_o + eps))
         add(ii[nr:] + 2 * N, ii[:-nr] + 2 * N, -(Ml * Cl)[:-nr])
         A = sp.csc_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(3 * N, 3 * N))
         sol = spla.spsolve(A, bvec)
@@ -1246,7 +1263,7 @@ class Furnace2D:
                     settings={k: v for k, v in self.s.items()})
         if bd is not None:
             s_ = bd.state
-            meta["burden"] = dict(t_solid=st["t"][-1].tolist(), solid=(s_["M"][-1] * bd.leave).tolist(), H_solid=(s_["H"][-1] * bd.leave).tolist(),
+            meta["burden"] = dict(t_solid=st["t"][-1].tolist(), solid=(s_["M"][-1] * bd.leave).tolist(), coke_out=(s_["C"][-1] * bd.leave).tolist(), H_solid=(s_["H"][-1] * bd.leave).tolist(),
                                   t_liquid=st["tl"][-1].tolist(), liquid=s_["Ml"][-1].tolist(), H_liquid=s_["Hl"][-1].tolist(),
                                   coke=float(np.sum(s_["C"][-1] * bd.leave)), H=float(bd.H0.sum()), melting=bd.q["melting"],
                                   volume_error=float(np.sum(self.Fs_j) - np.sum(bd.sink) - np.sum(bd.fl["bot"])) / float(np.sum(self.Fs_j)),

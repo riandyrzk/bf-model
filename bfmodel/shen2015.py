@@ -119,10 +119,12 @@ def simulator_options(case: dict) -> tuple[dict, dict, dict]:
 def burden_flow_settings(settings: dict) -> dict:
     """2D settings of any furnace with burden flow and a separate liquid added: values of the setting "flow" of data/shen2015.yaml,
     but without its fitted factor for the heat exchange of the liquid: that belongs to the maps of that journal, and the furnaces of 1967 fit
-    better without it.
+    better without it. The separate specific heat of coke stays out too: the curves of 1967 were calculated with one specific heat, and the gas
+    temperature fits them better that way (`coke_heat`).
     Raceway depth 1.35 m: Wei & Chen (2015), see model2d.py."""
     flow = config()["settings"]["flow"]
     out = {**settings, **flow["model2d"], "gas_flow": "layers", "raceway_depth": 1.35}
+    out.pop("coke_heat"), out.pop("max_step_T")
     out["liquid"] = {**flow["model2d"]["liquid"], "heat": 1.0}
     if "heat_exchange" in settings:                                      # with the equations of 2015 (Muchi 1967 has no factor for hot burden)
         out["heat_exchange"] = {**settings["heat_exchange"], **flow["heat_exchange"]}

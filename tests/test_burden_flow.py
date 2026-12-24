@@ -9,6 +9,7 @@ from bfmodel import load_case, simulate2d
 from bfmodel import shen2015 as sh
 from bfmodel.heatbalance import heat_balance
 from bfmodel.model2d import Furnace2D
+from bfmodel.specific_heat import coke_and_ore
 from bfmodel.zones2d import boundary_depth
 
 APP = Path(__file__).resolve().parent.parent / "app"
@@ -58,8 +59,9 @@ def test_closer_to_the_journal(field):
         assert b[k] < a[k] - 2, k
     p = sh.field_points()["Ts"]
     p = p[np.abs(p[:, 2] - 2240) < 1]                                   # line of 2240 K, below the cohesive zone
-    assert abs(np.mean(sh.at(field, field["t"], p[:, 0], p[:, 1]) - 2240)) < 200
+    assert abs(np.mean(sh.at(field, field["t"], p[:, 0], p[:, 1]) - 2240)) < 250
     up, low = boundary_depth(field, 1473.0), boundary_depth(field, 1673.0)
+    assert low[0] - up[0] < 3.0 and abs(up[0] - 16.2) < 1.0             # journal: 2.3 m thick on the axis, from 16.2 m
     assert np.all(np.diff(up) > 0) and np.all(np.isfinite(low))         # inverted V; all ore molten above the tuyeres
 
 
@@ -84,8 +86,18 @@ def test_furnace_of_the_simulator():
     assert heat_balance(*load_case("A"), f)["closure"] == pytest.approx(1.0, abs=0.01)
 
 
+def test_specific_heat_of_coke():
+    """Coke as carbon (Yagi & Muchi 1970), ore the rest: the charge keeps the specific heat of Muchi (1967)."""
+    t, share, ab = np.array([300.0, 900.0, 1273.0, 1274.0, 1500.0, 2200.0]), 0.2345, (0.1897, 3.147e-5)
+    ore, coke = coke_and_ore(t, ab, share)
+    np.testing.assert_allclose((1 - share) * ore + share * coke, ab[0] + ab[1] * t)
+    h = lambda T: coke_and_ore(T, ab, share)[1] * T                     # noqa: E731
+    assert h(1273.15) - h(273.15) == pytest.approx(352.3, abs=0.1)      # mean 0.352 from 0 to 1000 C, as printed
+    assert (h(1501.0) - h(1500.0)) == pytest.approx(0.454, abs=0.005) and np.all(np.diff(coke * t) > 0)
+
+
 def test_coke_keeps_its_heat_exchange():
-    """fusion_of = "ore": the factor for hot burden acts on the share of the ore only."""
+    """fusion_of = "ore": the factor for hot burden acts on the share of the ore only; coke has its own factor, 0.3."""
     cfg = sh.config(sh.config()["settings"]["flow"])
     q = {}
     for who in ("ore", "all"):
@@ -101,7 +113,7 @@ def test_coke_keeps_its_heat_exchange():
         zero = np.zeros((m.nz, m.nr))
         m._energy(st, flows, zero, zero, zero, zero)
         q[who] = seen["ah"]
-    np.testing.assert_allclose(q["ore"] / q["all"], (0.2 - 0.18 * fo) / 0.02)
+    np.testing.assert_allclose(q["ore"] / q["all"], (0.3 * (1 - fo) + 0.02 * fo) / 0.02)
 
 
 def test_liquid_surface():

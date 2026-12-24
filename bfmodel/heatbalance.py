@@ -48,8 +48,11 @@ def heat_balance(case: dict, kin: dict, field: Field2D) -> dict:
     s = field.meta["settings"]
     bd = field.meta.get("burden")
     if bd:                                      # solids and liquid leave apart from each other
-        outputs["Burden at tuyeres"] = solid(np.array(bd["solid"]), np.array(bd["t_solid"])) * KCAL_TO_GJ
-        outputs["Liquid at tuyeres"] = solid(np.array(bd["liquid"]), np.array(bd["t_liquid"])) * KCAL_TO_GJ
+        def part_heat(flow, t, k):              # k: 0 ore and liquid, 1 coke
+            return float(np.sum(np.array(flow) * (m.burden_cp(t)[k] * np.array(t) - m.burden_cp(T_REF)[k] * T_REF))) * KCAL_TO_GJ
+        ore_out = np.array(bd["solid"]) - np.array(bd["coke_out"])
+        outputs["Burden at tuyeres"] = part_heat(ore_out, bd["t_solid"], 0) + part_heat(bd["coke_out"], bd["t_solid"], 1)
+        outputs["Liquid at tuyeres"] = part_heat(bd["liquid"], bd["t_liquid"], 0)
         if s.get("latent_heat"):
             lo, hi = s["latent_range"]
             part = np.clip((np.array(bd["t_solid"]) - lo) / (hi - lo), 0, 1) * (bd["melting"] != "linear")
