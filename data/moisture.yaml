@@ -1,0 +1,9 @@
+# Typical free water of the charge, mass share of the WET material. Used by the page Model when "Typical (assumed)" is chosen
+# (bfmodel/moisture.py, README list 3j). None is measured at this furnace or in Indonesia: replace with plant data.  # ASSUMED
+#
+# lump_ore, pellet: US EPA, AP-42, Sec. 13.2.4, Table 13.2.4-1, iron and steel plants: mean 5.4 % (1.6-8.0, 6 samples), 2.2 % (0.64-4.0, 11 samples)
+# limestone: same table, stone quarrying, crushed limestone: mean 0.7 % (0.3-1.1, 2 samples); iron and steel plants: 0.2 % (2 samples)
+# coke: Shulga et al., Coke and Chemistry 62 (2019) 402: stable 3.0-4.0 % after wet quenching. Dry-quenched coke has 1-2 % (same paper) or
+#   almost none (Rustagi et al., Tata Steel, who saw 5-6 % after wet quenching)
+# sinter: no published value found (the EPA table lists it without data); it leaves the plant hot, so the water comes from sprays and rain  # ASSUMED
+typical: {sinter: 0.005, lump_ore: 0.054, pellet: 0.022, coke: 0.035, limestone: 0.007}

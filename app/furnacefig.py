@@ -141,6 +141,14 @@ def _p(key, scale=1.0, shift=0.0):
     return lambda d: np.asarray(d[key], float) * scale + shift
 
 
+def _water(d):
+    """H2O of the gas [vol %], with the steam of a wet charge."""
+    try:
+        return 100 * (np.asarray(d["v"], float) + np.asarray(d["s"], float))
+    except KeyError:
+        return 100 * np.asarray(d["v"], float)
+
+
 def _phase(name):
     return lambda d: iron_phases(d["fs"])[name]
 
@@ -151,7 +159,7 @@ PROFILES = {
         ("Gas", ORANGE, "solid", _p("T", 1, -K0), "T", 1, -K0), ("Solid", BLUE, "solid", _p("t", 1, -K0), "t", 1, -K0)]),
     "gas": ("Gas composition", "vol %", [
         ("CO", BLUE, "solid", _p("x", 100), "x", 100, 0), ("CO2", ORANGE, "solid", _p("y", 100), "y", 100, 0),
-        ("H2", AQUA, "solid", _p("w", 100), "w", 100, 0), ("H2O", YELLOW, "solid", _p("v", 100), None, 1, 0)]),
+        ("H2", AQUA, "solid", _p("w", 100), "w", 100, 0), ("H2O", YELLOW, "solid", _water, None, 1, 0)]),
     "eta": ("Gas utilisation ηCO", "%", [("ηCO", BLUE, "solid", eta_co, None, 1, 0)]),
     "reduction": ("Reduction of ore, decomposition of limestone", "%", [
         ("Ore reduced", BLUE, "solid", _p("fs", 100), "fs", 100, 0),

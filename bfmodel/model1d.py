@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import kinetics as kn
+from . import moisture as mo
 from . import properties as pr
 from . import specific_heat as sh
 from .config import load_case
@@ -103,6 +104,12 @@ class Furnace1D:
         self.coke_share = bu["vol_frac_coke"]
         self.sum_latent = op.get("sum_latent", 0.0)
 
+        # free water of the charge [kg/hr]. The states x, y, w and F stay those of the gas without its steam (see _wet_gas)
+        self.water = sum((op.get("burden_water") or {}).values())
+        self.dry_range = mo.drying_range(self.opts)
+        if self.water and self.charge:
+            raise ValueError("burden_water does not work with the component heat of the 1970 cases")
+
         # --- top boundary values
         T0, x0, y0, w0 = top["T0"], top["x0"], top["y0"], top["w0"]
         v0 = top.get("v0")
@@ -130,12 +137,25 @@ class Furnace1D:
         rho = pr.gas_density_std(y, w, v)
         return F, v, rho
 
+    def _wet_gas(self, t, x, y, w, v, F, rho):
+        """Gas with the steam that rises from the drying burden below: (F, rho, share of the reacting gas)."""
+        S = mo.nm3(self.water) * (1.0 - float(mo.evaporated(t, self.dry_range)))
+        Fg = F + S
+        f = F / Fg
+        return Fg, pr.gas_density_std(y * f, w * f, v * f + S / Fg), f
+
+    def _drying_slope(self, t: float) -> float:
+        """Water leaving per K of burden temperature [kg/hr K]."""
+        lo, hi = self.dry_range
+        return self.water / (hi - lo) if lo <= t < hi else 0.0
+
     # ------------------------------------------------------------------ local sources
     def rates(self, z: float, Y: np.ndarray, melted: bool, R7: float = 0.0) -> dict:
         T, t, fs, fl, x, y, w, rho_b, p = (Y[I[k]] for k in STATE[:9])
         A = self.geo.area(z)
         F, v, rho = self.gas(x, y, w)
-        s = kn.LocalState(T=T, t=t, fs=fs, fl=fl, x=x, y=y, w=w, v=v, p=p, rho=rho, G=rho * F / A)
+        Fg, rhog, share = self._wet_gas(t, x, y, w, v, F, rho) if self.water else (F, rho, 1.0)
+        s = kn.LocalState(T=T, t=t, fs=fs, fl=fl, x=x, y=y, w=w, v=v, p=p, rho=rhog, G=rhog * Fg / A)
         env, kin, o = self.env, self.kin, self.opts
         done = fs >= 1.0
         by_ore = None
@@ -175,7 +195,7 @@ class Furnace1D:
         if v <= o.get("y_min", 1e-5):
             R6 = max(R6, R5 - R7c)
         return dict(Ri=Ri, R1=0.0 if melted else Ri, R3=Ri if melted else 0.0,
-                    R2=R2, R4=R4, R5=R5, R6=R6, R7=R7, F=F, v=v, rho=rho, A=A, state=s, by_ore=by_ore)
+                    R2=R2, R4=R4, R5=R5, R6=R6, R7=R7, F=F, v=v, rho=rho, Fg=Fg, rhog=rhog, share=share, A=A, state=s, by_ore=by_ore)
 
     def _dH_reduction(self, fs: float, t: float, which: str) -> float:
         h = self.kin["heats"]
@@ -212,7 +232,11 @@ class Furnace1D:
         q5 = (16 + 12 * xi) * r["Ri"] + 12 * r["R2"] + 44 * r["R4"] + 16 * r["R5"] + 12 * r["R6"]
         # gas-solid heat transfer, Eq. (81) + q3
         s = r["state"]
-        C, dC = pr.gas_cp(T, s.x, s.y, s.w, s.v)
+        if self.water:
+            f_ = r["share"]
+            C, dC = pr.gas_cp(T, s.x * f_, s.y * f_, s.w * f_, s.v * f_ + 1.0 - f_)
+        else:
+            C, dC = pr.gas_cp(T, s.x, s.y, s.w, s.v)
         mu = pr.viscosity(T)
         dp, share, phi = self.env["dp"], 1.0, self.env["phi_ore"]
         if melted and self.melt_area == "coke":        # only the coke is still a solid particle
@@ -244,7 +268,7 @@ class Furnace1D:
     def rhs(self, z: float, Y: np.ndarray, melted: bool, R7: float = 0.0) -> np.ndarray:
         r = self.sources(z, Y, melted, R7)
         T, t, fs, fl, x, y, w, rho_b, p, melt = Y[:len(STATE)]
-        A, F, rho = r["A"], r["F"], r["rho"]
+        A, F, rho, Fg, rhog = r["A"], r["F"], r["rho"], r["Fg"], r["rhog"]
         D = self.geo.diameter(z)
         xi, tau = r["xi"], r["tau"]
         Ri, R2, R4, R5, R6 = r["Ri"], r["R2"], r["R4"], r["R5"], r["R6"]
@@ -252,7 +276,7 @@ class Furnace1D:
         d = np.zeros(len(Y))
         # Eq. (66) gas temperature
         d[I["T"]] = (A * (r["q1"] + 22.4 * r["C"] * r["q2"] * T + r["q3"])
-                     + math.pi * D * self.U * (T - self.Twe)) / (rho * F * (r["C"] + T * r["dC"]))
+                     + math.pi * D * self.U * (T - self.Twe)) / (rhog * Fg * (r["C"] + T * r["dC"]))
         # Eq. (67) solid temperature
         Cs, Ch = self.solid_heat(t, fs, fl, rho_b, melted)
         heat_solid = A * (r["q3"] + Cs * t * r["q5"] + r["q4"])
@@ -261,6 +285,11 @@ class Furnace1D:
             d[I["melt"]] = heat_solid / self.sum_latent
         else:
             d[I["t"]] = heat_solid / (rho_b * self.Fs * Ch)
+        if self.water:                             # drying: heat out of the burden, steam of temperature t into the gas
+            m_ = self._drying_slope(t)
+            if m_ > 0:
+                d[I["t"]] = heat_solid / (rho_b * self.Fs * Ch + m_ * mo.drying_heat(t))
+                d[I["T"]] += m_ * d[I["t"]] * (mo.steam_heat(T) - mo.steam_heat(t)) / (rhog * Fg * (r["C"] + T * r["dC"]))
         # Eqs. (68)-(69) conversions
         d[I["fs"]] = A * (Ri + R5) / (3.0 * self.Fs * self.cH0)
         if self.ores:
@@ -278,11 +307,11 @@ class Furnace1D:
         # Eq. (73) bulk density
         d[I["rho_b"]] = -A * r["q5"] / self.Fs
         # Eq. (74) pressure (modified Ergun)
-        G = rho * F / A
+        G = rhog * Fg / A
         eps = self.env["void"]
         fk = pr.ergun_fk(eps, r["Re"])
         d[I["p"]] = (fk * (1 - eps) * G ** 2 * pr.P_STD * T
-                     / (pr.GC * eps ** 3 * self.env["dp"] * rho * pr.T_STD * p))
+                     / (pr.GC * eps ** 3 * self.env["dp"] * rhog * pr.T_STD * p))
         return d
 
     # ------------------------------------------------------------------ integration
@@ -298,7 +327,22 @@ class Furnace1D:
         return Y + k1 / 6 + (1 - 1 / SQ2) * k2 / 3 + (1 + 1 / SQ2) * k3 / 3 + k4 / 6
 
     def initial_state(self) -> np.ndarray:
-        return np.array([self.top[k] for k in STATE] + [self.top["fs"]] * len(self.ores), dtype=float)
+        Y = np.array([self.top[k] for k in STATE] + [self.top["fs"]] * len(self.ores), dtype=float)
+        if self.water:
+            Y[I["t"]] = self._flash(Y[I["t"]])
+        return Y
+
+    def _flash(self, t0: float) -> float:
+        """Burden charged hotter than the start of drying loses water at once and cools itself: its temperature after that [K]."""
+        lo, _ = self.dry_range
+        if t0 <= lo:
+            return t0
+        from scipy.optimize import brentq
+        a, b = self.Cs_ab
+        h = lambda t: (a + b * t) * t                      # noqa: E731
+        M = self.top["rho_b"] * self.Fs
+        g = lambda t: M * (h(t) - h(t0)) + self.water * float(mo.evaporated(t, self.dry_range)) * mo.drying_heat(t)       # noqa: E731
+        return brentq(g, lo, t0)
 
     def solve(self, dz: float | None = None, z_end: float | None = None,
               T_abort: float = 4000.0) -> Profile:
@@ -362,7 +406,10 @@ class Furnace1D:
         for k in STATE:
             row[k] = float(Y[I[k]])
         row.update({f"fs_{k}": float(f) for k, f in zip(self.ore_names, Y[len(STATE):])})
-        row.update(v=src["v"], F=src["F"], rho=src["rho"], N2=1 - row["x"] - row["y"] - row["w"] - src["v"],
+        f = src["share"]
+        if self.water:                             # the profile holds the real gas, with the steam s of the charge
+            row.update({k: row[k] * f for k in ("x", "y", "w")}, s=1.0 - f)
+        row.update(v=src["v"] * f, F=src["Fg"], rho=src["rhog"], N2=1 - row["x"] - row["y"] - row["w"] - src["v"] * f - row.get("s", 0.0),
                    D=self.geo.diameter(z), A=src["A"],
                    R1=src["R1"], R2=src["R2"], R3=src["R3"], R4=src["R4"], R5=src["R5"],
                    R6=src["R6"], R7=src["R7"], q3=src["q3"], q4=src["q4"], hp=src["hp"],
@@ -372,7 +419,7 @@ class Furnace1D:
         # and the heat of all reactions (gas + solid share) [kcal/m3 hr]
         Cs, dCs = pr.solid_cp(row["t"], *self.Cs_ab)
         row.update(Wm=row["rho_b"] * self.Fs * (Cs + row["t"] * dCs),
-                   Wg=src["rho"] * src["F"] * (src["C"] + row["T"] * src["dC"]),
+                   Wg=src["rhog"] * src["Fg"] * (src["C"] + row["T"] * src["dC"]),
                    qchem=src["q1"] + src["q4"])
         return row
 

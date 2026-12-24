@@ -277,7 +277,7 @@ class Burden:
 
     def rates(self, st: dict, t_shift: float = 0.0) -> dict:
         m, s = self.m, self.state
-        rho = pr.gas_density_std(st["y"], st["w"], st["v"])
+        rho = pr.gas_density_std(st["y"], st["w"], m._h2o(st))
         G = rho * np.hypot(st["Nz"], st["Nr"])
         tt = st["t"] + t_shift
         env = m._env_arrays()

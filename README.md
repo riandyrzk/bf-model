@@ -26,7 +26,7 @@ python -m pytest -q tests               # checks
 **The app has three pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
 pellet, coke and limestone, blast with its temperature, added oxygen, PCI and oil, furnace size, radial burden), middle the 2D furnace in the layout of Shen et al. (2015) (solid and
 gas temperature, CO, gas utilisation, reduction; also layers and zones), right the results (key figures, height profiles, mass and heat
-balance). It starts from the *Base case*, which you change freely. *Ores: Separate ores* gives sinter, lump ore and pellet their own analysis and reduction (list 3i). *Validation* compares the model with Muchi (1967), Yagi & Muchi (1970), Yagi et al. (1982) and Shen et al. (2015),
+balance). It starts from the *Base case*, which you change freely. *Ores: Separate ores* gives sinter, lump ore and pellet their own analysis and reduction (list 3i). *Moisture of the charge: Wet* adds free water (list 3j). *Validation* compares the model with Muchi (1967), Yagi & Muchi (1970), Yagi et al. (1982) and Shen et al. (2015),
 variable by variable, with the error (see below). *Details* has every slider and model option and the
 reaction checks; it has its own inputs.
 
@@ -77,6 +77,9 @@ app/simple.py            page Model: inputs, 2D furnace and results on one scree
 app/validation.py        page Validation: model against the journals, error per variable (data/validation.yaml, data/yagi1970.yaml, data/yagi1970b.yaml, data/yagi1982.yaml)
 app/details.py           page Details: all sliders and options (app/tab2d.py: the 2D tab)
 bfmodel/operating.py     plant inputs (t/h, blast) -> model parameters
+data/moisture.yaml       typical free water of each charge material
+bfmodel/moisture.py      free water of the charge: amount, heat of drying, steam
+scripts/compare_moisture.py  effect of the moisture of the charge, CSV
 data/ores.yaml           sinter, lump ore and pellet: analysis, reducibility, porosity, size
 bfmodel/ores.py          separate ores: rate factor from the reducibility test, one reduction degree per ore
 scripts/check_ores_literature.py  separate ores against Deng et al. (2021) and Heikkila et al. (2020)
@@ -499,6 +502,56 @@ The first three columns have 0.6 % pellet, as charged in 1967.
 - The reduction rises a little with more pellet here, but not in the table above, where the acid lump ore stays and limestone has to be added.
 - Order of the ores: Heikkila et al., *Steel Res. Int.* (2020) 2000047, found lump ore slowest at every temperature, and sinter ahead of pellet from 800 C. With the sizes of furnace A the model has pellet ahead of sinter (67 against 63 % at 1000 C); with their sizes it gives their order (sinter 73, pellet 69, lump ore 39 %). The order of sinter and pellet thus depends on the sizes, and 18.5 mm for the sinter decides it here.
 
+**3j. Moisture of the charge (`bfmodel/moisture.py`, `data/moisture.yaml`, page Model, setting *Wet*, Dec 25, 2026)**
+
+Optional: the start setting is a dry charge, as in Muchi (1967), and then all results are identical to before (checked number by number for A and D). The validations do not use this list.
+
+| Material | Moisture [% of the wet mass] | Source |
+|---|---|---|
+| Lump ore | 5.4 | US EPA, AP-42, Sec. 13.2.4, Table 13.2.4-1, iron and steel plants: mean of 6 samples (1.6-8.0 %) |
+| Coke | 3.5 | Shulga et al., *Coke and Chemistry* 62 (2019) 402: 3.0-4.0 % after wet quenching. After dry quenching 1-2 % |
+| Pellet | 2.2 | the EPA table, iron and steel plants: mean of 11 samples (0.64-4.0 %) |
+| Limestone | 0.7 | the EPA table, crushed limestone from quarries: mean of 2 samples (0.3-1.1 %); its 2 samples from steel plants have 0.2 % |
+| Sinter | 0.5 | **no published value found**; assumed, because sinter leaves the plant hot and gets wet only by sprays and rain |
+
+All five are **ASSUMED** for the furnace, none is Indonesian, and rain changes them. They can be changed on the page (data/moisture.yaml).
+
+| Assumption | Choice | Reason |
+|---|---|---|
+| Free water only | crystal water of the ore and hydroxides are not included | no analysis of it in the sources; lump ore can hold several % |
+| Amount | % of the wet mass; the t/h of the page stay dry, the water comes on top | the validated dry charge stays the same |
+| Where it evaporates | share gone rises evenly with the burden temperature from 50 to 100 C (option drying_range); no condensation higher up | a drying rate needs pore and surface data of each material. With 90-110 C the top gas changes by less than 0.1 K |
+| Heat | water enters at 25 C and leaves as steam at the burden temperature: 2442 kJ/kg (steam tables) + sensible heat of steam (Eq. 78, 12 % above the steam tables), all from the burden | also when the dry burden is charged hotter, as the 178 C of Muchi (1967) |
+| Steam does not react | no water-gas shift, no reaction with ore or coke | the shift was seen from 400-450 C on (Kemppainen et al., *ISIJ Int.* 54 (2014) 801); equilibrium (Eq. 77) would turn nearly all steam into H2 at the cold top |
+| Steam and gas flow | counts in gas volume, density, specific heat and pressure drop | mass balance |
+| Radius | water follows the ore, coke and limestone of each column and sinks straight down, also with the setting Burden flow | it is gone within the first metre |
+| Not included | moisture of coal (PCI is dry), Mn ore and silica; breakage of wet lump ore; wet fines | no data |
+| Lower furnace | gas temperature and composition at the tuyeres stay as given | the model has no feedback from a colder top to the coke rate; plants do add coke (below) |
+
+**Result, furnace A, 2D** (python scripts/compare_moisture.py, results/moisture_comparison.csv). The temperature is that of the charge.
+
+|  | Dry, 178 C (1967) | Typical, 178 C | Dry, 25 C | Typical, 25 C | 2 x typical, 25 C |
+|---|---|---|---|---|---|
+| Water charged [kg/t hot metal] | 0 | 56 | 0 | 56 | 117 |
+| Top gas [C] | 343 | 291 | 250 | 200 | 148 |
+| H2O in the top gas [vol %] | 0.2 | 3.7 | 0.1 | 3.6 | 7.3 |
+| Heat for drying [GJ/h] | 0 | 19.9 | 0 | 19.9 | 41.8 |
+| Heat left in the top gas [GJ/h] | 140.3 | 121.3 | 98.4 | 79.0 | 57.5 |
+| Burden 1 m below the stock line [C] | 439 | 405 | 372 | 327 | 238 |
+| Burden 5 m below [C] | 627 | 627 | 628 | 628 | 627 |
+| Gas utilisation CO [%] | 40.3 | 40.4 | 40.4 | 40.4 | 40.3 |
+| Ore reduced at the tuyeres [%] | 94.7 | 94.7 | 94.6 | 94.6 | 94.5 |
+| Pressure drop [kg/cm2] | 1.56 | 1.55 | 1.55 | 1.54 | 1.53 |
+
+![Moisture of the charge](docs/figures/app_moisture.png)
+
+- The effect stays in the top 5 m. The top gas gets about 50 C colder; reduction, gas utilisation and the lower furnace hardly change.
+- Share of each material in the 53 C (charge at 178 C): lump ore 32, coke 16, sinter 4, limestone and pellet together 0.2 C (furnace A charges almost no pellet).
+- A charge at 25 instead of 178 C cools the top gas by another 91 C. The 178 C of the journal cannot be a wet charge, so set the charge temperature too.
+- **Check with a plant**: Tata Steel saw about 0.7 C colder top gas per kg of coke moisture per t hot metal (Rustagi et al., Impact of transition from dry to wet quenching; no journal named). The model gives 0.9 C. Furnace and gas volume differ, so only the size of the effect is confirmed.
+- The same plant raised the coke rate to keep the top gas warm. The model does not do this by itself, so **the calculated carbon does not show the cost of moisture**.
+- Below about 100 C top gas the page warns: plants keep it above 100-150 C (Rustagi et al.).
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -540,6 +593,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 6 | Tuyere zone: fixed coke temperature and eta, corrected Eq. 91, borrowed coal analysis, complete burnout | list 3f |
 | 7 | Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set; Si from the coke and coal ash at the flame temperature; S from equilibrium with carbon, 73 % reached | list 3g |
 | 8 | Separate ores (optional): analyses, RI, porosity and size from different literature samples; one factor on k1 and k5 from the RI; same melting point and void for all ores | list 3i |
+| 9 | Moisture of the charge (optional): typical values from the literature (sinter without a source), evaporation between 50 and 100 C burden temperature, steam does not react, no feedback to the coke rate | list 3j |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -622,7 +676,7 @@ fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
 | 4 | Fe not present as FeO is taken as Fe2O3 (oxygen in the ore) | usual convention; TFe and FeO are given |
 | 5 | Limestone CaO is charged as CaCO3 | Table 5 gives CaO; R4 decomposes CaCO3 |
 | 6 | Top gas H2O is not in Table 4 (dry analysis); the H balance uses H2 only | paper gives dry gas; explains D H at 88% |
-| 7 | Charge moisture and coke volatiles are not included | not given in the paper |
+| 7 | Charge moisture is 0 unless given (list 3j); coke volatiles are not included | not given in the paper |
 | 8 | Computed mode: no FeO in the slag (all Fe not in dust goes to the hot metal) | Table 1 slag analysis has no FeO |
 | 9 | Computed mode of the tab on page Details: hot metal analysis and dust (rate, analysis) stay as in Tables 1, 3, 5 when inputs change | the paper gives one operating point; change them in the panel if you have data |
 | 10 | Computed mode: the unanalysed part of the charge (coke ash not analysed, LOI, ...) goes to the slag as "not analysed" | it is mostly ash; keeps the total at 100 % |
@@ -1042,8 +1096,8 @@ The single list of what is still to be done; keep it current together with the a
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the eight assumptions in list 6.**
-10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
+9. **Decide the nine assumptions in list 6.**
+10. **Mass balance: full coke-ash and slag analysis, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.
 13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part (Al2O3 of the coke ash is in since Dec 23, 2026, list 3g; it does not change CaO/SiO2); check D slag rate (observed 42.9 vs calculated 48.8 t/h).
@@ -1057,6 +1111,7 @@ The single list of what is still to be done; keep it current together with the a
 
 21. **2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Coke below the cohesive zone corrected Dec 24, 2026 (560 to 180 K too cold), cohesive zone Dec 25, 2026 (starts 0.7 instead of 1.5 m too high, 2.8 instead of 3.3 m thick, journal 2.3 m). Left: contact surface of the liquid from Niu et al. (1996) is in, but for this journal a factor of 0.0005 is still fitted, most likely because of its heat balance; constants of Hatano et al. (1980) for coke gasification.
 22. **Separate ores** (list 3i, Dec 24, 2026). Left: analysis, RI, porosity and size of the ores of an Indonesian plant; softening and melting temperature of each ore; bed void of a mix with small pellets; fluxed pellet; a furnace or test with the reduction of each ore measured apart.
+23. **Moisture of the charge** (list 3j, Dec 25, 2026). Left: measured moisture of each material by season; crystal water of lump ore; a drying rate per material; coke rate from the heat balance, so that a wet charge costs coke.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

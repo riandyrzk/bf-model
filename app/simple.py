@@ -20,6 +20,7 @@ from bfmodel.heatbalance import heat_balance
 from bfmodel.layers import build_html, charge_layers, payload
 from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides
 from bfmodel.massbalance import oxide_elements
+from bfmodel.moisture import moisture_data, water_of
 from bfmodel.ores import ore_data, rate_factor, separate
 from bfmodel.plotmass import sankey_figure
 from bfmodel.raceway import summary as raceway_summary
@@ -135,7 +136,7 @@ with left, st.container(border=True, height=760, key="p_in"):
                        help="RI, sinter and lump ore: Zeng et al., ISIJ Int. 65 (2025) 1803; their FeO: Guo et al., Metals 16 (2026) 12; pellet: Deng et al., Metalurgija 60 (2021) 185; porosity: Barustan et al., "
                             "ISIJ Int. 64 (2024) 1517; size of sinter and lump ore: Muchi (1967). All assumed for this furnace: replace with plant data.")
 
-    st.markdown("**Charge** (t/h)")
+    st.markdown("**Charge** (t/h, dry)")
     c = st.columns(2)
     inp = {}
     for i, (k, lab, step) in enumerate([("sinter", "Sinter", 5), ("lump_ore", "Lump ore", 5), ("pellet", "Pellet", 5),
@@ -152,6 +153,19 @@ with left, st.container(border=True, height=760, key="p_in"):
             hold = num(c2[1], "b2", "CaO/SiO2", 1.24, 0.6, 2.0, 0.05, "%.2f")
     t0 = num(c[1], "t0", "Charge temp. (°C)", case0["top"]["t0"] - K0, 20, 400, 10, "%.0f",
              help="Burden temperature at the stock line")
+    wk = pre + "wet"
+    st.session_state.setdefault(wk, "Dry (1967)")
+    wet = st.segmented_control("Moisture of the charge", ["Dry (1967)", "Wet"], key=wk, required=True, help=(
+        "**Dry (1967)**: no free water, as in Muchi (1967).\n\n**Wet**: free water evaporates at the top of the furnace. It takes heat from the "
+        "burden, cools the top gas and leaves with it as steam. The start values are typical ones from the literature, assumed for this furnace: "
+        "data/moisture.yaml, README list 3j.")) == "Wet"
+    if wet:
+        c = st.columns(2)
+        names = {"sinter": "Sinter", "lump_ore": "Lump ore", "pellet": "Pellet", "coke": "Coke", "limestone": "Limestone"}
+        inp["moisture"] = {k: num(c[i % 2], f"h2o_{k}", f"{names[k]} moisture (%)", 100 * v, 0.0, 30.0, 0.5) / 100
+                           for i, (k, v) in enumerate((k, moisture_data()[k]) for k in names)}
+        st.caption("Water in % of the wet material; the t/h above are without water. A wet charge usually comes in at about 25 to 30 °C: set the "
+                   "charge temperature too.")
     st.markdown("**Blast**")
     c = st.columns(2)
     inp["Fb"] = num(c[0], "Fb", "Dry blast (Nm³/min)", base["Fb"], 200, 12000, 50, "%.0f")
@@ -295,7 +309,9 @@ case, kin = load_case(furnace, over, kin_over)
 bal = comp.balance
 stream = lambda b, n: next(s.mass for s in b.streams if s.name == n)     # noqa: E731
 tg, mean, mk = f.meta["top_gas"], f.mean_profile(), ff.marks(f)
-charge = sum(inp[k] for k in (*ORES, "coke", "limestone"))
+water = sum(water_of(inp).values()) / 1e3                                  # t/h
+charge = sum(inp[k] for k in (*ORES, "coke", "limestone")) + water
+dry_gas = 1.0 - tg.get("s", 0.0)                                           # gas analyses are given without the steam of the charge
 
 # ----------------------------------------------------------------------------- 2. furnace
 with mid, st.container(border=True, height=760, key="p_mid"):
@@ -325,8 +341,9 @@ with mid, st.container(border=True, height=760, key="p_mid"):
                        "The model calculates with layers too, but sloping ones; the drawing shows them flat. " if layered else
                        "Layers are a drawing: the model calculates with a mixed bed. ") + "Colours follow the solid temperature.")
     else:
-        notes = dict(charge=f"Charge<br>{charge:,.0f} t/h",
-                     gas=f"Top gas {tg['T'] - K0:.0f} °C<br>CO {100 * tg['x']:.1f} %, CO2 {100 * tg['y']:.1f} %",
+        notes = dict(charge=f"Charge<br>{charge:,.0f} t/h" + (f", water {water:.1f}" if water else ""),
+                     gas=f"Top gas {tg['T'] - K0:.0f} °C<br>CO {100 * tg['x'] / dry_gas:.1f} %, CO2 {100 * tg['y'] / dry_gas:.1f} %"
+                         + (f"<br>H2O {100 * (tg['v'] + tg['s']):.1f} %" if water else ""),
                      blast=f"Blast {inp['Fb']:,.0f} Nm³/min, {inp['T_blast'] - K0:.0f} °C, {21 + inp['O2_enrichment']:.1f} % O2"
                            + (f", coal {inp['pci']:,.0f} t/h" if inp["pci"] > 0 else ""))
         st.plotly_chart(ff.furnace(f, case, view, notes), width="stretch", theme=None, config=CONFIG, key="furnace")
@@ -385,7 +402,17 @@ with right, st.container(border=True, height=760, key="p_out"):
                 ("rd", "Direct reduction", "%", 0), ("Si", "Si in hot metal", "%", 2), ("slag", "Slag rate", "kg/t", 0),
                 ("b2", "Slag CaO/SiO2", "", 2), ("dp", "Pressure drop", "kg/cm²", 2),
                 ("wall", "Wall heat loss", "%", 1)]
+        if water:
+            now.update(water=1e3 * water / now["hm"], h2o=100 * (tg["v"] + tg["s"]))
+            ref.update(water=0.0, h2o=100 * f0.meta["top_gas"]["v"])
+            spec += [("water", "Water in charge", "kg/t", 0), ("h2o", "H2O in top gas", "%", 1)]
         cards([(lab, f"{now[k]:,.{n}f}", u, f"start {ref[k]:,.{n}f}" if ref else "") for k, lab, u, n in spec])
+        if water and not f.meta["converged"]:
+            st.error("The calculation with this wet charge did not settle: do not use these numbers. Lower the moisture or raise "
+                     "the charge temperature.")
+        elif water and now["T"] < 100:
+            st.warning(f"The top gas leaves at {now['T']:.0f} °C. Below about 100 °C water can condense in the gas cleaning; plants keep it above 100 to "
+                       "150 °C (Rustagi et al., Tata Steel). The model does not calculate condensation.")
         c0 = carbon_check(case0, base, f0)["ratio"]
         rr = carbon["ratio"] / c0
         if rr > 1.05:
@@ -410,6 +437,8 @@ with right, st.container(border=True, height=760, key="p_out"):
     with tabs[2]:
         o, p = compare("g")
         chart(ff.profile("gas", mean, mk, o, p, 420), "g")
+        if water:
+            st.caption("H2O includes the steam of the charge, which thins the other gases at the top.")
         chart(ff.profile("phases", mean, mk, o, None, 360), "ph")
     with tabs[3]:
         o, p = compare("r")
