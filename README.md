@@ -64,6 +64,7 @@ Above the ore melting point (1673 K) R1 is replaced by R3, as in the paper.
 data/kinetics.yaml       rate constants, equilibria, diffusivities, heats of reaction
 data/furnace_A.yaml      B.F.(A): geometry (Fig. 5), Tables 1-6, assumed values
 data/furnace_D.yaml      B.F.(D)
+data/materials_indonesia.yaml  Indonesian ore, coal, coke, limestone and air, with sources (list 3h)
 bfmodel/kinetics.py      local rates R1..R7 (cell-local, reusable in 2D/3D)
 bfmodel/properties.py    gas/solid properties (Eqs. 7, 74-81)
 bfmodel/geometry.py      furnace profile; has radius(z) and mesh_rz() for 2D
@@ -404,6 +405,41 @@ calculation (1D, 2D) and all validation results are the same with both. **Every 
 The materials analyses of ore, limestone and coke ash, and the coal's C, H, O, N and ash content, stay as before. Si 0.42 % is taken to belong to 1508 C although the two come from different furnaces. With the start
 inputs: 1508 C, C 4.67, Si 0.34, Mn 0.52, P 0.10, S 0.013 %, CaO/SiO2 1.18.
 
+**3h. Indonesian raw materials and conditions (page Model only, Dec 24, 2026)**
+
+yann has no plant data and asked (Dec 24, 2026) to record the assumptions and to use Indonesian raw materials and conditions where possible. On the page Model, *Raw materials: Indonesia (assumed)* replaces the ore, coke, coal and limestone of Muchi (1967) by the values below (`data/materials_indonesia.yaml`). The start setting stays *Journal (1967)*, and no validation result changes. Each published value belongs to one sample; **together they describe no real furnace**.
+
+| Item | Value | Source or reason |
+|---|---|---|
+| Origin of the materials | ore fines Indonesia + Australia, lump ore Indonesia, pellets Brazil, PCI coal Indonesia, coking coal Australia, dolomite Indonesia | Rafael & Uyun, AEER report (2025), p. 40, for PT Krakatau Posco; the page itself gives no source for this list |
+| Lump ore | T.Fe 53.62, SiO2 2.26, Al2O3 4.03, CaO 0.04, MgO 0.08, TiO2 0.84, S 0.14, LOI 9.58 % | South Kalimantan, goethitic: Kawigraha et al., *Indonesian Mining Journal* 16 (2013) 93, Table 1. Tested there as powder; **ASSUMED** usable as lump. Its Fe2O3 (79.3 %) and T.Fe do not agree exactly; T.Fe is used |
+| Crystal water of the ore | the LOI leaves the top as steam, unreacted; its heat of evaporation is not in the furnace calculation | **ASSUMED**. 1.5 t/h in the start values |
+| Sinter | T.Fe 57.67, FeO 8.24, SiO2 5.00, CaO 8.90, Al2O3 1.91, MgO 1.60 % | **ASSUMED**, not Indonesian: no analysis of sinter made in Indonesia was found. Sinter S (China) of Lu et al., *ISIJ Int.* 60 (2020) 1461, Table 1 |
+| Pellet | T.Fe 66.78, FeO 1.04, SiO2 2.06, CaO 1.54, Al2O3 0.51, MgO 0.20 % | Brazilian pellet P-B of Lu et al. (2020) |
+| Coke | dry: C 86.3, ash 12.1, S 0.99 % | "Kokas lokal", origin not named: Nurjaman et al., *Metalurgi* 34 (2019) 37, Table 3. S is high for blast furnace coke (usually 0.5-0.7 %). SiO2 54.5 % of the ash (Xing et al. 2016) **ASSUMED** |
+| PCI coal | dry: C 67.3, H 5.6, O 11.8, N 1.2, S 0.83, ash 13.3 %, HHV 28.7 MJ/kg; ash SiO2 44.9, Al2O3 37.7, CaO 0.94, MgO 0.38 % | Senakin, South Kalimantan, sample CQ06: Belkin et al., *Int. J. Coal Geol.* 77 (2009) 260. O by difference; H read as without moisture (Dulong's formula then gives the measured heating value) **ASSUMED**. That this coal is used for PCI is **ASSUMED** |
+| Limestone | CaO 55.15, MgO 1.33, SiO2 0.54, Al2O3 0.21 % | Tuban, East Java, sample STA 08: Santika & Mulyadi, *J. RISET Geologi dan Pertambangan* 27 (2017) 227 |
+| Air moisture | 23.7 g/Nm3 from 27.1 C and 81 % | Cilegon, mean 1991-2020 (ERA5, weatherandclimate.com); Magnus formula, 1 atm. No drying or steam added **ASSUMED** |
+| Sinter rate | 206 t/h, 1.40 t per t hot metal | Krakatau Steel: 1.7 Mt/y sinter plant for a 1.2 Mt/y furnace = 1.42 (Kontan, Dec 2018). Design capacities, not operation |
+| Lump ore and pellet | 16 t/h each | The remaining iron; the 50/50 split is **ASSUMED** |
+| PCI | 15 t/h, 102 kg/t; no oil | **ASSUMED** |
+| Coke rate | 67 t/h, 457 kg/t | Chosen so that the carbon burnt equals the carbon charged (within 1 %). Krakatau Steel's capacities give 555 / 1200 = 462 kg/t |
+| Limestone rate | 0 | The sinter already brings enough CaO |
+| P in the ore | 0.065 % | **ASSUMED**, as in the modern data set; not in the ore analyses |
+| Furnace size, blast volume, hot blast 1093 C, top pressure, particle sizes, bulk densities, dust, scrap and Mn ore | as in the start case, Muchi (1967) | No Indonesian data. The start case has 1482 m3 between stock line and tuyeres; Krakatau Steel's furnace has 1832 m3 (Kallanish, Dec 2018), its profile is not public |
+
+Result with these start values (equations Muchi 1967): Hot metal 146.7 t/h; Slag 347 kg/t; Flame temperature 2026 C; Top gas 372 C, CO 24.2, CO2 18.1 %; Slag CaO/SiO2 1.24; Hot metal Si / S 0.49 / 0.069 % (start point Journal), 0.28 / 0.039 % (start point Modern). With the equations of Shen et al. (2015) the same charge holds about 5 % more carbon than the blast burns (the page then shows a notice).
+
+Slag against published analyses of ground slag from PT Krakatau Semen Indonesia, Cilegon (mass %):
+
+| | CaO | SiO2 | Al2O3 | MgO | CaO/SiO2 |
+|---|---|---|---|---|---|
+| Model, Indonesian start values | 40.7 | 32.7 | 16.7 | 7.3 | 1.24 |
+| Khatulistiani et al., *IJREMTE* 3 (2026) 1, measured | 42.9 | 37.2 | 15.2 | 1.1 | 1.15 |
+| Mashuri et al., *J. Civil Eng. Planning* 5 (2024) 239, citing the maker | 37 | 40 | 16 | 10 | 0.93 |
+
+The operating point stays scaled from the start case, now with the iron of each ore by its own analysis. The calculated Al2O3 lies close to the slag sold in Cilegon and nothing was fitted to it, but the two published analyses differ strongly from each other, and the sinter is not Indonesian, so this is a plausibility check, not a validation. S in the hot metal is high because this local coke holds 0.99 % S; Si and S have the limits given in list 3g.
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -444,6 +480,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 5 | Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (they scale production with volume) | Furnace geometry |
 | 6 | Tuyere zone: fixed coke temperature and eta, corrected Eq. 91, borrowed coal analysis, complete burnout | list 3f |
 | 7 | Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set | list 3g |
+| 8 | Indonesian raw materials: borrowed sinter analysis, goethitic ore as lump, Senakin coal for PCI, burden mix and PCI rate, crystal water leaves as steam | list 3h |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -924,7 +961,7 @@ The single list of what is still to be done; keep it current together with the a
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the seven assumptions in list 6.**
+9. **Decide the eight assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Left: Si and S against plant data (the test on furnace D is weak), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.

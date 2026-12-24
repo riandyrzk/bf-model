@@ -1,0 +1,42 @@
+# Raw materials and site conditions for Indonesia, used by the page Model when "Indonesia (assumed)" is chosen
+# (bfmodel/operating.py, indonesian_inputs). There are no plant data: every number is an analysis published for an Indonesian
+# material, or for a material of the origin an Indonesian works uses, or it is marked # ASSUMED.
+# The samples come from different places, so together they describe no real furnace. Replace them with plant data when available.
+# Mass fractions, dry, unless noted. Origin of the materials: Rafael & Uyun, "Analyzing the Impact of the Steel Industry on Public
+# Health and Social Conditions in the Decarbonization Era", AEER (2025), p. 40, for PT Krakatau Posco: ore fines Indonesia and
+# Australia, lump ore Indonesia, pellets Brazil, PCI coal Indonesia, coking coal Australia, dolomite Indonesia.
+label: "Indonesia (assumed)"
+compositions:
+  sinter:     # ASSUMED: no analysis of sinter made in Indonesia was found. Sinter S of Lu et al., ISIJ Int. 60 (2020) 1461, Table 1 (China)
+    {TFe: 0.5767, FeO: 0.0824, SiO2: 0.0500, CaO: 0.0890, Al2O3: 0.0191, MgO: 0.0160}
+  lump_ore:   # goethitic ore, South Kalimantan: Kawigraha et al., Indonesian Mining Journal 16 (2013) 93, Table 1. LOI taken as crystal water  # ASSUMED
+    {TFe: 0.5362, SiO2: 0.0226, Al2O3: 0.0403, CaO: 0.0004, MgO: 0.0008, TiO2: 0.0084, S: 0.0014, LOI: 0.0958}
+  pellet:     # Brazilian pellet P-B: Lu et al. (2020), Table 1
+    {TFe: 0.6678, FeO: 0.0104, SiO2: 0.0206, CaO: 0.0154, Al2O3: 0.0051, MgO: 0.0020}
+  coke:       # "kokas lokal" (origin not named): Nurjaman et al., Metalurgi 34 (2019) 37, Table 3: fixed C 84.69, ash 11.89, moisture 1.91 %, taken to dry
+              # SiO2 = 54.5 % of the ash: Xing et al., ISIJ Int. 56 (2016) 786, Table 1; Al2O3 follows from hearth.coke_ash_Al2O3  # ASSUMED
+    {C: 0.8634, SiO2: 0.0661}
+  limestone:  # Paciran formation, Tuban, East Java, sample STA 08: Santika & Mulyadi, J. RISET Geologi dan Pertambangan 27 (2017) 227
+    {CaO: 0.5515, MgO: 0.0133, SiO2: 0.0054, Al2O3: 0.0021}
+coal:         # Senakin mine, South Kalimantan, sample CQ06: Belkin et al., Int. J. Coal Geol. 77 (2009) 260, Tables 2-3; as received (5.29 % moisture) taken to dry
+              # O by difference; H read as without the moisture's hydrogen: the heating value then agrees with Dulong's formula (28.7 MJ/kg)  # ASSUMED
+  {C: 0.6725, H: 0.0563, O: 0.1180, N: 0.0116, ash: 0.1334, HHV: 28.69}
+coal_ash: {SiO2: 0.449, Al2O3: 0.377, CaO: 0.0094, MgO: 0.0038}   # same sample, Table 3
+charge:
+  coke_S: 0.0099          # Nurjaman et al. (2019), Table 3: 0.97 %, taken to dry. High for blast furnace coke (usually 0.5-0.7 %)
+  coal_S: 0.0083          # Belkin et al. (2009), Table 3, dry
+  ore_P: 0.00065          # ASSUMED: no P in the ore analyses above; value of data/modern_assumed.yaml
+site:                     # Cilegon, Banten
+  air_T: 27.1             # C, mean 1991-2020 (ERA5, weatherandclimate.com)
+  air_RH: 0.81            # same source
+inputs:                   # t/h, for the size of the start case (about 147 t/h of hot metal); blast volume and hot-blast temperature stay those of the furnace file
+  sinter: 206.0           # 1.42 t per t hot metal: 1.7 Mt/y sinter plant for the 1.2 Mt/y blast furnace of Krakatau Steel (Kontan, Dec 2018); capacities, not operation
+  lump_ore: 16.0          # rest of the iron, half of it as lump ore and half as pellet  # ASSUMED
+  pellet: 16.0
+  coke: 67.0              # so much that carbon burnt = carbon charged in the 2D model; 455 kg/t. Capacities of Krakatau Steel: 555 / 1200 kt/y = 462 kg/t
+  limestone: 0.0          # the sinter brings enough CaO: calculated slag CaO/SiO2 is already 1.24 without limestone
+  pci: 15.0               # about 100 kg/t  # ASSUMED
+  oil: 0.0                # replaced by the coal
+slag_cilegon:             # % mass, ground slag from PT Krakatau Semen Indonesia, Cilegon. Only for comparison, the model does not use it
+  khatulistiani_2026: {CaO: 0.4285, SiO2: 0.3721, Al2O3: 0.1516, MgO: 0.0105}   # IJREMTE 3 (2026) 1, Table 1
+  mashuri_2024: {CaO: 0.37, SiO2: 0.40, Al2O3: 0.16, MgO: 0.10}                 # J. Civil Eng. Planning 5 (2024) 239, citing the maker (2020); adds up to 103 % without the rest

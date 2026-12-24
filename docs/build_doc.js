@@ -452,6 +452,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["5", "Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (Yu et al. keep productivity fixed)", "2.2"],
   ["6", "Tuyere zone: fixed coke temperature and η, corrected Eq. 91, borrowed coal analysis, complete burnout (added 23 Dec 2026)", "6.7"],
   ["7", "Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set (added 23 Dec 2026)", "6.8"],
+  ["8", "Indonesian raw materials: borrowed sinter analysis, goethitic ore as lump, Senakin coal for PCI, burden mix and PCI rate, crystal water leaves as steam (added 24 Dec 2026)", "6.9"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -547,6 +548,36 @@ c.push(table(["Item", "Value", "Source"], [
 c.push(gap());
 c.push(P("The analyses of ore, limestone and coke ash, and the coal's C, H, O, N and ash content, stay as before. Si 0.42% is taken to belong to 1508 °C although the two come from different furnaces. With the start inputs: 1508 °C, C 4.67, Si 0.34, Mn 0.52, P 0.10, S 0.013%, CaO/SiO₂ 1.18."));
 c.push(...figure("app_hot_metal_slag.png", "Figure H1. Page Model, tab Metal and slag: hot blast raised from 1093 to 1150 °C.", 6.3));
+c.push(H2("6.9 Indonesian raw materials and conditions (page Model only, added 24 Dec 2026)"));
+c.push(P("yann has no plant data and asked (Dec 24, 2026) to record the assumptions and to use Indonesian raw materials and conditions where possible. On the page Model, ~Raw materials: Indonesia (assumed)~ replaces the ore, coke, coal and limestone of Muchi (1967) by the values below (data/materials_indonesia.yaml). The start setting stays ~Journal (1967)~, and no validation result changes. Each published value belongs to one sample; **together they describe no real furnace**."));
+c.push(table(["Item", "Value", "Source or reason"], [
+  ["Origin of the materials", "ore fines Indonesia + Australia, lump ore Indonesia, pellets Brazil, PCI coal Indonesia, coking coal Australia, dolomite Indonesia", "Rafael & Uyun, AEER report (2025), p. 40, for PT Krakatau Posco; the page itself gives no source for this list"],
+  ["Lump ore", "T.Fe 53.62, SiO₂ 2.26, Al₂O₃ 4.03, CaO 0.04, MgO 0.08, TiO₂ 0.84, S 0.14, LOI 9.58 %", "South Kalimantan, goethitic: Kawigraha et al., ~Indonesian Mining Journal~ 16 (2013) 93, Table 1. Tested there as powder; **ASSUMED** usable as lump. Its Fe₂O₃ (79.3 %) and T.Fe do not agree exactly; T.Fe is used"],
+  ["Crystal water of the ore", "the LOI leaves the top as steam, unreacted; its heat of evaporation is not in the furnace calculation", "**ASSUMED**. 1.5 t/h in the start values"],
+  ["Sinter", "T.Fe 57.67, FeO 8.24, SiO₂ 5.00, CaO 8.90, Al₂O₃ 1.91, MgO 1.60 %", "**ASSUMED**, not Indonesian: no analysis of sinter made in Indonesia was found. Sinter S (China) of Lu et al., ~ISIJ Int.~ 60 (2020) 1461, Table 1"],
+  ["Pellet", "T.Fe 66.78, FeO 1.04, SiO₂ 2.06, CaO 1.54, Al₂O₃ 0.51, MgO 0.20 %", "Brazilian pellet P-B of Lu et al. (2020)"],
+  ["Coke", "dry: C 86.3, ash 12.1, S 0.99 %", "\"Kokas lokal\", origin not named: Nurjaman et al., ~Metalurgi~ 34 (2019) 37, Table 3. S is high for blast furnace coke (usually 0.5-0.7 %). SiO₂ 54.5 % of the ash (Xing et al. 2016) **ASSUMED**"],
+  ["PCI coal", "dry: C 67.3, H 5.6, O 11.8, N 1.2, S 0.83, ash 13.3 %, HHV 28.7 MJ/kg; ash SiO₂ 44.9, Al₂O₃ 37.7, CaO 0.94, MgO 0.38 %", "Senakin, South Kalimantan, sample CQ06: Belkin et al., ~Int. J. Coal Geol.~ 77 (2009) 260. O by difference; H read as without moisture (Dulong's formula then gives the measured heating value) **ASSUMED**. That this coal is used for PCI is **ASSUMED**"],
+  ["Limestone", "CaO 55.15, MgO 1.33, SiO₂ 0.54, Al₂O₃ 0.21 %", "Tuban, East Java, sample STA 08: Santika & Mulyadi, ~J. RISET Geologi dan Pertambangan~ 27 (2017) 227"],
+  ["Air moisture", "23.7 g/Nm³ from 27.1 °C and 81 %", "Cilegon, mean 1991-2020 (ERA5, weatherandclimate.com); Magnus formula, 1 atm. No drying or steam added **ASSUMED**"],
+  ["Sinter rate", "206 t/h, 1.40 t per t hot metal", "Krakatau Steel: 1.7 Mt/y sinter plant for a 1.2 Mt/y furnace = 1.42 (Kontan, Dec 2018). Design capacities, not operation"],
+  ["Lump ore and pellet", "16 t/h each", "The remaining iron; the 50/50 split is **ASSUMED**"],
+  ["PCI", "15 t/h, 102 kg/t; no oil", "**ASSUMED**"],
+  ["Coke rate", "67 t/h, 457 kg/t", "Chosen so that the carbon burnt equals the carbon charged (within 1 %). Krakatau Steel's capacities give 555 / 1200 = 462 kg/t"],
+  ["Limestone rate", "0", "The sinter already brings enough CaO"],
+  ["P in the ore", "0.065 %", "**ASSUMED**, as in the modern data set; not in the ore analyses"],
+  ["Furnace size, blast volume, hot blast 1093 °C, top pressure, particle sizes, bulk densities, dust, scrap and Mn ore", "as in the start case, Muchi (1967)", "No Indonesian data. The start case has 1482 m³ between stock line and tuyeres; Krakatau Steel's furnace has 1832 m³ (Kallanish, Dec 2018), its profile is not public"],
+], [1700, 3300, 4026]));
+c.push(gap());
+c.push(P("Result with these start values (equations Muchi 1967): Hot metal 146.7 t/h; Slag 347 kg/t; Flame temperature 2026 °C; Top gas 372 °C, CO 24.2, CO₂ 18.1 %; Slag CaO/SiO₂ 1.24; Hot metal Si / S 0.49 / 0.069 % (start point Journal), 0.28 / 0.039 %  (start point Modern). With the equations of Shen et al. (2015) the same charge holds about 5 % more carbon than the blast burns (the page then shows a notice)."));
+c.push(P("Slag against published analyses of ground slag from PT Krakatau Semen Indonesia, Cilegon (mass %):"));
+c.push(table(["", "CaO", "SiO₂", "Al₂O₃", "MgO", "CaO/SiO₂"], [
+  ["Model, Indonesian start values", "40.7", "32.7", "16.7", "7.3", "1.24"],
+  ["Khatulistiani et al., ~IJREMTE~ 3 (2026) 1, measured", "42.9", "37.2", "15.2", "1.1", "1.15"],
+  ["Mashuri et al., ~J. Civil Eng. Planning~ 5 (2024) 239, citing the maker", "37", "40", "16", "10", "0.93"],
+], [4026, 1000, 1000, 1000, 1000, 1000]));
+c.push(gap());
+c.push(P("The operating point stays scaled from the start case, now with the iron of each ore by its own analysis. The calculated Al₂O₃ lies close to the slag sold in Cilegon and nothing was fitted to it, but the two published analyses differ strongly from each other, and the sinter is not Indonesian, so this is a plausibility check, not a validation. S in the hot metal is high because this local coke holds 0.99 % S; Si and S have the limits given in Section 6.8."));
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
 c.push(P("bfmodel/model2d.py uses the same rates, heats of reaction, gas–solid heat transfer (Eq. 81) and Ergun law (Eq. 74) as the 1D model, on rows of 0.2 m and 8 radial columns. Gas flows up in r and z along the pressure field of the vector Ergun law and takes the more permeable path; species are marched cell by cell with molar flows, so N₂, C, H and O are conserved exactly, and the water-gas shift is held at equilibrium in each cell. Solids descend in plug flow (one stream tube per column) and the ore/coke ratio can vary with radius. Gas and solid energy are solved together, with the wall loss at the outer ring."));
@@ -898,7 +929,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (layered_voids); the softening of ore layers in the CZ (cz_softening) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).",
   "**Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
   "**Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.",
-  "**Decide the seven assumptions in Section 6.4.**",
+  "**Decide the eight assumptions in Section 6.4.**",
   "**Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H₂O** so that the minor elements and H close (needs plant data).",
   "**Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
   "**Hot metal and slag**: composition is in since Dec 23, 2026 (Section 6.8). Left: Si and S against plant data (the test on furnace D is weak), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.",
@@ -917,7 +948,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
 c.push(H1("14. How to reproduce"));
 c.push(P("From the repository folder (see README.md):"));
 c.push(B("python scripts/run_mass_balance.py A (or D, --observed, --computed) — mass-balance tables (CSV) and Sankey + pies (HTML) in results/."));
-c.push(B("streamlit run app/streamlit_app.py — page Model: inputs in t/h, 2D furnace and results on one screen (Sections 6.6 to 6.8); page Validation: model against the five papers; page Details: all sliders and the reaction checks R1–R7."));
+c.push(B("streamlit run app/streamlit_app.py — page Model: inputs in t/h, 2D furnace and results on one screen (Sections 6.6 to 6.9); page Validation: model against the five papers; page Details: all sliders and the reaction checks R1–R7."));
 c.push(B("python scripts/run_case.py A (or D) — profile CSV and plot in results/."));
 c.push(B("python scripts/validate_reactions.py — all reaction checks and plots; python scripts/validate_R1.py — R1 step by step."));
 c.push(B("python scripts/run_case_2d.py A (or D) — 2D model: CSV per cell, maps and profiles in results/; in the app, tab 2D model (r, z)."));

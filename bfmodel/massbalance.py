@@ -189,11 +189,16 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
         f"{inp['Vb']} g/Nm3")
     split = mb.get("ore_split") or {"ore": 1.0}
     tot_split = sum(split.values())
+    loi = 0.0                                   # crystal water of the ores: leaves the top as steam
     labels = {"sinter": "Sinter", "lump_ore": "Lump ore", "pellet": "Pellet"}
     for k, v in split.items():
         m = inp["ore"] * v / tot_split if tot_split > 0 else 0.0
         own = k in comp                     # own analysis given (e.g. Indonesian pellet); else the ore of Table 5
         o_el, o_an = oxide_elements(comp[k] if own else comp["ore"])
+        w = comp[k].get("LOI", 0.0) if own else 0.0
+        if w:
+            o_el, o_an = {e: f + w * frac("H2O", e) for e, f in o_el.items()}, o_an + w
+            loi += m * w
         add(labels.get(k, k), "in", m, {e: m * f for e, f in o_el.items()},
             "own analysis" if own else "same analysis as ore (Table 5)", o_an)
     c_el, c_an = oxide_elements(comp["coke"])
@@ -218,8 +223,9 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
         p_el, p_an = oxide_elements(comp.get("pci", {}))
         add("PCI (coal)", "in", pci, {e: pci * f for e, f in p_el.items()}, "analysis from the user / plant", p_an)
 
+    steam = {e: loi * frac("H2O", e) for e in ("H", "O")}
     if predicted:
-        return _predict_outputs(S, mb, eta_H2)
+        return _predict_outputs(S, mb, eta_H2, loi)
 
     # ---------------- outputs
     if top_gas is not None:
@@ -248,6 +254,7 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
         s_an)
     d_el, d_an = oxide_elements(comp["dust"])
     add("Dust", "out", out["dust"], {e: out["dust"] * f for e, f in d_el.items()}, "", d_an)
+    add("Steam from the ore", "out", loi, steam, "crystal water (LOI)")
 
     res = MassBalance(S, mb.get("source", ""), g, dict(comp["slag"]),
                       meta=dict(F0=F0, observed=observed, model_top_gas=top_gas is not None))
@@ -282,7 +289,7 @@ def sankey_data(b: MassBalance):
     return nodes, src, tgt, val
 
 
-def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBalance:
+def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0, loi: float = 0.0) -> MassBalance:
     """Outputs from the inputs by element balances (used when the inputs are varied).
 
     Fixed by the data file (Table 3, Table 1, Table 5): dust rate and analysis, hot metal analysis.
@@ -293,12 +300,15 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
                    plus the unanalysed part of the solid charge (coke ash, LOI, ...), shown as "not analysed"
       top gas    = C in - hot metal - dust; all N and H; O in - slag - dust.
                    CO/CO2 follow from the C and O balances; H2O = eta_H2 * H.
+      steam      = crystal water of the ores (LOI in their analysis, ``loi`` in kg/hr), unreacted.
     The total then closes by construction; a negative stream (inputs that cannot make the hot
     metal analysis) is reported in meta["warnings"].
     """
     out, comp = mb["outputs"], mb["compositions"]
     ins = [s for s in S if s.kind == "in"]
     tot = {e: sum(s.elements.get(e, 0.0) for s in ins) for e in ELEMENTS}
+    tot["H"] -= loi * frac("H2O", "H")
+    tot["O"] -= loi * frac("H2O", "O")
     unan = sum(s.mass - sum(s.elements.values()) for s in ins)   # mass of the solids not covered by analyses
     warn = []
     d_el, _ = oxide_elements(comp["dust"])
@@ -354,6 +364,9 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
             Stream("Hot metal", "out", hm, hm_el, "computed: Fe balance, analysis of Table 3"),
             Stream("Slag", "out", slag, slag_el, "computed: oxide balance + unanalysed part of the charge"),
             Stream("Dust", "out", dust, dust_el, "Table 3 (fixed)")]
+    if loi > 0:
+        outs.append(Stream("Steam from the ore", "out", loi, {e: loi * frac("H2O", e) for e in ("H", "O")},
+                           "crystal water (LOI), not in the dry top gas"))
     return MassBalance(ins + outs, mb.get("source", ""), g, slag_comp,
                        meta=dict(F0=F0, observed=False, model_top_gas=False, predicted=True, warnings=warn,
                                  top_gas_wet_H2O=nH2O * VM, slag_not_analysed=max(unan, 0.0)))
