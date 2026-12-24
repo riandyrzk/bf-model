@@ -14,12 +14,13 @@ from dataclasses import dataclass, field
 
 M = {"C": 12.011, "O": 15.999, "Fe": 55.845, "H": 1.008, "N": 14.007, "Si": 28.086, "Ca": 40.078,
      "Mg": 24.305, "Mn": 54.938, "Al": 26.982, "Ti": 47.867, "P": 30.974, "S": 32.06}
-FORMULA = {"FeO": {"Fe": 1, "O": 1}, "Fe2O3": {"Fe": 2, "O": 3}, "SiO2": {"Si": 1, "O": 2},
+FORMULA = {"FeO": {"Fe": 1, "O": 1}, "Fe2O3": {"Fe": 2, "O": 3}, "Fe3O4": {"Fe": 3, "O": 4}, "SiO2": {"Si": 1, "O": 2},
            "CaO": {"Ca": 1, "O": 1}, "MgO": {"Mg": 1, "O": 1}, "MnO": {"Mn": 1, "O": 1},
            "Al2O3": {"Al": 2, "O": 3}, "TiO2": {"Ti": 1, "O": 2}, "CaCO3": {"Ca": 1, "C": 1, "O": 3}, "MgCO3": {"Mg": 1, "C": 1, "O": 3},
            "CO": {"C": 1, "O": 1}, "CO2": {"C": 1, "O": 2}, "N2": {"N": 2}, "H2": {"H": 2},
            "H2O": {"H": 2, "O": 1}, "O2": {"O": 2}}
 ELEMENTS = ["Fe", "C", "O", "N", "H", "Si", "Ca", "Mg", "Mn", "Al", "Ti", "P", "S"]
+SLAG_OXIDES = {"CaO": "Ca", "MgO": "Mg", "SiO2": "Si", "Al2O3": "Al", "MnO": "Mn", "TiO2": "Ti"}
 VM = 22.4   # Nm3/kgmol
 WATER = "Moisture of the charge"
 
@@ -57,6 +58,20 @@ def oxide_elements(comp: dict) -> dict:
             continue
         spec += m
     return el, spec
+
+
+def oxide_compounds(comp: dict) -> dict:
+    """Oxides per kg of a material as the laboratory reports them: iron as FeO and Fe2O3, the others as analysed."""
+    out = {k: v for k, v in comp.items() if k in SLAG_OXIDES}
+    if "TFe" in comp:
+        out["FeO"] = comp.get("FeO", 0.0)
+        out["Fe2O3"] = max(comp["TFe"] - out["FeO"] * frac("FeO", "Fe"), 0.0) / frac("Fe2O3", "Fe")
+    return out
+
+
+def metal_compounds(el: dict) -> dict:
+    """Hot metal as compounds: metallic iron, and Si and Mn as the oxides they came from."""
+    return {"Fe": el.get("Fe", 0.0), "SiO2": el.get("Si", 0.0) / frac("SiO2", "Si"), "MnO": el.get("Mn", 0.0) / frac("MnO", "Mn")}
 
 
 # stoichiometric dolomite CaMg(CO3)2 as CaO and MgO (default only; the paper charges no dolomite)
@@ -116,6 +131,7 @@ class Stream:
     elements: dict       # kg/hr of each element
     note: str = ""
     analysed: float = 1.0   # share of the mass covered by the analysis
+    compounds: dict = field(default_factory=dict)   # kg/hr of the oxides and metallic iron (compounds.py)
 
 
 @dataclass
@@ -175,9 +191,11 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
     inp, out, comp = mb["inputs"], mb["outputs"], mb["compositions"]
     S: list[Stream] = []
 
-    def add(name, kind, mass, el, note="", analysed=1.0):
+    def add(name, kind, mass, el, note="", analysed=1.0, comp=None):
+        """comp: analysis of the material [mass fractions], for the balance of the compounds."""
         if mass > 0:
-            S.append(Stream(name, kind, float(mass), {k: float(v) for k, v in el.items()}, note, analysed))
+            S.append(Stream(name, kind, float(mass), {k: float(v) for k, v in el.items()}, note, analysed,
+                            {k: float(mass * v) for k, v in oxide_compounds(comp or {}).items()}))
 
     # ---------------- inputs
     Fb = inp["Fb"] * 60.0                       # Nm3/hr dry blast
@@ -196,28 +214,32 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
         own = k in comp                     # own analysis given (e.g. Indonesian pellet); else the ore of Table 5
         o_el, o_an = oxide_elements(comp[k] if own else comp["ore"])
         add(labels.get(k, k), "in", m, {e: m * f for e, f in o_el.items()},
-            "own analysis" if own else "same analysis as ore (Table 5)", o_an)
+            "own analysis" if own else "same analysis as ore (Table 5)", o_an, comp[k] if own else comp["ore"])
     c_el, c_an = oxide_elements(comp["coke"])
-    add("Coke", "in", inp["coke"], {e: inp["coke"] * f for e, f in c_el.items()}, "", c_an)
+    add("Coke", "in", inp["coke"], {e: inp["coke"] * f for e, f in c_el.items()}, "", c_an, comp["coke"])
     m_el, m_an = oxide_elements(comp["mn_ore"])
-    add("Mn ore", "in", inp["mn_ore"], {e: inp["mn_ore"] * f for e, f in m_el.items()}, "", m_an)
+    add("Mn ore", "in", inp["mn_ore"], {e: inp["mn_ore"] * f for e, f in m_el.items()}, "", m_an, comp["mn_ore"])
     # fluxes: CaO and MgO are bound as carbonates (CaCO3, MgCO3)
     for key, label in (("limestone", "Limestone"), ("dolomite", "Dolomite")):
         rate = inp.get(key, 0.0)
         if rate <= 0:
             continue
-        f_el, f_an = carbonate_elements(comp.get(key, DOLOMITE if key == "dolomite" else {}))
-        add(label, "in", rate, {e: rate * f for e, f in f_el.items()}, "", f_an)
+        f_comp = comp.get(key, DOLOMITE if key == "dolomite" else {})
+        f_el, f_an = carbonate_elements(f_comp)
+        add(label, "in", rate, {e: rate * f for e, f in f_el.items()}, "", f_an, f_comp)
     if inp.get("silica"):
-        add("Silica", "in", inp["silica"], {"Si": inp["silica"] * frac("SiO2", "Si"), "O": inp["silica"] * frac("SiO2", "O")})
+        add("Silica", "in", inp["silica"], {"Si": inp["silica"] * frac("SiO2", "Si"), "O": inp["silica"] * frac("SiO2", "O")},
+            comp={"SiO2": 1.0})
     add("Scrap (Fe)", "in", inp.get("scrap", 0.0), {"Fe": inp.get("scrap", 0.0)})
+    if inp.get("scrap", 0.0) > 0:
+        S[-1].compounds = {"Fe": float(inp["scrap"])}
     oil = inp.get("oil", 0.0)
     add("Injected oil", "in", oil, {"C": oil * comp["oil"]["C"], "H": oil * comp["oil"]["H"]}, "",
         comp["oil"]["C"] + comp["oil"]["H"])
     pci = inp.get("pci", 0.0)
     if pci > 0:
         p_el, p_an = oxide_elements(comp.get("pci", {}))
-        add("PCI (coal)", "in", pci, {e: pci * f for e, f in p_el.items()}, "analysis from the user / plant", p_an)
+        add("PCI (coal)", "in", pci, {e: pci * f for e, f in p_el.items()}, "analysis from the user / plant", p_an, comp.get("pci"))
 
     # free water of the charge: leaves as steam with the top gas and takes no part in the element balances of the reactions
     water = sum((inp.get("burden_water") or {}).values())
@@ -252,12 +274,13 @@ def compute(case: dict, top_gas: dict | None = None, observed: bool = False,
     hm = out["hot_metal_observed"] if observed else out["hot_metal"]
     add("Hot metal", "out", hm, {e: hm * f for e, f in comp["hot_metal"].items() if e in ELEMENTS},
         "", sum(comp["hot_metal"].values()))
+    S[-1].compounds = metal_compounds(S[-1].elements)
     sl = out["slag_observed"] if observed else out["slag"]
     s_el, s_an = oxide_elements({k: v for k, v in comp["slag"].items()})
     add("Slag", "out", sl, {e: sl * f for e, f in s_el.items()}, f"{100 * (1 - s_an):.1f}% of slag not analysed",
-        s_an)
+        s_an, comp["slag"])
     d_el, d_an = oxide_elements(comp["dust"])
-    add("Dust", "out", out["dust"], {e: out["dust"] * f for e, f in d_el.items()}, "", d_an)
+    add("Dust", "out", out["dust"], {e: out["dust"] * f for e, f in d_el.items()}, "", d_an, comp["dust"])
 
     res = MassBalance(S, mb.get("source", ""), g, dict(comp["slag"]),
                       meta=dict(F0=F0, observed=observed, model_top_gas=top_gas is not None))
@@ -328,9 +351,8 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
     for e in ELEMENTS:
         rest[e] -= hm_el.get(e, 0.0)
 
-    ox = {"CaO": "Ca", "MgO": "Mg", "SiO2": "Si", "Al2O3": "Al", "MnO": "Mn", "TiO2": "Ti"}
     slag_ox = {}
-    for sp, e in ox.items():
+    for sp, e in SLAG_OXIDES.items():
         if rest[e] < -1e-6 * max(tot[e], 1.0):
             warn.append(f"{e}: the hot metal analysis needs {-rest[e]:.0f} kg/hr more {e} than is charged")
         slag_ox[sp] = max(rest[e], 0.0) / frac(sp, e)
@@ -367,9 +389,12 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
     F0 = ndry * VM
 
     outs = [Stream("Top gas", "out", gm, gel, f"computed from the inputs ({F0:.0f} Nm3/hr dry)"),
-            Stream("Hot metal", "out", hm, hm_el, "computed: Fe balance, analysis of Table 3"),
-            Stream("Slag", "out", slag, slag_el, "computed: oxide balance + unanalysed part of the charge"),
-            Stream("Dust", "out", dust, dust_el, "Table 3 (fixed)")]
+            Stream("Hot metal", "out", hm, hm_el, "computed: Fe balance, analysis of Table 3",
+                   compounds=metal_compounds(hm_el)),
+            Stream("Slag", "out", slag, slag_el, "computed: oxide balance + unanalysed part of the charge",
+                   compounds={k: v for k, v in slag_ox.items() if k in SLAG_OXIDES}),
+            Stream("Dust", "out", dust, dust_el, "Table 3 (fixed)",
+                   compounds={k: dust * v for k, v in oxide_compounds(comp["dust"]).items()})]
     return MassBalance(inputs + outs, mb.get("source", ""), g, slag_comp,
                        meta=dict(F0=F0, observed=False, model_top_gas=False, predicted=True, warnings=warn,
                                  top_gas_wet_H2O=(nH2O + water / mw("H2O")) * VM, slag_not_analysed=max(unan, 0.0)))

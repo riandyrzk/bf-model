@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from bfmodel import load_case  # noqa: E402
+from bfmodel.compounds import compound_balance  # noqa: E402
 from bfmodel.massbalance import compute  # noqa: E402
 from bfmodel.plotmass import pies_figure, sankey_figure  # noqa: E402
 
@@ -34,6 +35,9 @@ def main():
     tag = f"{a.furnace}{'_observed' if a.observed else ''}{'_computed' if a.computed else ''}"
     pd.DataFrame(b.table()).to_csv(out / f"mass_balance_{tag}.csv", index=False)
     pd.DataFrame(b.element_table()).to_csv(out / f"mass_balance_elements_{tag}.csv", index=False)
+    pd.DataFrame([{"compound": q["compound"], **{f"in: {n}": v for n, v in q["inputs"].items()}, "total in": q["total_in"],
+                   **{f"out: {n}": v for n, v in q["outputs"].items()}, "total out": q["total_out"], "used up / formed": q["converted"],
+                   "difference": q["difference"]} for q in compound_balance(b)]).round(1).to_csv(out / f"mass_balance_compounds_{tag}.csv", index=False)
     print(f"B.F. ({a.furnace}): inputs {b.total_in / 1e3:.1f} t/hr, outputs {b.total_out / 1e3:.1f} t/hr, "
           f"closure {100 * b.closure:.2f} %")
     for r in b.element_table():

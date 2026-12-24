@@ -89,6 +89,7 @@ bfmodel/raceway.py       tuyere zone: hot blast, oxygen, coal -> flame temperatu
 scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
 bfmodel/composition.py   hot metal (C, Si, Mn, P, S) and slag composition, temperature, basicity
+bfmodel/compounds.py     balance of Fe2O3, Fe3O4, FeO, Fe, SiO2, Al2O3, CaO, MgO, MnO, in and out
 bfmodel/massbalance.py   mass and element balance; bfmodel/plotmass.py Sankey + pies
 app/tabmass.py           app tab Mass balance
 bfmodel/layers.py        layer view of ore and coke (display only); page template in bfmodel/assets/
@@ -552,6 +553,46 @@ All five are **ASSUMED** for the furnace, none is Indonesian, and rain changes t
 - The same plant raised the coke rate to keep the top gas warm. The model does not do this by itself, so **the calculated carbon does not show the cost of moisture**.
 - Below about 100 C top gas the page warns: plants keep it above 100-150 C (Rustagi et al.).
 
+**3k. Balance of each compound, in and out (`bfmodel/compounds.py`, page Model, tab *Mass balance*, Dec 25, 2026)**
+
+Fe2O3, Fe3O4, FeO, Fe, total Fe, SiO2, Al2O3, CaO, MgO and MnO in t/h: in with every material (ores, coke ash, coal ash, limestone, Mn ore, silica, scrap), out with hot metal, slag and
+top gas dust. It is another view of the mass balance that was already there, so no result of the models changes. K2O and Na2O are left out (yann, Dec 25, 2026).
+
+| Assumption | Choice | Reason |
+|---|---|---|
+| FeO of the analyses | counted as magnetite, Fe3O4 = FeO + Fe2O3 (one to one), FeO left over stays FeO; the page can show the FeO of the laboratory instead | analyses give total Fe and FeO, not Fe3O4. Magnetite rises with FeO in sinter, but calcium ferrite also holds some Fe2+ (Murakami et al., *ISIJ Int.* 60 (2020) 2678), so Fe3O4 is **an upper estimate**. Total iron is the same |
+| Iron oxides | each has no closure of its own; the table shows what is used up and formed (out - in) | they are reduced; only total iron must balance |
+| FeO inside the furnace | not in the table: it forms and is reduced again before the outlet | the stages along the height are in the tab Reduction. The 1D and 2D models charge all ore iron as Fe2O3 (Muchi 1967), so they do not start from the Fe3O4 of this table |
+| Si and Mn of the hot metal | given as SiO2 and MnO | so that these rows balance |
+| Iron in the slag | none (list 7, item 8) | not analysed in the journal. Harvey, *ISIJ Int.* 60 (2020) 1159 uses 0.3 % Fe in slag: about 0.15 t/h here, 0.1 % of the iron |
+| CaO and MgO of the limestone | the oxide only; the CO2 goes to the gas | carbonates decompose (R4) |
+| Top gas | carries these compounds only as dust; amount and analysis of the dust fixed (list 7, item 9) | no dust model |
+| Coke and coal ash | Al2O3 of the coke and all coal ash borrowed from the literature (list 3g); iron in the ash not included | the journal gives no Al2O3 and no iron for the coke |
+
+**The closure of 100 % is no proof**: the slag is calculated as what remains. The real test is the hot metal and slag measured in the journal (Table 4 observed, analysis of Table 1), out / in [%]; the page shows it with the start inputs:
+
+| | Fe total | SiO2 | Al2O3 | CaO | MgO |
+|---|---|---|---|---|---|
+| Furnace A | 100.1 | 102.4 | 104.3 | 97.7 | 81.7 |
+| Furnace D | 101.2 | 89.8 | 107.7 | 104.6 | 85.4 |
+
+Total iron fits within about 1 %, the main slag oxides of A within 5 % and of D within about 10 %. MgO is 15 to 18 % short in both: the measured slag holds less MgO than the analyses of the charge bring in (see below). MnO cannot be tested (not analysed in the slag).
+
+**Why MgO is short (checked Dec 25, 2026).** In tonnes the gap is small: 0.40 t/h in A, the same size as SiO2 (0.38) and CaO (0.39). MgO brings only 2.2 t/h, so the same tonnes are 18 %. In D it is 0.46 t/h, against 1.94 for SiO2 and 0.82 for CaO. Possible causes:
+
+| Possible cause | Check |
+|---|---|
+| Copying error | none: all MgO values agree with the PDF, Tables 1 and 5 |
+| Slag rate | no: the slag would have to be 51.2 t/h (A) and 50.3 t/h (D) instead of the measured 41.7 and 42.9, and CaO would then be 20 to 23 % too high |
+| Limestone or dolomite | no: the journal gives no MgO for the limestone and charges no dolomite. MgO in the limestone would widen the gap (1 % MgO in it: A 77.8 %) |
+| Coke ash | not enough: without any MgO from the coke the result is still 88.6 % (A) and 89.1 % (D) |
+| Dust | no: it would have to be 12 times (A) and 25 times (D) as much |
+| Ore or slag analysis | left over: ore with 0.71 instead of 0.88 % MgO (A) and 1.31 instead of 1.55 % (D) closes the balance, or slag with 5.2 instead of 4.24 % and 7.4 instead of 6.29 % |
+
+So the ore and slag analyses of the journal do not agree with each other in MgO. They differ in the same direction in both furnaces, so it is probably not only chance; which of the two is off cannot be told from the journal. **No value was changed**, because any correction would be invented.
+
+![Balance of each compound](docs/figures/app_compounds.png)
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -594,6 +635,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 7 | Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set; Si from the coke and coal ash at the flame temperature; S from equilibrium with carbon, 73 % reached | list 3g |
 | 8 | Separate ores (optional): analyses, RI, porosity and size from different literature samples; one factor on k1 and k5 from the RI; same melting point and void for all ores | list 3i |
 | 9 | Moisture of the charge (optional): typical values from the literature (sinter without a source), evaporation between 50 and 100 C burden temperature, steam does not react, no feedback to the coke rate | list 3j |
+| 10 | Balance of each compound: FeO of the ores shown as Fe3O4, no iron in the slag, fixed dust | list 3k |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -1096,7 +1138,7 @@ The single list of what is still to be done; keep it current together with the a
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the nine assumptions in list 6.**
+9. **Decide the ten assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.
@@ -1112,6 +1154,7 @@ The single list of what is still to be done; keep it current together with the a
 21. **2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Coke below the cohesive zone corrected Dec 24, 2026 (560 to 180 K too cold), cohesive zone Dec 25, 2026 (starts 0.7 instead of 1.5 m too high, 2.8 instead of 3.3 m thick, journal 2.3 m). Left: contact surface of the liquid from Niu et al. (1996) is in, but for this journal a factor of 0.0005 is still fitted, most likely because of its heat balance; constants of Hatano et al. (1980) for coke gasification.
 22. **Separate ores** (list 3i, Dec 24, 2026). Left: analysis, RI, porosity and size of the ores of an Indonesian plant; softening and melting temperature of each ore; bed void of a mix with small pellets; fluxed pellet; a furnace or test with the reduction of each ore measured apart.
 23. **Moisture of the charge** (list 3j, Dec 25, 2026). Left: measured moisture of each material by season; crystal water of lump ore; a drying rate per material; coke rate from the heat balance, so that a wet charge costs coke.
+24. **Balance of each compound** (list 3k, Dec 25, 2026). Left: measured mineral phases (Fe3O4) of the ores, FeO of the slag, amount and analysis of the dust, full ash analyses from the plant; ore and slag analysed for MgO at the same time.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 
