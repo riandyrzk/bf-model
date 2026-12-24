@@ -769,7 +769,7 @@ Error = RMSE / range of the journal's values:
 
 - What agrees: the inverted-V cohesive zone comes out by itself; hot, coke-rich and well reduced centre, cold and less reduced wall; the thermal reserve zone; gas utilisation at the top 46 % by volume (journal about 48 %).
 - **Cohesive zone too thick.** It starts at 13.3 m on the axis and 15.6 m at the wall (journal about 16.2 and 19.6 m, read by eye) and ends at 17.8 m on the axis (18.5 m); at the wall some ore is still not molten at the tuyeres (journal: molten at about 22 m).
-- **Temperature.** The burden is about 175 K too hot at the 1357 and 1504 K lines and 430 K too cold at the 2240 K line: the journal's temperature jumps from 1500 to 2240 K within about 2 m, ours rises slowly. Likely reasons, not tested: our burden sinks everywhere at the same speed, while the journal's coke below the cohesive zone moves slowly and only towards the raceway; there is no liquid phase.
+- **Temperature.** The burden is about 175 K too hot at the 1357 and 1504 K lines and 430 K too cold at the 2240 K line: the journal's temperature jumps from 1500 to 2240 K within about 2 m, ours rises slowly. Likely reasons (tested on Dec 24, 2026, see "Burden flow to the raceway and separate liquid"): our burden sinks everywhere at the same speed, while the journal's coke below the cohesive zone moves slowly and only towards the raceway; there is no liquid phase.
 - **CO too high in the lower shaft** (6 mass % at 10-15 m), because R2 works higher up than in the journal.
 - **The 57 % gas utilisation printed in the journal is a ratio of masses, not of volumes** as its text says. Above 8 m no coke is gasified, so the carbon per N2 must stay the same up to the top. From Figs. 15 and 16 it does (0.394 to 0.403) if the ratio is by mass, and does not (0.55 to 0.70) if by volume. By volume it is about 48 %.
 - **The journal's gas holds less oxygen than its ore gives off**: 0.59 kmol per kmol of tuyere gas at the top, 0.70 expected from Table VI. Our model closes this balance exactly, so part of the difference cannot disappear.
@@ -861,36 +861,41 @@ Until now every column of burden sank at the speed of the stock line and molten 
 
 ![Burden flow](docs/figures/app_validation_2015_flow.png)
 
-|  | Before (plug flow, one stream) | Burden flow and liquid, nothing fitted | The same, liquid heat exchange x 0.1 (fitted) |
-|---|---|---|---|
-| Solid temperature (13) | 11.9 % | 18.4 % | 14.5 % |
-| CO in the gas (15) | 26.6 % | 16.6 % | 23.2 % |
-| Gas utilisation (16) | 14.3 % | 8.7 % | 10.3 % |
-| Reduction of the ore (17) | 7.3 % | 12.2 % | 6.8 % |
-| Coke in the burden (14a) | 13.1 % | 17.3 % | 5.2 % |
-| Iron oxides and iron (14b) | 13.4 % | 15.2 % | 8.3 % |
-| Mean of the six | 14.4 % | 14.7 % | 11.4 % |
-| Cohesive zone starts, axis / wall (journal 16.2 / 19.6 m) | 13.3 / 15.6 m | 17.5 / 20.5 m | 14.9 / 18.2 m |
-| Cohesive zone ends, axis / wall (journal 18.5 / about 22 m) | 17.8 m / not molten | 21.5 / 23.8 m | 19.6 / 23.0 m |
+|  | Plug flow, one stream | Burden flow and liquid, nothing fitted | Weaker heat exchange for coke too, liquid x 0.1 (fitted; until Dec 24) | Weaker heat exchange for ore only, liquid x 0.025 (fitted; now) |
+|---|---|---|---|---|
+| Solid temperature (13) | 11.9 % | 19.3 % | 14.6 % | 5.9 % |
+| CO in the gas (15) | 26.6 % | 16.2 % | 23.1 % | 22.9 % |
+| Gas utilisation (16) | 14.3 % | 9.0 % | 10.2 % | 10.0 % |
+| Reduction of the ore (17) | 7.3 % | 13.7 % | 6.8 % | 6.6 % |
+| Coke in the burden (14a) | 13.1 % | 21.2 % | 5.2 % | 4.2 % |
+| Iron oxides and iron (14b) | 13.4 % | 18.4 % | 8.2 % | 7.8 % |
+| Mean of the six | 14.4 % | 16.3 % | 11.4 % | 9.6 % |
+| Cohesive zone starts, axis / wall (journal 16.2 / 19.6 m) | 13.3 / 15.6 m | 18.2 / 21.1 m | 14.9 / 18.3 m | 14.7 / 18.9 m |
+| Cohesive zone ends, axis / wall (journal 18.5 / about 22 m) | 17.8 m / not molten | 22.0 / 23.7 m | 19.7 / 23.0 m | 18.0 / 22.1 m |
+| Coke at the 2240 K line | 430 K too cold | - | 560 K too cold | 180 K too cold |
 
-- **Better**: composition of the burden, CO, gas utilisation, place of the cohesive zone, and all ore is now molten above the tuyeres. The deadman comes out by itself as a cone about 2 m high on the axis, as in Figs. 6 and 10 of the journal.
-- **Worse: the temperature** (11.9 to 14.5 %). The shaft is closer (1062 to 1209 K lines within 30 K, before 46 to 69 K), but the coke below the cohesive zone is now about 560 K too cold at the 2240 K line (before 430 K). The cohesive zone is still too thick: 4.7 m, journal about 2.3 m.
-- **One value is fitted**: the heat exchange of the liquid, x 0.1, the best of 0.05, 0.1, 0.15, 0.2, 0.3 and 1 (lowest mean of the six errors). The contact surface of the liquid is not printed in the paper. Without fitting, the mean error is no better than before. The six maps are therefore no independent test of this setting.
-- **Heat balance of the journal's temperature map.** The gas enters at 2313 K. While it cools to 2240 K it can give about 45 Mcal per tonne of hot metal; heating all liquid from 1573 to 2240 K would take about 280. So below the 2240 K line of the journal the liquid must stay much colder than the coke, or the map does not close the heat balance. Our model closes it within 0.5 %, so a large part of the difference in the lower furnace probably cannot disappear.
-- Most of the change comes from the separate liquid: without sideways flow of the solids the mean error is 12.3 % (`python scripts/validate_shen2015.py --flow`). Rows of 0.1 m and 20 columns change the errors by at most 0.3 points.
-- Simulator: page Model, Across the radius, Ore and coke in the calculation = Burden flow and liquid. Off by default. Against Muchi (1967), furnace A, gas temperature: 4.5 %, against 7.4 % for flat layers with raceway without it and 3.6 % for the mixed bed (the start setting).
+- **Better**: every one of the six errors is lower than with plug flow. The coke below the cohesive zone is about 180 K too cold at the 2240 K line (before 560 K), and the cohesive zone is 3.3 m thick (before 4.8 m; journal about 2.3 m). The deadman comes out by itself as a cone about 2 m high on the axis, as in Figs. 6 and 10 of the journal.
+- **Why the coke was too cold**: gas around it was about 400 K hotter, so heat was there but did not reach it. The journal multiplies the gas-solid heat transfer by a factor that falls from 0.2 at 1473 K to 0.02 at 1673 K, "to account for bed movement and fusion" (Sec. II-B). We applied it to the whole bed. Below the cohesive zone only coke is left, and coke does not fuse. Now only the share of the ore falls to 0.02 and coke keeps 0.2 (`fusion_of: ore`).
+- **This is our reading, not what the paper prints**: it prints one factor for the bed. Support: Dong et al. (2010), same group and same furnace, use a constant 0.3 without any drop at high temperature.
+- **One value is fitted** to the six maps, so they are no independent test of this setting: the heat exchange of the liquid, x 0.025. Its contact surface is not printed. Tried: 0.015, 0.02, 0.025, 0.03, 0.05, 0.1 and 1. The mean error is 9.6 % with 0.025 and 9.5 % with 0.03; 0.025 was chosen because its temperature error is 5.9 %, against 8.1 %. Neither change helps alone: ore only with x 0.1 gives a mean of 13.5 %, the old factor with x 0.025 gives 14.9 %.
+- **Sensitive**: the temperature error is 8.9 % with x 0.015 and 14.4 % with x 0.05. Rows of 0.1 m and 20 columns change the errors by at most 1.1 points (`python scripts/validate_shen2015.py --flow`).
+- **Still off**: the burden is about 100 K too hot at the 1504 K line and about 180 K at the 1651 K line (two points only), the cohesive zone starts 1.5 m too high on the axis, and the CO error stays at 22.9 %.
+- **Heat balance of the journal's temperature map.** The gas enters at 2313 K. While it cools to 2240 K it can give about 45 Mcal per tonne of hot metal; heating all liquid from 1573 to 2240 K would take about 280. So the liquid must stay much colder than the coke. In the model it now reaches the tuyeres at 1833 K on average (before 1929 K), and the heat balance closes within 0.5 %.
+- Without sideways flow of the solids the mean error is 16.8 %, so with this setting the flow to the raceway matters as much as the liquid.
+- Simulator: page Model, Across the radius, Ore and coke in the calculation = Burden flow and liquid. Off by default. Against Muchi (1967) it became slightly worse, only through the smaller heat exchange of the liquid (the equations of 1967 have no factor for hot burden): gas temperature, furnace A 4.8 % (before 4.5 %), furnace D 9.4 % (before 7.9 %). The start setting, the mixed bed, does not change: 3.6 % for A.
 
 | # | Assumption | Reason |
 |---|---|---|
 | 1 | Solids move as a potential flow (speed proportional to the slope of a potential) | used for the blast furnace by Wang, Lu & Zhou, Powder Technol. (2022) 117903; the paper itself uses a viscous flow |
 | 2 | Deadman: slower than coke size / 9 per minute, connected to the axis; 100 times less mobile; coke 20 mm, 65 % solids | limit, coke size and solids from Sec. II-C of the paper; factor 100: Austin et al., ISIJ Int. 37 (1997) 458 |
-| 3 | Liquid volume 0.003 of the bed | read from Fig. 10(d), 0.002 to 0.005; with 0.005 the mean error is 11.7 % |
+| 3 | Liquid volume 0.003 of the bed | read from Fig. 10(d), 0.002 to 0.005; with 0.005 the mean error is 10.5 % |
 | 4 | Drops of 2.9 mm; contact surface with the coke = surface of the drops | smallest drop of Table II; the surface with the coke is not printed |
-| 5 | Heat exchange of the liquid x 0.1 | fitted, see above |
+| 5 | Heat exchange of the liquid x 0.025 | fitted, see above |
 | 6 | Slag has the flow and heat properties of hot metal; solids, iron and slag use the specific heat of the burden of Muchi (1967) | one liquid, as in the paper; keeps the heat balance closed |
 | 7 | The liquid drips straight down and does not go around the raceway | "almost vertically" in the paper; the detour is a 3D effect |
 | 8 | R3 (molten FeO + coke) runs on the liquid, at the rate of Muchi (1967) | as before |
 | 9 | Works with the averaged layers only, not with every layer calculated | the layers would have to be followed along curved paths |
+| 10 | Only ore loses heat exchange with the gas when it softens; coke keeps the factor 0.2 | coke does not fuse; the paper prints one factor for the bed, Dong et al. (2010) a constant 0.3; see above |
 
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)
 
@@ -933,7 +938,7 @@ The single list of what is still to be done; keep it current together with the a
 18. **Furnace D, lower part**: f_s lags below 16 m in 1D.
 20. **Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. The pressure drop was corrected on Dec 24, 2026 (voids of Ichikawa et al. 2017). Left: layer angles, voids and particle sizes from plant data; temperatures of furnace D with sloping layers; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8-9 of the 1982 paper comes out too high.
 
-21. **2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Left: coke below the cohesive zone too cold, cohesive zone too thick; contact surface of the liquid from a correlation instead of the fitted factor; constants of Hatano et al. (1980) for coke gasification.
+21. **2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Coke below the cohesive zone corrected Dec 24, 2026 (560 to 180 K too cold). Left: cohesive zone starts too high on the axis; contact surface of the liquid from a correlation instead of the fitted factor; constants of Hatano et al. (1980) for coke gasification.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

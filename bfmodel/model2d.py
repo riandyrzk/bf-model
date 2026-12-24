@@ -77,9 +77,10 @@ DEFAULTS_2D = dict(
     coke_size_profile={"r": [0.0, 1.0], "rel": [1.0, 1.0]},  # coke diameter vs r/R, times burden.dc
     # gas-solid heat transfer: h = factor (2 + 0.6 (Re_factor Re)^0.5 Pr^(1/3)) k / dp, with the factor going linearly to
     # factor_hot between the two temperatures of t_range. The defaults are Eq. 81 of Muchi (1967); Shen et al. (2015): 0.2, 9, 0.02
+    # fusion_of: "all": factor_hot holds for the whole bed; "ore": only for the share of the ore, coke keeps `factor` (burden_flow != "plug")
     latent_heat=False,    # True: melting the ore takes operation.sum_latent [kcal/hr], evenly over latent_range (enthalpy method)
     latent_range=[1473.0, 1673.0],
-    heat_exchange=dict(factor=1.0, Re_factor=1.0, factor_hot=None, t_range=[1473.0, 1673.0]),
+    heat_exchange=dict(factor=1.0, Re_factor=1.0, factor_hot=None, t_range=[1473.0, 1673.0], fusion_of="all"),
 )
 
 LAYER_BED = dict(         # layered gas flow of Yagi, Takeda & Omori (1982)
@@ -164,6 +165,9 @@ class Furnace2D:
             raise ValueError('burden_flow = "columns" and "potential" need gas_flow = "layers"')
         if s["burden_flow"] == "potential" and not s["raceway_depth"]:
             raise ValueError('burden_flow = "potential" needs a raceway (raceway_depth)')
+        fusion = s["heat_exchange"].get("fusion_of", "all")
+        if fusion not in ("all", "ore") or (fusion == "ore" and s["burden_flow"] == "plug"):
+            raise ValueError('heat_exchange.fusion_of must be "all" or "ore"; "ore" needs burden_flow = "columns" or "potential"')
         self.m1 = Furnace1D(case, kin)          # shared constants: env, psi, U, top state
         self.geo = ShaftGeometry.from_dict(case["geometry"])
         self.opts = self.m1.opts
@@ -975,7 +979,10 @@ class Furnace2D:
         hp = (2.0 + 0.60 * np.sqrt(np.maximum(hx["Re_factor"] * Re, 0)) * self.Pr ** (1 / 3)) * kg / dp * hx["factor"]
         if hx["factor_hot"] is not None:
             lo, hi = hx["t_range"]
-            hp = hp * (1.0 + (hx["factor_hot"] / hx["factor"] - 1.0) * np.clip((t - lo) / (hi - lo), 0.0, 1.0))
+            soft = np.clip((t - lo) / (hi - lo), 0.0, 1.0)
+            if hx["fusion_of"] == "ore":          # coke does not fuse: only the share of the ore softens
+                soft = soft * fo
+            hp = hp * (1.0 + (hx["factor_hot"] / hx["factor"] - 1.0) * soft)
         ah = 6.0 * (1.0 - void) * hp / (self.m1.env["phi_ore"] * dp)
         Vah = (self.V * ah).ravel()
         # radial conduction (gas dispersion and burden)
