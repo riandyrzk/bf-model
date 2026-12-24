@@ -342,7 +342,7 @@ Effect on the flame temperature of the base case: +100 C blast +70 K, +1 % O2 ab
 published case with 200 kg/t coal (Bailera et al., *ISIJ Int.* 62 (2022) 2454, Table 4): 2214 C here, 2117 C in the reference data, 2405 C in their own model
 (coke at 1200 C). The page warns outside 2000-2300 C, the usual range (Bailera et al., *Open Research Europe* (2021), doi:10.12688/openreseurope.14275.1).
 
-**3g. Hot metal and slag composition (`bfmodel/composition.py`, page Model only, Dec 23, 2026)**
+**3g. Hot metal and slag composition (`bfmodel/composition.py`, page Model only, Dec 23, 2026; Si and S improved Dec 24, 2026)**
 
 The hot metal analysis now follows from the inputs (before: fixed). A published relation gives the *change* of each element from the measured operating
 point of the furnace file, so the start values return exactly the hot metal of Muchi (1967), Table 1. **That agreement is by construction, not a validation.**
@@ -351,10 +351,11 @@ The slag is not fitted: it is what remains of the charge. The 1D and 2D models a
 | Item | Method | Source or reason |
 |---|---|---|
 | Hot metal temperature | Table 1 (A 1450 C, D 1377 C) + change of the mean gas temperature at the tuyeres (list 3f), or a value typed by the user | **ASSUMED** that both change by the same number of degrees. A change of ore or coke alone does not change it |
-| Si | silica reduced by coke, first order in silica, rate constant k8, melt temperature linear from 1673 K to the tuyere level; f_Si = 1 - exp(-order), order ~ mean k8 / slag rate | Yagi & Muchi (1970), Eqs. (3)-(4). Level fixed by Table 1 (f_Si A 0.117, D 0.106). No effect of basicity on the rate |
-| Melt at the tuyere level | hot metal temperature + 99 K | 1822 K (Yagi & Muchi 1970, Fig. 1) - 1723 K (Table 1), furnace A; used for D too |
+| Si | Si of the start point x (SiO2 brought by coke and coal ash per t hot metal, against the start) x k8(flame temperature) / k8(start flame temperature); k8 ~ exp(-62870/(R T)) | In steelmaking iron most SiO gas comes from the coke ash, slag silica matters only above about 2 % Si: Taguchi et al., *Tetsu-to-Hagane* 68 (1982) 2311. k8: Yagi & Muchi (1970), Eq. (4), a rate for silica in slag, **ASSUMED** to hold for the ash. **ASSUMED**: coal ash counts like coke ash; no effect of slag basicity or pressure |
+| Flame temperature for Si | heat balance of the burning zone (list 3f). If a hot metal temperature is typed in: + (typed - calculated) / (1 - eta), eta 0.367 (A), 0.399 (D) | **ASSUMED**: a hotter metal means a hotter flame, through Eq. (92) of Muchi (1967) |
 | C | Table 1 + change of the saturation: 1.34 + 2.54e-3 T(C) - 0.30 Si + 0.04 Mn - 0.35 P - 0.54 S | Gao et al., *Processes* 14 (2026) 1754, Eq. (6). At Table 1 the formula gives 4.79 % (A, measured 4.59) and 4.59 % (D, measured 4.78) |
-| S | charged S shared by L_S = (%S)/[%S]; log L_S = log C_S - 935/T + 1.375 + log f_S - log a_O; level from Table 1 (L_S A 26, D 28) | Andersson et al., *ISIJ Int.* 39 (1999) 1140, Eq. (13). a_O is fixed by carbon saturation and taken as constant |
+| S | charged S shared by L_S = (%S)/[%S]; log L_S = log C_S - 935/T + 1.375 + log f_S - log a_O + constant. Journal (1967): constant from Table 1 (L_S A 26, D 28). Modern (assumed): constant -0.138, the slag takes up 73 % of the equilibrium L_S | Andersson et al., *ISIJ Int.* 39 (1999) 1140, Eq. (13). -0.138 is **CALIBRATED**: the mean of the five furnaces below |
+| Oxygen in the metal a_O | log a_O = -2.122 - 1029/T - log [%C] - (0.14 C + 0.08 Si - 0.012 Mn + 0.051 P + 0.046 S) | Carbon of the metal with CO: Kim et al., *ISIJ Int.* 58 (2018) 408, Eq. (7); Xie et al., *Metals* 12 (2022) 1608, Eq. (3) and Table 5 (coefficients used without their temperature correction); Condo, thesis KTH (2018), Eq. (27), its misprinted sign read as +6126/T. CO at 1 atm **ASSUMED** |
 | Sulphide capacity | log C_S = -6.08 + 4.49/L + (15893 - 15864/L)/T, L = optical basicity | Zhang, Chou & Pal, *ISIJ Int.* 53 (2013) 761, Eq. (10), Table 2 |
 | f_S | 0.113 C + 0.063 Si - 0.026 Mn | Slovic et al., *Mater. Tehnol.* 46 (2012) 683 |
 | Mn | constant share of the charged Mn goes to the metal: A 73 %, D 83 % | From Table 1. **ASSUMED** independent of temperature and basicity |
@@ -371,21 +372,33 @@ Slag of the start values against Table 1 (CaO + MgO + SiO2 + Al2O3 = 100 %; noth
 | A, model / measured | 43.3 / 42.4 | 5.6 / 4.6 | 34.9 / 36.0 | 16.3 / 17.1 | 1.24 / 1.18 |
 | D, model / measured | 40.8 / 43.9 | 7.3 / 6.4 | 38.8 / 35.2 | 13.2 / 14.6 | 1.05 / 1.25 |
 
-**Test of the trends.** Furnace D predicted from the measured point of A (own temperature, own S and P input), mass %:
+**Test of S on five furnaces.** L_S from the measured slag, temperature and total sulphur. The constant is the mean of the other four furnaces, so no furnace sees its own data:
+
+| Furnace | L_S measured | L_S calculated | S measured [%] | S calculated [%] |
+|---|---|---|---|---|
+| A (Muchi 1967) | 25.8 | 26.8 | 0.038 | 0.037 |
+| D (Muchi 1967) | 27.5 | 25.1 | 0.028 | 0.030 |
+| Cardoso et al. 2022 | 50.0 | 42.6 | 0.023 | 0.027 |
+| SSAB Oxelosund BF 4 (Condo 2018) | 28.6 | 32.1 | 0.049 | no slag rate given |
+| Ma et al. 2022 | 39.0 | 42.9 | 0.021 | 0.019 |
+
+L_S is met within 15 % and S within 16 %. Without the oxygen term (the relation used before) the largest error is 25 %. Of the four published sulphide capacities tried, that of Zhang et al. scatters least (standard deviation of log L_S 0.04; Young 0.09, Sosinsky & Sommerville 0.13, Taniguchi 0.29). Cardoso, di Felice & Baptista, *Mater. Res.* 25 (2022) e20210439; Condo, doctoral thesis KTH (2018), Table 8; Ma et al., *ISIJ Int.* 62 (2022) 2236 (C and Mn not given there, 4.65 and 0.29 % **ASSUMED**). Data: `validation/hot_metal_furnaces.csv`.
+
+**Test of the whole chain.** Furnace D predicted from the measured point of A (own temperature, own S and P input, slag calculated from the charge), mass %:
 
 | | C | Si | Mn | P | S |
 |---|---|---|---|---|---|
-| D, predicted from A | 4.43 | 0.55 | 0.89 | 0.12 | 0.063 |
+| D, predicted from A | 4.37 | 0.74 | 0.89 | 0.12 | 0.061 |
+| the same before Dec 24, 2026 | 4.43 | 0.55 | 0.89 | 0.12 | 0.063 |
 | D, measured | 4.78 | 0.76 | 1.00 | 0.12 | 0.028 |
 
-C and Mn are within about 10 %, Si is 27 % too low and S more than twice too high. D makes more Si at a 73 C lower temperature, which a relation that depends on
-temperature alone cannot give. P agrees because its input is derived from the same measurement. Use Si and S for the direction of a change, not as exact values, until plant data are available.
+Si is now 3 % too low (before 27 %). S stays about twice too high here, although it is right (0.030 %) with the measured slag: the calculated slag of D has CaO/SiO2 1.05, the measured one 1.25 (gap known, future work 13). **S is only as good as the basicity of the calculated slag.** C and Mn are within about 11 %. P agrees because its input is derived from the same measurement. Si rests on one furnace pair only.
 
-A second test: a modern furnace (1508 C, slag CaO/SiO2 1.19, 247 kg slag/t; Cardoso & di Felice 2022) predicted from A gives S 0.030 % against 0.023 % measured
-and C 4.80 % against 4.64 %. Si cannot be tested there, no source gives it together with the temperature.
+Change of Si with temperature: +50 C hot metal gives x 1.55. Two furnaces of ArcelorMittal Poland gave x 1.44 to 2.08 for 50 C (Klimczyk et al., METAL 2014, 7 % MgO); the relation used before gave x 1.37.
 
-Effect in the start case (A): +100 C hot blast raises the hot metal by 44 C, Si 0.58 -> 0.75 %, S 0.038 -> 0.027 %, CaO/SiO2 1.24 -> 1.29.
-Without limestone: CaO/SiO2 0.82, S 0.089 %.
+**The level of Si cannot be predicted from one furnace to another.** In 21 large furnaces (Jiao et al., *ISIJ Int.* 57 (2017) 983, `validation/jiao2017_furnaces.csv`) Si and temperature are not related (correlation 0.09), and no simple relation tried does better than the mean (0.43 %, scatter 0.09 %). Starting from the 1967 point, a modern furnace would come out above 1 % Si against 0.34 % measured. The level is therefore always the typical value of the era, and only its change is calculated. Basicity does lower Si in practice (about 0.15 to 0.2 % less when CaO/SiO2 goes from 1.1 to 1.2, Klimczyk et al.); this is not in the model.
+
+Effect in the start case (A): +100 C hot blast raises the hot metal by 44 C, Si 0.58 -> 0.85 %, S 0.038 -> 0.025 %, CaO/SiO2 1.24 -> 1.32. +1 % oxygen: Si 0.74 %. Without limestone: CaO/SiO2 0.80, S 0.092 %.
 
 **Assumed data for a modern furnace (Dec 23, 2026, yann: use assumptions).** No Indonesian plant data are public. On the page Model, *Hot metal and sulphur*,
 the choice **Modern (assumed)** replaces the 1967 start point by typical literature values (`data/modern_assumed.yaml`). The start setting stays *Journal (1967)*. The furnace
@@ -393,16 +406,16 @@ calculation (1D, 2D) and all validation results are the same with both. **Every 
 
 | Item | Value | Source |
 |---|---|---|
-| Hot metal temperature; C, Mn, S | 1508 C; 4.635, 0.29, 0.023 % | Cardoso & di Felice, *Proc. DATA 2022*, 400-407 (plant means) |
-| Si, P in the hot metal; share of silica reduced | 0.42, 0.101 %; 7.7 % | Song et al., *High Temp. Mater. Proc.* 39 (2020) 10, Tables 2-4 (310.6 kg slag/t) |
-| S partition L_S | 50 at CaO/SiO2 1.19 | Cardoso & di Felice (2022): 1.15 % S in slag |
+| Hot metal temperature; Si, S | 1504.5 C; 0.44, 0.029 % | Zhou et al., *ISIJ Int.* 55 (2015) 2519, mean of 19 large furnaces in China, 2011-2014. Same source for Si and temperature. S only for comparison |
+| C, Mn, P in the hot metal | 4.635, 0.29, 0.074 % | Cardoso, di Felice & Baptista, *Mater. Res.* 25 (2022) e20210439 (plant means) |
+| S partition L_S | calculated, 73 % of equilibrium | five furnaces above; no start value needed |
 | Mn to the metal; P to the metal | 50 %; 100 % | Wang et al., *Metals* 14 (2024) 465, Table A5 |
 | S in coke | 0.52 % | Gao et al., *High Temp. Mater. Proc.* 43 (2024) 20240050, Table 3 |
 | S in coal; coal ash SiO2, Al2O3, CaO, MgO | 0.36 %; 60.3, 37.4, 1.3, 1.0 % of the ash | Wang et al. (2024), Table A3 |
-| P in ore | 0.065 % | 0.101 % P x 1000 / 1565 kg ore per t, Song et al. (2020) |
+| P in ore | 0.047 % | 0.074 % P x 1000 / 1565 kg ore per t, Song et al., *High Temp. Mater. Proc.* 39 (2020) 10, Table 2 |
+| Slag, for comparison only | CaO 40.4, SiO2 34.1, Al2O3 14.1, MgO 7.6 % | mean of 21 furnaces, Jiao et al. (2017), Table 2 |
 
-The materials analyses of ore, limestone and coke ash, and the coal's C, H, O, N and ash content, stay as before. Si 0.42 % is taken to belong to 1508 C although the two come from different furnaces. With the start
-inputs: 1508 C, C 4.67, Si 0.34, Mn 0.52, P 0.10, S 0.013 %, CaO/SiO2 1.18.
+The materials analyses of ore, limestone and coke ash, and the coal's C, H, O, N and ash content, stay as before. The start inputs are **ASSUMED** to be the operating point where Si is 0.44 %. With them: 1504 C, C 4.65, Si 0.44, Mn 0.52, P 0.075, S 0.014 %, CaO/SiO2 1.20. S is below the typical 0.029 %, because this charge brings only 2.4 kg S per t hot metal; the furnace of Cardoso et al. has 3.1.
 
 **4. Additions and interpretations of the paper's equations**
 
@@ -443,7 +456,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
 | 5 | Shaft angle varied as in Yu et al. (2022): throat diameter follows, other sections fixed; operating data not scaled (they scale production with volume) | Furnace geometry |
 | 6 | Tuyere zone: fixed coke temperature and eta, corrected Eq. 91, borrowed coal analysis, complete burnout | list 3f |
-| 7 | Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set | list 3g |
+| 7 | Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set; Si from the coke and coal ash at the flame temperature; S from equilibrium with carbon, 73 % reached | list 3g |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -949,7 +962,7 @@ The single list of what is still to be done; keep it current together with the a
 9. **Decide the seven assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, charge moisture, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
-12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Left: Si and S against plant data (the test on furnace D is weak), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.
+12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.
 13. **Close the basicity gap** (deferred by yann, Dec 18): computed B2 A 1.24 vs Table 1 1.18, D 1.05 vs 1.25. Find a coke-ash analysis from the literature (Al2O3, Fe2O3, CaO, SiO2 of coke ash of that era) to replace the unanalysed part (Al2O3 of the coke ash is in since Dec 23, 2026, list 3g; it does not change CaO/SiO2); check D slag rate (observed 42.9 vs calculated 48.8 t/h).
 14. **Zone below the melting level (1970 cases)**: overheating mostly solved Dec 23, 2026 (coke surface). Left: about 300 K at the tuyeres for A (0.30), ore reduction too low at the melting level, liquid surface of the droplets (Mada's equation, as in Hashimoto et al. 2019), and whether the thesis furnace should use the coke surface too.
 15. **Pressure in the concentrations**: 1 atm fits the 1967 figures, actual pressure fits the 1970 figures. The productivity paper (1970, p. 392) prints the actual pressure, with diffusivities ~ 1/P'; without it top pressure has no effect on production. Decide which form the thesis furnace should use.

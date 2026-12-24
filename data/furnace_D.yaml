@@ -56,7 +56,6 @@ raceway:                  # tuyere zone (bfmodel/raceway.py), used by the page M
 
 hearth:                   # hot metal and slag composition (bfmodel/composition.py), used by the page Model; the 1D and 2D models do not use it
   T_hot_metal: 1650.0     # hot metal temperature at tapping [K] (1377 C), Table 1
-  dT_tuyere: 99.0         # melt at tuyere level minus hot metal at tapping [K]: 1822 K (Yagi & Muchi 1970, Fig. 1) - 1723 K, furnace A
   coke_ash_Al2O3: 0.479   # Al2O3 / SiO2 of coke ash [-], mean of 3 cokes: Xing et al., ISIJ Int. 56 (2016) 786, Table 1. Table 5 gives no Al2O3 of coke
   coal_ash: {SiO2: 0.545, Al2O3: 0.262}   # mass fractions of the coal ash  # ASSUMED: the coke ash of Xing et al. (2016); replace with plant data
   coal_S: null            # S in the coal [mass fraction]; null = same as the coke  # ASSUMED: replace with plant data
