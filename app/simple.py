@@ -17,7 +17,7 @@ from bfmodel.config import deep_merge, display_name
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import heat_balance
 from bfmodel.layers import build_html, charge_layers, payload
-from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides
+from bfmodel.operating import ORES, carbon_check, default_inputs, indonesian_inputs, model_overrides
 from bfmodel.plotmass import sankey_figure
 from bfmodel.raceway import summary as raceway_summary
 from bfmodel.shen2015 import burden_flow_settings, simulator_options
@@ -90,6 +90,15 @@ with left, st.container(border=True, height=760, key="p_in"):
         "2D validation against that journal: gas flow through ore and coke layers and a raceway, slower heat transfer, "
         "coke gasification by its rate equation, reaction rates that depend on pressure, and heat for melting the ore.")) != "Muchi (1967)"
 
+    mk_ = pre + "mat"
+    st.session_state.setdefault(mk_, "Journal (1967)")
+    indo = st.segmented_control("Raw materials", ["Journal (1967)", "Indonesia (assumed)"], key=mk_, required=True, help=(
+        "**Journal (1967)**: ore, coke and limestone of Muchi (1967).\n\n**Indonesia (assumed)**: published analyses of South Kalimantan "
+        "lump ore and coal, Tuban limestone and local coke, sinter and Brazilian pellet from the literature, and the air of Cilegon. "
+        "No plant data. The furnace itself stays the same. Every value with its source: data/materials_indonesia.yaml, README list 3h.")) != "Journal (1967)"
+    start, chem_id = indonesian_inputs(case0) if indo else (base, None)
+    msfx = "_id" if indo else ""
+
     def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None):
         """Number box; returns the exact file value until the user changes the (rounded) number shown."""
         shown = float(fmt % v0)
@@ -100,24 +109,24 @@ with left, st.container(border=True, height=760, key="p_in"):
 
     st.markdown("**Charge** (t/h)")
     c = st.columns(2)
-    inp = {}
+    inp = {"materials": start["materials"]} if indo else {}
     for i, (k, lab, step) in enumerate([("sinter", "Sinter", 5), ("lump_ore", "Lump ore", 5), ("pellet", "Pellet", 5),
                                         ("coke", "Coke", 1), ("limestone", "Limestone", 1)]):
-        inp[k] = num(c[i % 2], k, lab, base[k], 0.0 if k != "coke" else 1.0, 2000, step)
+        inp[k] = num(c[i % 2], k + msfx, lab, start[k], 0.0 if k != "coke" else 1.0, 2000, step)
     t0 = num(c[1], "t0", "Charge temp. (°C)", case0["top"]["t0"] - K0, 20, 400, 10, "%.0f",
              help="Burden temperature at the stock line")
     st.markdown("**Blast**")
     c = st.columns(2)
-    inp["Fb"] = num(c[0], "Fb", "Dry blast (Nm³/min)", base["Fb"], 200, 12000, 50, "%.0f")
-    inp["humidity"] = num(c[1], "hum", "Moisture (g/Nm³)", base["humidity"], 0, 100, 1)
-    inp["T_blast"] = K0 + num(c[0], "Tb", "Hot blast temp. (°C)", base["T_blast"] - K0, 700, 1400, 10, "%.0f")
-    inp["O2_enrichment"] = num(c[1], "o2", "Added oxygen (%)", base["O2_enrichment"], 0, 15, 0.5,
+    inp["Fb"] = num(c[0], "Fb" + msfx, "Dry blast (Nm³/min)", start["Fb"], 200, 12000, 50, "%.0f")
+    inp["humidity"] = num(c[1], "hum" + msfx, "Moisture (g/Nm³)", start["humidity"], 0, 100, 1)
+    inp["T_blast"] = K0 + num(c[0], "Tb" + msfx, "Hot blast temp. (°C)", start["T_blast"] - K0, 700, 1400, 10, "%.0f")
+    inp["O2_enrichment"] = num(c[1], "o2" + msfx, "Added oxygen (%)", start["O2_enrichment"], 0, 15, 0.5,
                                help="Percentage points above the 21 % of air: 3 means blast with 24 % O2. "
                                     "The dry blast above includes the added oxygen.")
-    inp["pci"] = num(c[0], "pci", "PCI, coal (t/h)", base["pci"], 0, 300, 1,
+    inp["pci"] = num(c[0], "pci" + msfx, "PCI, coal (t/h)", start["pci"], 0, 300, 1,
                      help="Dry pulverised coal. Analysis: raceway block of the furnace file; replace it with plant data. "
                           "All of it is assumed to burn at the tuyeres.")
-    inp["oil"] = num(c[1], "oil", "Oil (t/h)", base["oil"], 0, 50, 1,
+    inp["oil"] = num(c[1], "oil" + msfx, "Oil (t/h)", start["oil"], 0, 50, 1,
                      help="The start case injects oil. Set it to 0 when coal replaces it.")
     p0 = num(c[0], "p0", "Top pressure (kg/cm²)", case0["top"]["p0_gauge"], 0, 3, 0.05, "%.2f",
              help="Gas pressure at the top of the furnace, above atmospheric")
@@ -135,18 +144,23 @@ with left, st.container(border=True, height=760, key="p_in"):
             imp = charge_impurities(case0)
             case_hm, ref_hm, chem0 = case0, None, dict(imp, coal_S=imp["coke_S"])
         sfx = "_m" if modern else ""
+        chem_start = chem0
+        if indo:
+            chem_start, sfx = chem_id, sfx + msfx
         note = "Start value: assumed, from the literature. Replace it with plant data." if modern else (
             "Start value: calculated from the hot metal and slag of the journal, all assigned to this material.")
+        if indo:
+            note = "Start value: assumed, see data/materials_indonesia.yaml. Replace it with plant data."
         ok = pre + "ownT"
         st.session_state.setdefault(ok, False)
         own_T = st.checkbox("Use a measured hot metal temperature", key=ok, help=(
             "Off: the tapping temperature of the data chosen above plus the change of the gas temperature at the tuyeres."))
         c = st.columns(2)
         T_hm = num(c[0], "T_hm" + sfx, "Hot metal temp. (°C)", case_hm["hearth"]["T_hot_metal"] - K0, 1310, 1600, 10, "%.0f") if own_T else None
-        chem = dict(coke_S=num(c[1], "cokeS" + sfx, "S in coke (%)", 100 * chem0["coke_S"], 0.05, 3, 0.05, "%.2f", help=note) / 100,
-                    ore_P=num(c[0], "oreP" + sfx, "P in ore (%)", 100 * chem0["ore_P"], 0, 2, 0.01, "%.3f", help=note) / 100,
-                    coal_S=num(c[1], "coalS" + sfx, "S in coal (%)", 100 * chem0["coal_S"], 0, 3, 0.05, "%.2f", help=(
-                        "Only used with PCI. " + (note if modern else "Start value: the same as the coke."))) / 100)
+        chem = dict(coke_S=num(c[1], "cokeS" + sfx, "S in coke (%)", 100 * chem_start["coke_S"], 0.05, 3, 0.05, "%.2f", help=note) / 100,
+                    ore_P=num(c[0], "oreP" + sfx, "P in ore (%)", 100 * chem_start["ore_P"], 0, 2, 0.01, "%.3f", help=note) / 100,
+                    coal_S=num(c[1], "coalS" + sfx, "S in coal (%)", 100 * chem_start["coal_S"], 0, 3, 0.05, "%.2f", help=(
+                        "Only used with PCI. " + (note if modern or indo else "Start value: the same as the coke."))) / 100)
 
     geo0 = case0["geometry"]
     geo = {}
@@ -381,6 +395,8 @@ with right, st.container(border=True, height=760, key="p_out"):
         c[0].dataframe(analysis("Element", comp.hot_metal, comp0.hot_metal, journal["hot_metal"], 3), hide_index=True, width="stretch")
         c[1].markdown("**Slag** (mass % of the analysed part)")
         c[1].dataframe(analysis("Oxide", comp.slag_analysed, comp0.slag_analysed, journal["slag"], 1), hide_index=True, width="stretch")
+        if indo:
+            st.caption("Slag from Cilegon for comparison (two published analyses): CaO 37 to 43 %, SiO2 37 to 40 %, Al2O3 15 to 16 %, MgO 1 to 10 %.")
         for w in bal.meta.get("warnings", []):
             st.error(w)
         methods = ("Si: reduction of silica by coke, Yagi & Muchi (1970). C: saturation. S: partition between slag and metal, from slag "
@@ -391,7 +407,8 @@ with right, st.container(border=True, height=760, key="p_out"):
             st.caption("**All start data here are assumed**: typical values of modern furnaces from several papers, not one real plant. " + methods +
                        "Literature: the modern furnaces themselves, which charge other ore, so the slag is not expected to match.", help=limits)
         else:
-            st.caption("Hot metal: at the start values it equals the journal's analysis, because the relations are set to that point; only "
+            st.caption(("**The raw materials are assumed**, from published Indonesian and other analyses; Start and Journal are the 1967 case. " if indo else "") +
+                       "Hot metal: at the start values of the journal it equals the journal's analysis, because the relations are set to that point; only "
                        "the changes are calculated. " + methods + "Journal: Muchi (1967), Table 1, for the start case; for the slag this is "
                        "a real comparison.", help=limits)
     with tabs[5]:

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from .config import DATA_DIR, deep_merge, load_yaml
 from .kinetics import k8_silica
 from .massbalance import FORMULA, M, MassBalance, basicity, compute, mw
-from .operating import balance_case, default_inputs, model_overrides
+from .operating import ORES, balance_case, coal_of, default_inputs, model_overrides
 
 BASICITY_OPT = {"CaO": 1.00, "MgO": 0.78, "Al2O3": 0.61, "SiO2": 0.48, "MnO": 1.43, "TiO2": 0.61}   # Zhang et al. (2013), Table 2
 E_S = {"C": 0.113, "Si": 0.063, "Mn": -0.026}   # interaction coefficients on S: Slovic et al., Mater. Tehnol. 46 (2012) 683
@@ -83,10 +83,12 @@ def _charge(case: dict, inputs: dict, coke_S: float, ore_P: float, coal_S: float
     """Balance case with the coke and coal ash completed and S, P in the charge."""
     c = balance_case(case, inputs)
     comp, h = c["mass_balance"]["compositions"], case["hearth"]
+    coal_ash = inputs.get("materials", {}).get("coal_ash") or h["coal_ash"]
     comp["coke"] = {**comp["coke"], "Al2O3": h["coke_ash_Al2O3"] * comp["coke"]["SiO2"], "S": coke_S}
-    comp["ore"] = {**comp["ore"], "P": ore_P}
-    ash = case["raceway"]["coal"]["ash"]
-    comp["pci"] = {**comp["pci"], **{k: ash * v for k, v in h["coal_ash"].items()}, "S": coke_S if coal_S is None else coal_S}
+    for k in ("ore", *(k for k in ORES if k in comp)):
+        comp[k] = {**comp[k], "P": ore_P}
+    ash = coal_of(case, inputs)["ash"]
+    comp["pci"] = {**comp["pci"], **{k: ash * v for k, v in coal_ash.items()}, "S": coke_S if coal_S is None else coal_S}
     return c
 
 

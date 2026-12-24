@@ -7,6 +7,8 @@ and limestone. This module converts one into the other; it contains no furnace p
 Everything is scaled from the furnace file: a quantity of the paper's operating point is multiplied by
 (value with the new inputs) / (value with the file's inputs). With the file's own inputs the result is
 therefore exactly the validated case. Assumptions: README lists 3e and 3f.
+Other raw materials: ``inputs["materials"]`` (analyses of ores, coke, limestone and coal, see ``indonesian_inputs``) replaces
+those of the furnace file; the file's own operating point stays the reference everything is scaled from (README list 3h).
 The gas temperature at the tuyeres follows from hot blast, oxygen, moisture, oil and coal (raceway.py).
 """
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import copy
 import math
 
+from .config import DATA_DIR, load_yaml
 from .massbalance import MassBalance, compute
 from .raceway import VM, reference_eta, tuyere_gas_temperature
 
@@ -34,6 +37,31 @@ def default_inputs(case: dict) -> dict:
                T_blast=float(case["raceway"]["T_blast"]), O2_enrichment=0.0,
                pci=case["raceway"]["pci"] / 1e3, oil=inp.get("oil", 0.0) / 1e3)
     return out
+
+
+def air_moisture(T_C: float, RH: float, p_kPa: float = 101.325) -> float:
+    """Moisture of ambient air [g per Nm3 of dry air]; vapour pressure by the Magnus formula."""
+    pv = RH * 0.6112 * math.exp(17.62 * T_C / (243.12 + T_C))
+    return 1000.0 * pv / (p_kPa - pv) * 18.015 / 22.414
+
+
+def indonesian_inputs(case: dict) -> tuple[dict, dict]:
+    """(inputs, S and P of the charge) for Indonesian raw materials and air: data/materials_indonesia.yaml.
+
+    What that file does not give (blast volume, hot-blast temperature) stays as in the furnace file."""
+    d = load_yaml(DATA_DIR / "materials_indonesia.yaml")
+    inputs = {**default_inputs(case), "humidity": air_moisture(d["site"]["air_T"], d["site"]["air_RH"]), **d["inputs"]}
+    return {**inputs, "materials": {k: d[k] for k in ("compositions", "coal", "coal_ash")}}, dict(d["charge"])
+
+
+def coal_of(case: dict, inputs: dict) -> dict:
+    """Analysis of the injected coal: of the chosen materials, else of the furnace file."""
+    return inputs.get("materials", {}).get("coal") or case["raceway"]["coal"]
+
+
+def _ore_iron(compositions: dict, inputs: dict) -> float:
+    """Iron in the ores [t/h]; an ore without an analysis of its own has the average one of the file."""
+    return sum(inputs[k] * compositions.get(k, compositions["ore"])["TFe"] for k in ORES)
 
 
 def _bulk_density(case: dict, k: str) -> float:
@@ -59,7 +87,8 @@ def balance_case(case: dict, inputs: dict) -> dict:
                         Fb=mb["inputs"]["Fb"] * inputs["Fb"] / base["Fb"],
                         Vb=mb["inputs"]["Vb"] * inputs["humidity"] / base["humidity"],
                         O2_blast=0.21 + inputs["O2_enrichment"] / 100.0, pci=inputs["pci"] * 1e3, oil=inputs["oil"] * 1e3)
-    mb["compositions"]["pci"] = {k: v for k, v in case["raceway"]["coal"].items() if k in ("C", "H", "O", "N")}
+    mb["compositions"]["pci"] = {k: v for k, v in coal_of(case, inputs).items() if k in ("C", "H", "O", "N")}
+    mb["compositions"].update(copy.deepcopy(inputs.get("materials", {}).get("compositions", {})))
     mb["ore_split"] = {k: inputs[k] for k in ORES}
     return c
 
@@ -72,7 +101,7 @@ def predicted_balance(case: dict, inputs: dict) -> MassBalance:
 def model_overrides(case: dict, inputs: dict) -> dict:
     """Overrides for ``simulate`` / ``simulate2d``. Empty when the inputs are those of the file."""
     base = default_inputs(case)
-    if all(math.isclose(inputs[k], base[k], rel_tol=1e-9, abs_tol=1e-9) for k in base):
+    if not inputs.get("materials") and all(math.isclose(inputs[k], base[k], rel_tol=1e-9, abs_tol=1e-9) for k in base):
         return {}
     op, bu, top, mb = case["operation"], case["burden"], case["top"], case["mass_balance"]
     fixed = {k: mb["inputs"].get(k, 0.0) / 1e3 for k in ("mn_ore", "silica")}     # t/h, not varied
@@ -87,10 +116,11 @@ def model_overrides(case: dict, inputs: dict) -> dict:
     b0 = bed(base)
     b1 = bed({**inputs, "limestone": max(inputs["limestone"], MIN_LIMESTONE * base["limestone"])})
     rV, r_ore = b1["V"] / b0["V"], b1["ore"] / b0["ore"]
-    r_lime = b1["vol"]["limestone"] / b0["vol"]["limestone"]
+    r_lime = b1["vol"]["limestone"] / b0["vol"]["limestone"]        # bed volume
     comp = mb["compositions"]
     fe_mn = fixed["mn_ore"] * comp["mn_ore"]["TFe"]
-    r_fe = (b1["ore"] * comp["ore"]["TFe"] + fe_mn) / (b0["ore"] * comp["ore"]["TFe"] + fe_mn)
+    comp1 = {**comp, **inputs.get("materials", {}).get("compositions", {})}
+    r_fe = (_ore_iron(comp1, inputs) + fe_mn) / (_ore_iron(comp, base) + fe_mn)
 
     # bed shares; the ore keeps its particle size, so N per m3 follows the ore share of the bed
     pc0, pl0 = bu["vol_frac_coke"], bu["vol_frac_limestone"]
@@ -100,8 +130,8 @@ def model_overrides(case: dict, inputs: dict) -> dict:
     d_ore = (6.0 * (1.0 - case["assumed"]["void"]) * po0 / (math.pi * bu["N_ore"])) ** (1.0 / 3.0)
     inv_d = lambda o, c, l: o / d_ore + c / bu["dc"] + l / bu["dL"]     # noqa: E731  Sauter mean, as in model2d
 
-    coal = case["raceway"]["coal"]
-    raceway = dict(T_blast=inputs["T_blast"], pci=inputs["pci"] * 1e3, oil=inputs["oil"] * 1e3)
+    coal = coal_of(case, inputs)
+    raceway = dict(coal=coal, T_blast=inputs["T_blast"], pci=inputs["pci"] * 1e3, oil=inputs["oil"] * 1e3)
     m0, m1 = predicted_balance(case, base), predicted_balance(case, inputs)
     slag = {id(m): next(s.mass for s in m.streams if s.name == "Slag") for m in (m0, m1)}
     gas = {key: max(top[key] + m1.top_gas[sp] - m0.top_gas[sp], 0.0)
@@ -118,7 +148,7 @@ def model_overrides(case: dict, inputs: dict) -> dict:
         "operation": dict(Fb=inputs["Fb"], Fb_wet=op["Fb_wet"] * inputs["Fb"] / base["Fb"],
                           humidity=inputs["humidity"], Fs=op["Fs"] * rV,
                           rho_b0=op["rho_b0"] * b1["M"] / b0["M"] / rV, cH0=op["cH0"] * r_fe / rV,
-                          cL0=op["cL0"] * r_lime / rV, FmH=op["FmH"] * r_fe,
+                          cL0=op["cL0"] * r_lime * comp1["limestone"]["CaO"] / comp["limestone"]["CaO"] / rV, FmH=op["FmH"] * r_fe,
                           Ws=op["Ws"] * slag[id(m1)] / slag[id(m0)], sum_latent=op["sum_latent"] * r_ore,
                           O2_blast=0.21 + inputs["O2_enrichment"] / 100.0,
                           N2_injected=inputs["pci"] * 1e3 * coal["N"] / 28.014 * VM,
