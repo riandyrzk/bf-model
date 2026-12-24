@@ -6,6 +6,8 @@ Outside a printed range the nearest expression is used.
 """
 from __future__ import annotations
 
+import numpy as np
+
 M = {"Fe2O3": 159.70, "Fe3O4": 231.55, "FeO": 71.85, "Fe": 55.85, "CaCO3": 100.09, "CaO": 56.08}
 
 
@@ -47,6 +49,21 @@ def cp(name: str, t: float) -> tuple[float, float]:
     if name == "slag":
         return _q(min(t, 1700.0), 0.4083, -0.08600e-3)
     raise KeyError(name)
+
+
+def coke_and_ore(t_K, Cs_ab: tuple, share: float):
+    """Mean specific heats (ore, coke) [kcal/kg K], counted from 0 K, so that a stream carries c t with t in K.
+
+    Coke: carbon, Yagi & Muchi (1970); the small step of that formula at 1000 C is taken out. Ore: what is left of the mean specific heat of the
+    whole burden, Cs = a + b t (Muchi 1967), so the charge as a whole keeps it. share: mass share of coke in the charge.
+    At 0 C both have the heat content of the burden."""
+    t_K = np.asarray(t_K, float)
+    a, b = Cs_ab
+    t, ref = t_K - 273.15, (a + b * 273.15) * 273.15
+    step = 1000.0 * (cp("C", 1000.0)[0] - cp("C", 1000.0 + 1e-9)[0])
+    h = np.where(t <= 1000.0, t * _q(t, 0.1716, 0.344e-3, -0.1633e-6)[0], t * _q(t, 0.2920, 0.6617e-4)[0] + step)
+    coke = (ref + h) / t_K
+    return ((a + b * t_K) - share * coke) / (1.0 - share), coke
 
 
 def burden_masses(ch: dict, fs: float, fl: float, total: float) -> dict[str, float]:

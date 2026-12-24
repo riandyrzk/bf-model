@@ -2,7 +2,7 @@
 
     python scripts/validate_shen2015.py              the settings of the page Validation (about 30 s)
     python scripts/validate_shen2015.py --layers     also other moments, thicknesses and grids of the layers (about 1 minute on 4 cores)
-    python scripts/validate_shen2015.py --flow       also changes to the burden flow and the liquid (about 2 minutes)
+    python scripts/validate_shen2015.py --flow       also changes to the burden flow and the liquid (about 8 minutes on 4 cores)
     python scripts/validate_shen2015.py --variants   also single changes of the inputs (about 2 minutes on 4 cores)
 """
 import sys
@@ -15,11 +15,12 @@ from bfmodel import shen2015 as sh  # noqa: E402
 from bfmodel.zones2d import boundary_depth  # noqa: E402
 
 RUNS = [("settings of the journal", "journal", {}), ("the same, every layer", "layers", {}), ("burden flow and liquid", "flow", {}), ("simulator, current", "simulator", {})]
-FLOW = [(f"liquid heat exchange x {h}", {"model2d": {"liquid": {"heat": h}}}) for h in (0.002, 0.0025, 0.004, 0.01, 1.0)] + [
-    ("surface of Onda, x 0.125", {"model2d": {"liquid": {"area": "onda", "heat": 0.125}}}), ("surface of Onda, x 1", {"model2d": {"liquid": {"area": "onda", "heat": 1.0}}}),
-    ("surface of drops, x 0.025", {"model2d": {"liquid": {"area": "drops", "heat": 0.025}}}),
-    ("hot factor for coke too", {"heat_exchange": {"fusion_of": "all"}}), ("drops x 0.1, the same", {"heat_exchange": {"fusion_of": "all"}, "model2d": {"liquid": {"area": "drops", "heat": 0.1}}}),
-    ("no sideways flow", {"model2d": {"burden_flow": "columns"}}), ("ore melts at 1673 K", {"model2d": {"liquid": {"melting": "end"}}}),
+OLD = {"model2d": {"coke_heat": False, "liquid": {"heat": 0.003}}, "heat_exchange": {"factor_coke": None}}           # before Dec 25, 2026
+FLOW = [("before: one specific heat", OLD), ("one specific heat, refitted", {"model2d": {"coke_heat": False, "liquid": {"heat": 0.0035}}}),
+        ("coke factor 0.2, refitted", {"model2d": {"liquid": {"heat": 0.0006}}, "heat_exchange": {"factor_coke": None}})] + [
+    (f"liquid heat exchange x {h}", {"model2d": {"liquid": {"heat": h}}}) for h in (0.0003, 0.0004, 0.0006, 0.001, 0.003, 1.0)] + [
+    ("k2 x 5", {"kinetics": {"R2": {"k2": {"multiplier": 5.0}}}}), ("heat of fusion x 1.1", {"operation": {"heat_of_fusion": 145.0}}),
+    ("coke factor 0.5", {"heat_exchange": {"factor_coke": 0.5}}), ("no sideways flow", {"model2d": {"burden_flow": "columns"}}),
     ("liquid volume 0.005", {"model2d": {"liquid": {"holdup": 0.005}}}), ("rows of 0.1 m", {"grid": {"dz": 0.1}}), ("20 columns", {"grid": {"nr": 20}})]
 LAYERS = [(f"phase {p}", {"layers": {"phase": p}}) for p in (0.25, 0.5, 0.75)] + [
     ("pair 0.5 m", {"layers": {"pair_height": 0.5}}), ("pair 1.2 m", {"layers": {"pair_height": 1.2}}),
