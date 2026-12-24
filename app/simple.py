@@ -517,7 +517,9 @@ with right, st.container(border=True, height=760, key="p_out"):
                                         "Out - in": zero(q["difference"]), "Out / in %": f"{100 * q['closure']:.1f}"}
                                        for q in measured_check(case0, bal)]), hide_index=True, width="stretch")
             st.caption("The table above closes because the slag is calculated as what remains. This one is the real test: Muchi (1967), Table 4, observed, with "
-                       "the slag analysis of Table 1. MnO of the slag is not analysed there.")
+                       "the slag analysis of Table 1. MnO of the slag is not analysed there. "
+                       "MgO is 0.4 t/h short: about the same tonnes as SiO2 and CaO, but of a much smaller total.", help="The ore and slag analyses of the "
+                       "journal do not agree in MgO. Slag rate, limestone, coke ash and dust cannot explain it: README, list 3k.")
         c = st.columns(2)
         slag = {**bal.slag_comp, "not analysed": max(1 - sum(bal.slag_comp.values()), 0)}
         for col, name, comp in ((c[0], "Top gas, dry [vol %]", bal.top_gas), (c[1], "Slag [mass %]", slag)):

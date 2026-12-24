@@ -576,7 +576,20 @@ top gas dust. It is another view of the mass balance that was already there, so 
 | Furnace A | 100.1 | 102.4 | 104.3 | 97.7 | 81.7 |
 | Furnace D | 101.2 | 89.8 | 107.7 | 104.6 | 85.4 |
 
-Total iron fits within about 1 %, the main slag oxides of A within 5 % and of D within about 10 %. MgO is 15 to 18 % short in both: the measured slag holds less MgO than the analyses of the charge bring in; the cause is not known. MnO cannot be tested (not analysed in the slag).
+Total iron fits within about 1 %, the main slag oxides of A within 5 % and of D within about 10 %. MgO is 15 to 18 % short in both: the measured slag holds less MgO than the analyses of the charge bring in (see below). MnO cannot be tested (not analysed in the slag).
+
+**Why MgO is short (checked Dec 25, 2026).** In tonnes the gap is small: 0.40 t/h in A, the same size as SiO2 (0.38) and CaO (0.39). MgO brings only 2.2 t/h, so the same tonnes are 18 %. In D it is 0.46 t/h, against 1.94 for SiO2 and 0.82 for CaO. Possible causes:
+
+| Possible cause | Check |
+|---|---|
+| Copying error | none: all MgO values agree with the PDF, Tables 1 and 5 |
+| Slag rate | no: the slag would have to be 51.2 t/h (A) and 50.3 t/h (D) instead of the measured 41.7 and 42.9, and CaO would then be 20 to 23 % too high |
+| Limestone or dolomite | no: the journal gives no MgO for the limestone and charges no dolomite. MgO in the limestone would widen the gap (1 % MgO in it: A 77.8 %) |
+| Coke ash | not enough: without any MgO from the coke the result is still 88.6 % (A) and 89.1 % (D) |
+| Dust | no: it would have to be 12 times (A) and 25 times (D) as much |
+| Ore or slag analysis | left over: ore with 0.71 instead of 0.88 % MgO (A) and 1.31 instead of 1.55 % (D) closes the balance, or slag with 5.2 instead of 4.24 % and 7.4 instead of 6.29 % |
+
+So the ore and slag analyses of the journal do not agree with each other in MgO. They differ in the same direction in both furnaces, so it is probably not only chance; which of the two is off cannot be told from the journal. **No value was changed**, because any correction would be invented.
 
 ![Balance of each compound](docs/figures/app_compounds.png)
 
@@ -1141,7 +1154,7 @@ The single list of what is still to be done; keep it current together with the a
 21. **2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Coke below the cohesive zone corrected Dec 24, 2026 (560 to 180 K too cold), cohesive zone Dec 25, 2026 (starts 0.7 instead of 1.5 m too high, 2.8 instead of 3.3 m thick, journal 2.3 m). Left: contact surface of the liquid from Niu et al. (1996) is in, but for this journal a factor of 0.0005 is still fitted, most likely because of its heat balance; constants of Hatano et al. (1980) for coke gasification.
 22. **Separate ores** (list 3i, Dec 24, 2026). Left: analysis, RI, porosity and size of the ores of an Indonesian plant; softening and melting temperature of each ore; bed void of a mix with small pellets; fluxed pellet; a furnace or test with the reduction of each ore measured apart.
 23. **Moisture of the charge** (list 3j, Dec 25, 2026). Left: measured moisture of each material by season; crystal water of lump ore; a drying rate per material; coke rate from the heat balance, so that a wet charge costs coke.
-24. **Balance of each compound** (list 3k, Dec 25, 2026). Left: measured mineral phases (Fe3O4) of the ores, FeO of the slag, amount and analysis of the dust, full ash analyses from the plant; why MgO is short.
+24. **Balance of each compound** (list 3k, Dec 25, 2026). Left: measured mineral phases (Fe3O4) of the ores, FeO of the slag, amount and analysis of the dust, full ash analyses from the plant; ore and slag analysed for MgO at the same time.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 
