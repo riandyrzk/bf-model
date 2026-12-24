@@ -131,7 +131,7 @@ class Field2D:
         d = {"z": self.z}
         for k in ("T", "x", "y", "w", "v"):
             d[k] = self.mean(k, "gas")
-        for k in ("t", "fs", "fl", "p", "rho_b", "R1", "R2", "R3", "R4", "R5", "R6", "R7"):
+        for k in ("t", "fs", "fl", "p", "rho_b", "R1", "R2", "R3", "R4", "R5", "R6", "R7", *(f"fs_{o}" for o in self.meta.get("ores", {}))):
             d[k] = self.mean(k)
         return Profile(d, dict(self.meta))
 
@@ -214,6 +214,9 @@ class Furnace2D:
             e.update(N_ore=bu["N_ore"] * m[j], dp=dp_j[j], dc=dc_j[j],
                      N_coke=self.m1.env["N_coke"] * phiC_j[j] / phiC * (bu["dc"] / dc_j[j]) ** 3)
             self.env.append(e)
+        self.ore_names, self.ore_share = self.m1.ore_names, self.m1.ore_share     # several ores: names and shares of the iron
+        # their rate parameters: numbers per m3 follow the ore share of the column
+        self.ore_env = [{**e, "N_ore": e["N_ore"] * m[None, :]} for e in self.m1.ores]
         dsc = _profile(s["descent_profile"], self.xi_c)
         dsc = dsc / np.sum(self.af * dsc)
         self.Fs_j = op["Fs"] * self.af * dsc            # m3(bed)/hr through each column
@@ -297,6 +300,8 @@ class Furnace2D:
             prof = simulate_1d_for_init(self.case, self.kin)
             for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p"):
                 st[k] = np.repeat(np.interp(z, prof.z, prof[k])[:, None], nr, axis=1)
+            if self.ore_names:
+                st["fs_o"] = np.stack([np.repeat(np.interp(z, prof.z, prof[f"fs_{k}"])[:, None], nr, axis=1) for k in self.ore_names])
             for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7"):
                 st[k] = np.repeat(np.interp(z, prof.z, prof[k])[:, None], nr, axis=1)
             st["T"][-1, :] = self.T_in
@@ -361,6 +366,15 @@ class Furnace2D:
             coke = coke + phi * (1.0 - coke)
             for k, share in (("R1", ore), ("R5", ore), ("R4", ore), ("R2", coke), ("R6", coke)):
                 raw[k] = raw[k] * share
+        if self.ore_names:
+            r1, r5 = self.ore_rates(st, tt, st["fs_o"], rho, G)
+            if self.fo_cell is not None:
+                r1, r5 = r1 * ore, r5 * ore
+            left = self._oxygen_left(st["fs_o"])                 # the melt is common to all ores
+            r1, r5 = (1.0 - phi) * r1, (1.0 - phi) * r5 + (phi * raw["R5"] * left if r5_melt else 0.0)
+            return {"R1": r1.sum(axis=0), "R5": r5.sum(axis=0), "R1o": r1, "R5o": r5,
+                    "R3": np.where((st["fs"] >= 1.0) | (phi <= 0.0), 0.0, phi * raw["R3"]), "R2": raw["R2"],
+                    "R4": np.where(st["fl"] >= 1.0, 0.0, raw["R4"]), "R6": raw["R6"], "phi": phi}
         done = st["fs"] >= 1.0
         f5 = np.ones_like(phi) if r5_melt else (1.0 - phi)
         out = {
@@ -374,6 +388,18 @@ class Furnace2D:
         # (the CO2 / H2O closures are applied in the species march, see _species)
         out["phi"] = phi
         return out
+
+    def ore_rates(self, st: dict, t, fs_o, rho, G) -> tuple[np.ndarray, np.ndarray]:
+        """R1 and R5 of every ore, (ores, nz, nr), each with its own degree of reduction."""
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            r = [kv.ore_rates(st["T"], t, f, st["x"], st["y"], st["w"], st["v"], st["p"], rho, G, e, self.kin, self.opts)
+                 for f, e in zip(fs_o, self.ore_env)]
+        return tuple(np.where(fs_o >= 1.0, 0.0, np.stack([q[i] for q in r])) for i in (0, 1))
+
+    def _oxygen_left(self, fs_o) -> np.ndarray:
+        """Share of every ore in the oxygen that is still in the ores."""
+        left = self.ore_share.reshape(-1, *([1] * (np.ndim(fs_o) - 1))) * np.maximum(1.0 - fs_o, 0.0)
+        return left / np.maximum(left.sum(axis=0), 1e-30)
 
     def _rates_loop(self, st: dict, t_shift: float = 0.0) -> dict:
         """Rates R1..R6 in every cell from the current state (same logic as Furnace1D.rates)."""
@@ -414,6 +440,8 @@ class Furnace2D:
     def _limit_rates(self, R: dict):
         """March down each column: reduction and calcination in a cell cannot exceed what
         is left in the solids entering it. Returns fs, fl at the cell outlets."""
+        if self.ore_names:
+            self._limit_ores(R)
         nz = self.nz
         fs, fl = np.zeros((nz, self.nr)), np.zeros((nz, self.nr))
         fs_in, fl_in = np.full(self.nr, self.fs0), np.zeros(self.nr)
@@ -433,8 +461,38 @@ class Furnace2D:
             fs_in = np.minimum(fs_in + V * (R["R1"][i] + R["R3"][i] + R["R5"][i]) / kO, 1.0)
             fl_in = np.minimum(fl_in + V * R["R4"][i] / kL, 1.0)
             fs[i], fl[i] = fs_in, fl_in
-        R["_capped"] = capped
+        R["_capped"] = capped | R.pop("_capped", False)
         return fs, fl
+
+    def _limit_ores(self, R: dict):
+        """The same cap for R1 and R5 of every ore by itself; the total R1 and R5 follow. R3 is capped by _limit_rates."""
+        kO = 3.0 * self.Fs_j * self.cH0_j * self.ore_share[:, None]
+        f = np.full(kO.shape, self.fs0)
+        capped = np.zeros((self.nz, self.nr), bool)
+        for i in range(self.nz):
+            V = self.V[i]
+            left = np.maximum(1.0 - f, 0.0) * kO / V
+            tot = R["R1o"][:, i] + R["R5o"][:, i]
+            fac = np.where(tot > left, left / np.maximum(tot, 1e-30), 1.0)
+            capped[i] = np.any(tot > left * (1 + 1e-12), axis=0)
+            for k in ("R1o", "R5o"):
+                R[k][:, i] = R[k][:, i] * fac
+            left = left - tot * fac
+            all_left = left.sum(axis=0)
+            r3 = np.minimum(R["R3"][i], all_left) * left / np.maximum(all_left, 1e-30)
+            f = np.minimum(f + V * (tot * fac + r3) / kO, 1.0)
+        R["R1"], R["R5"], R["_capped"] = R["R1o"].sum(axis=0), R["R5o"].sum(axis=0), capped
+
+    def _ore_conversion(self, R: dict) -> np.ndarray:
+        """Degree of reduction of every ore at the cell outlets."""
+        kO = 3.0 * self.Fs_j * self.cH0_j * self.ore_share[:, None]
+        out, f = np.zeros_like(R["R1o"]), np.full(kO.shape, self.fs0)
+        for i in range(self.nz):
+            f = f + self.V[i] * (R["R1o"][:, i] + R["R5o"][:, i]) / kO
+            left = np.maximum(1.0 - f, 0.0) * kO
+            f = np.minimum(f + self.V[i] * R["R3"][i] * left / np.maximum(left.sum(axis=0), 1e-30) / kO, 1.0)
+            out[:, i] = f
+        return out
 
     def _solid_conversion(self, R: dict):
         fs = np.minimum(self.fs0 + np.cumsum(self.V * (R["R1"] + R["R3"] + R["R5"]), axis=0)
@@ -442,14 +500,13 @@ class Furnace2D:
         fl = np.minimum(np.cumsum(self.V * R["R4"], axis=0) / (self.Fs_j * self.cL0_j)[None, :], 1.0)
         return fs, fl
 
-    def _heat_sources(self, R: dict, st: dict):
-        """q1 (to gas), q4 (to solid), q5 (solid mass lost) per m3 bed, as in Furnace1D.sources."""
-        h, f = self.kin["heats"], self.kin["heat_to_solid"]
-        fs, t = st["fs"], st["t"]
+    def _stage_heats(self, fs, t, fs_in=None):
+        """Heats of R1 and R5 of an ore with degree of reduction fs at the cell outlets."""
+        h = self.kin["heats"]
         # Heat of R1/R5 by reduction stage (paper). A cell whose conversion crosses a stage limit
         # gets the conversion-weighted mean of the stage heats (avoids a jump between iterations).
         b1, b2 = self.kin["stages"]["hem_mag"], self.kin["stages"]["mag_wus"]
-        fa = st["fs_in"] if "fs_in" in st else np.vstack([np.full((1, fs.shape[1]), self.fs0), fs[:-1]])
+        fa = fs_in if fs_in is not None else np.vstack([np.full((1, fs.shape[1]), self.fs0), fs[:-1]])
         fb = np.maximum(fs, fa + 1e-9)
         span = fb - fa
         w0 = np.clip(np.minimum(fb, b1) - fa, 0, None) / span
@@ -461,6 +518,17 @@ class Furnace2D:
             low = (w0 < 1) & (t < 848.0)
             dH1 = np.where(low, w0 * h["R1_hem_to_mag"] + (1 - w0) * (h["R1_mag_to_wus"] + 3 * h["R1_wus_to_fe"]) / 4, dH1)
             dH5 = np.where(low, w0 * h["R5_hem_to_mag"] + (1 - w0) * (h["R5_mag_to_wus"] + 3 * h["R5_wus_to_fe"]) / 4, dH5)
+        return dH1, dH5
+
+    def _heat_sources(self, R: dict, st: dict):
+        """q1 (to gas), q4 (to solid), q5 (solid mass lost) per m3 bed, as in Furnace1D.sources."""
+        f, h = self.kin["heat_to_solid"], self.kin["heats"]
+        if "R1o" in R:                                           # every ore at its own stage: mean heats weighted by the rates
+            pairs = [self._stage_heats(q, st["t"], None if st.get("fs_in_o") is None else st["fs_in_o"][i]) for i, q in enumerate(st["fs_o"])]
+            mean = lambda r, k: sum(a * p[k] for a, p in zip(r, pairs)) / np.where(r.sum(axis=0) > 0, r.sum(axis=0), 1.0)     # noqa: E731
+            dH1, dH5 = mean(R["R1o"], 0), mean(R["R5o"], 1)
+        else:
+            dH1, dH5 = self._stage_heats(st["fs"], st["t"], st.get("fs_in"))
         terms = [(R["R1"], dH1, f["Ri"]), (R["R3"], h["R3"], f["Ri"]), (R["R2"], h["R2"], f["R2"]), (R["R4"], h["R4"], f["R4"]),
                  (R["R5"], dH5, f["R5"]), (R["R6"], h["R6"], f["R6"]), (R["R7"], h["R7"], f["R7"])]
         q1 = sum((1.0 - fk) * (-dH) * r for r, dH, fk in terms)
@@ -1146,6 +1214,8 @@ class Furnace2D:
               for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "Nz", "Nr",
                         "R1", "R2", "R3", "R4", "R5", "R6", "R7")}
         st["melted"] = self._melt_fraction(st["t"])
+        if self.ore_names and all(f"fs_{k}" in d for k in self.ore_names):
+            st["fs_o"] = np.stack([d[f"fs_{k}"] for k in self.ore_names])
         return st
 
     def solve(self, verbose: bool = False, callback=None, init: "Field2D | None" = None) -> Field2D:
@@ -1168,6 +1238,10 @@ class Furnace2D:
             om, omT = init.meta["relax_end"]
         R = {k: st[k].copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7")}
         Rk = {k: st[k].copy() for k in ("R1", "R2", "R3", "R4", "R5", "R6")}
+        if self.ore_names:
+            st.setdefault("fs_o", np.repeat(st["fs"][None], len(self.ore_names), axis=0))
+            for k in ("R1", "R5"):
+                Rk[k + "o"] = self.ore_share[:, None, None] * Rk[k]
         S_tot = self._species_sources(R)["tot"]
         bd = self.burden
         if bd is not None:
@@ -1196,15 +1270,20 @@ class Furnace2D:
                 self._limit_rates(R)
                 capped = R.pop("_capped")
             comp, R["R7"], Nout = self._species(flows, R, st["T"], st["t"])
+            if self.ore_names:                      # the species march can cut R1 and R5 where CO or H2 would run out
+                for k in ("R1", "R5"):
+                    R[k + "o"] = R[k + "o"] * (R[k] / np.maximum(R[k + "o"].sum(axis=0), 1e-30))
             S_tot = self._species_sources(R)["tot"]
             if bd is not None:
                 bd.state = bd.march(R, st["t"], sink=True)
                 fs, fl, capped = bd.state["fs"], bd.state["fl"], bd.state["capped"]
-                q1, q4, q5 = self._heat_sources(R, dict(st, fs=bd.state["fs_solid"], fs_in=bd.state["fs_in"]))
+                fs_o = bd.state.get("fs_o")
+                q1, q4, q5 = self._heat_sources(R, dict(st, fs=bd.state["fs_solid"], fs_in=bd.state["fs_in"], fs_o=fs_o, fs_in_o=bd.state.get("fs_in_o")))
                 rho_bot = rho_top = bd.state["M"] / np.maximum(bd.state["volume"], 1e-9)
             else:
                 fs, fl = self._solid_conversion(R)
-                q1, q4, q5 = self._heat_sources(R, dict(st, fs=fs))
+                fs_o = self._ore_conversion(R) if self.ore_names else None
+                q1, q4, q5 = self._heat_sources(R, dict(st, fs=fs, fs_o=fs_o))
                 rho_bot = self.rho_b0_j[None, :] - np.cumsum(self.V * q5, axis=0) / self.Fs_j[None, :]
                 rho_top = np.vstack([self.rho_b0_j[None, :], rho_bot[:-1]])
             # 5) energy (gas and solid together)
@@ -1218,6 +1297,9 @@ class Furnace2D:
             dT = float(np.max(np.abs(Tn - st["T"])))
             dt = float(np.max(np.abs(tn - st["t"])))
             dfs = float(np.max(np.abs(fs - st["fs"])))
+            if fs_o is not None:
+                dfs = max(dfs, float(np.max(np.abs(fs_o - st["fs_o"]))))
+                st["fs_o"] = fs_o
             dx = float(max(np.max(np.abs(comp[k] - st[k])) for k in ("x", "y")))
             if it >= int(s["damp_after"]) or warm:          # damp small limit cycles (switches at 848 K, fs stages)
                 om, omT = max(om * 0.985, 0.05), max(omT * 0.985, 0.1)
@@ -1241,7 +1323,9 @@ class Furnace2D:
                 converged = True
                 break
         data = {k: st[k] for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "Nz", "Nr", "melted")}
-        data.update({k: R[k] for k in R})
+        data.update({k: R[k] for k in R if k not in ("R1o", "R5o")})
+        for i, k in enumerate(self.ore_names):
+            data.update({f"fs_{k}": st["fs_o"][i], f"R1_{k}": R["R1o"][i], f"R5_{k}": R["R5o"][i]})
         rho = pr.gas_density_std(st["y"], st["w"], st["v"])
         data["G"] = rho * np.hypot(st["Nz"], st["Nr"])
         data["q3"] = ah * (st["T"] - st["t"])
@@ -1260,7 +1344,7 @@ class Furnace2D:
                     dz=self.dz, m_ore=self.m_ore.tolist(), dp_col=self.dp_j.tolist(),
                     Fs_col=self.Fs_j.tolist(), volume_cells=float(self.V.sum()),
                     volume_geometry=self.geo.volume(), H=self.geo.H, t_melt=float(self.t_melt), warm_start=warm, relax_end=(om, omT),
-                    settings={k: v for k, v in self.s.items()})
+                    ores=dict(zip(self.ore_names, self.ore_share.tolist())), settings={k: v for k, v in self.s.items()})
         if bd is not None:
             s_ = bd.state
             meta["burden"] = dict(t_solid=st["t"][-1].tolist(), solid=(s_["M"][-1] * bd.leave).tolist(), coke_out=(s_["C"][-1] * bd.leave).tolist(), H_solid=(s_["H"][-1] * bd.leave).tolist(),

@@ -147,7 +147,7 @@ def rate_R1(s: LocalState, env: dict, kin: dict, opts: dict) -> float:
     T_gas_D = s.T
     kf = _film_coeff(dp, D_CO(T_gas_D, kin) * _pD(s, opts), s)
     Ds = D_CO(s.t, kin) * _pD(s, opts) * env["eps_v"] * env["xi"]                 # Eq. (9) with t
-    k1 = kin["R1"]["k1"]["A"] * math.exp(-kin["R1"]["k1"]["Ea_over_R"] / s.t)  # Eq. (13)
+    k1 = env.get("k_factor", 1.0) * kin["R1"]["k1"]["A"] * math.exp(-kin["R1"]["k1"]["Ea_over_R"] / s.t)  # Eq. (13)
     K = K1(s.t, fs, kin)
     xe = (s.x + s.y) / (1.0 + K)
     res = (1.0 / kf
@@ -211,6 +211,7 @@ def rate_R5(s: LocalState, env: dict, kin: dict, opts: dict) -> float:
     kf = _film_coeff(dp, D_H2(s.T, kin) * _pD(s, opts), s)
     Ds = D_H2(s.t, kin) * _pD(s, opts) * env["eps_v"] * env["xi"]                 # Eq. (50)
     K, k5 = K5_k5(s.t, kin)
+    k5 *= env.get("k_factor", 1.0)
     we = (s.w + s.v) / (1.0 + K)
     res = (1.0 / kf
            + (dp / 2.0) * ((1.0 - fs) ** (-1.0 / 3.0) - 1.0) / Ds

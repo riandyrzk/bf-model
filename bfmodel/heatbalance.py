@@ -33,9 +33,13 @@ def heat_balance(case: dict, kin: dict, field: Field2D) -> dict:
     st = {"fs": field["fs"], "t": field["t"]}
     if "fs_solid" in field.data:
         st.update(fs=field["fs_solid"], fs_in=field["fs_in"])
+    ores = field.meta.get("ores") or {}
+    if ores:
+        st["fs_o"] = np.stack([field[f"fs_{k}"] for k in ores])
     absorbed = {}
     for k in REACTIONS:
-        q1, q4, _ = m._heat_sources({**zero, k: field[k]}, st)
+        part = {q + "o": np.stack([field[f"{q}_{n}"] * (q == k) for n in ores]) for q in ("R1", "R5")} if ores else {}
+        q1, q4, _ = m._heat_sources({**zero, k: field[k], **part}, st)
         absorbed[k] = -float(np.sum(m.V * (q1 + q4))) * KCAL_TO_GJ
     g = lambda d: _gas_heat(d["F"], d["T"], d["x"], d["y"], d["w"], d["v"]) * KCAL_TO_GJ     # noqa: E731
     wall = float(np.sum(m.U * m.Awall * (field["T"][:, -1] - m.Twe))) * KCAL_TO_GJ

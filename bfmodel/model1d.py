@@ -13,6 +13,7 @@ Structure (kept separate so it can be reused for 2D/3D):
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 
@@ -23,6 +24,7 @@ from . import properties as pr
 from . import specific_heat as sh
 from .config import load_case
 from .geometry import ShaftGeometry
+from .ores import ore_environments
 
 STATE = ["T", "t", "fs", "fl", "x", "y", "w", "rho_b", "p", "melt"]
 I = {k: i for i, k in enumerate(STATE)}
@@ -80,6 +82,10 @@ class Furnace1D:
             eps_vL=eps_vL, xi_L=eps_vL ** 0.41,                          # Eqs. (43)-(44)
             FmH=op["FmH"], Ws=op["Ws"], rho_slag=asu["rho_slag"], rho_wustite=asu["rho_wustite"],
         )
+        # several ores (burden.ores): each has its own rate parameters and its own degree of reduction; "fs" is their mean by iron
+        self.ores = ore_environments(case, self.env)
+        self.ore_names = list(bu.get("ores") or {})
+        self.ore_share = np.array([bu["ores"][k]["share"] for k in self.ore_names])
         self.Fb, self.Fs = op["Fb"], op["Fs"]
         self.cH0, self.cL0 = op["cH0"], op["cL0"]
         # Eq. (76) numerator: N2 of the blast (0.79 x 60 = 47.4 for air) and of injected coal [Nm3/hr]
@@ -132,9 +138,22 @@ class Furnace1D:
         s = kn.LocalState(T=T, t=t, fs=fs, fl=fl, x=x, y=y, w=w, v=v, p=p, rho=rho, G=rho * F / A)
         env, kin, o = self.env, self.kin, self.opts
         done = fs >= 1.0
+        by_ore = None
         if melted:
             Ri = 0.0 if done else kn.rate_R3(s, env, kin, o)
             R5 = kn.rate_R5(s, env, kin, o) if (o.get("r5_in_melt") and not done) else 0.0
+            if self.ores:                        # one common melt: its oxygen is taken from the ores in proportion to what each has left
+                left = self.ore_share * np.maximum(1.0 - Y[len(STATE):], 0.0)
+                left = left / max(left.sum(), 1e-30)
+                by_ore = Ri * left, R5 * left
+        elif self.ores:
+            r1, r5 = np.zeros(len(self.ores)), np.zeros(len(self.ores))
+            for i, (e, f) in enumerate(zip(self.ores, Y[len(STATE):])):
+                if f < 1.0:
+                    si = dataclasses.replace(s, fs=float(f))
+                    r1[i], r5[i] = kn.rate_R1(si, e, kin, o), kn.rate_R5(si, e, kin, o)
+            by_ore = r1, r5
+            Ri, R5 = float(r1.sum()), float(r5.sum())
         else:
             Ri = 0.0 if done else kn.rate_R1(s, env, kin, o)
             R5 = 0.0 if done else kn.rate_R5(s, env, kin, o)
@@ -156,7 +175,7 @@ class Furnace1D:
         if v <= o.get("y_min", 1e-5):
             R6 = max(R6, R5 - R7c)
         return dict(Ri=Ri, R1=0.0 if melted else Ri, R3=Ri if melted else 0.0,
-                    R2=R2, R4=R4, R5=R5, R6=R6, R7=R7, F=F, v=v, rho=rho, A=A, state=s)
+                    R2=R2, R4=R4, R5=R5, R6=R6, R7=R7, F=F, v=v, rho=rho, A=A, state=s, by_ore=by_ore)
 
     def _dH_reduction(self, fs: float, t: float, which: str) -> float:
         h = self.kin["heats"]
@@ -179,6 +198,12 @@ class Furnace1D:
         xi, tau = (1.0, 0.0) if melted else (0.0, 1.0)
         dHi = h["R3"] if melted else self._dH_reduction(fs, t, "CO")
         dH5 = self._dH_reduction(fs, t, "H2")
+        if self.ores:                            # every ore at its own stage: mean heats weighted by the rates
+            for which, i in (("CO", 0), ("H2", 1)):
+                rk = r["by_ore"][i]
+                if rk.sum() > 0 and not (melted and which == "CO"):
+                    dH = sum(a * self._dH_reduction(f, t, which) for a, f in zip(rk, Y[len(STATE):])) / rk.sum()
+                    dHi, dH5 = (dH, dH5) if which == "CO" else (dHi, dH)
         terms = [("Ri", dHi), ("R2", h["R2"]), ("R4", h["R4"]), ("R5", dH5), ("R6", h["R6"]), ("R7", h["R7"])]
         q1 = sum((1.0 - f[k]) * (-dH) * r[k] for k, dH in terms)
         q4 = sum(f[k] * (-dH) * r[k] for k, dH in terms)
@@ -218,13 +243,13 @@ class Furnace1D:
     # ------------------------------------------------------------------ ODE right-hand side
     def rhs(self, z: float, Y: np.ndarray, melted: bool, R7: float = 0.0) -> np.ndarray:
         r = self.sources(z, Y, melted, R7)
-        T, t, fs, fl, x, y, w, rho_b, p, melt = Y
+        T, t, fs, fl, x, y, w, rho_b, p, melt = Y[:len(STATE)]
         A, F, rho = r["A"], r["F"], r["rho"]
         D = self.geo.diameter(z)
         xi, tau = r["xi"], r["tau"]
         Ri, R2, R4, R5, R6 = r["Ri"], r["R2"], r["R4"], r["R5"], r["R6"]
         zeta = -1.0 if melted else 1.0
-        d = np.zeros(len(STATE))
+        d = np.zeros(len(Y))
         # Eq. (66) gas temperature
         d[I["T"]] = (A * (r["q1"] + 22.4 * r["C"] * r["q2"] * T + r["q3"])
                      + math.pi * D * self.U * (T - self.Twe)) / (rho * F * (r["C"] + T * r["dC"]))
@@ -238,6 +263,8 @@ class Furnace1D:
             d[I["t"]] = heat_solid / (rho_b * self.Fs * Ch)
         # Eqs. (68)-(69) conversions
         d[I["fs"]] = A * (Ri + R5) / (3.0 * self.Fs * self.cH0)
+        if self.ores:
+            d[len(STATE):] = A * (r["by_ore"][0] + r["by_ore"][1]) / (3.0 * self.Fs * self.cH0 * self.ore_share)
         d[I["fl"]] = A * R4 / (self.Fs * self.cL0)
         # Eqs. (70)-(72) gas composition
         k = 22.4 * A / F
@@ -271,7 +298,7 @@ class Furnace1D:
         return Y + k1 / 6 + (1 - 1 / SQ2) * k2 / 3 + (1 + 1 / SQ2) * k3 / 3 + k4 / 6
 
     def initial_state(self) -> np.ndarray:
-        return np.array([self.top[k] for k in STATE], dtype=float)
+        return np.array([self.top[k] for k in STATE] + [self.top["fs"]] * len(self.ores), dtype=float)
 
     def solve(self, dz: float | None = None, z_end: float | None = None,
               T_abort: float = 4000.0) -> Profile:
@@ -292,6 +319,9 @@ class Furnace1D:
             if i == n:
                 break
             Yn = self._gill_step(z, Y, h, melted, R7)
+            if self.ores:
+                Yn[len(STATE):] = np.minimum(Yn[len(STATE):], 1.0)
+                Yn[I["fs"]] = float(self.ore_share @ Yn[len(STATE):])
             Yn[I["fs"]] = min(Yn[I["fs"]], 1.0)
             Yn[I["fl"]] = min(Yn[I["fl"]], 1.0)
             Yn[I["melt"]] = min(Yn[I["melt"]], 1.0)
@@ -331,6 +361,7 @@ class Furnace1D:
         row = {"z": z}
         for k in STATE:
             row[k] = float(Y[I[k]])
+        row.update({f"fs_{k}": float(f) for k, f in zip(self.ore_names, Y[len(STATE):])})
         row.update(v=src["v"], F=src["F"], rho=src["rho"], N2=1 - row["x"] - row["y"] - row["w"] - src["v"],
                    D=self.geo.diameter(z), A=src["A"],
                    R1=src["R1"], R2=src["R2"], R3=src["R3"], R4=src["R4"], R5=src["R5"],

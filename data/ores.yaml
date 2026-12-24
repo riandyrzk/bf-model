@@ -1,0 +1,34 @@
+# Sinter, lump ore and pellet as three separate ores, used by the page Model when "Separate" is chosen
+# (bfmodel/ores.py, README list 3i). Muchi (1967) gives one analysis for all ores, so every value here is from other
+# literature and is an ASSUMPTION for this furnace: replace with plant data.  # ASSUMED
+#
+# Composition and reducibility: Zeng et al., ISIJ Int. 65 (2025) 1803, Table 1 and text: sinter S-A, lump ore L-A.
+#   Pellet composition: Deng, Zhang & Cang, Metalurgija 60 (2021) 185, Table 1, pellet 3, the pellet used most in their industrial test
+#   (450 m3 furnace); chosen by yann on Dec 25, 2026 in place of the acid pellet P-A of Zeng et al. Its RI is still that of P-A.  # ASSUMED
+#   RI: reduction degree after the test of GB/T 13241. Sinter S-A, lump ore L-A and pellet P-A in the same laboratory.
+#   FeO of sinter and lump ore is not in that table: Guo et al., Metals 16 (2026) 12, Table 2 (other sinter and lump ore)  # ASSUMED
+#   MnO (all three) and TiO2 (sinter, lump ore) are not in those tables: values of the one ore of Muchi (1967), Table 5  # ASSUMED
+# Porosity: Barustan et al., ISIJ Int. 64 (2024) 1517, image analysis (other samples: Australian sinter and lump ore)  # ASSUMED
+# Size [m]: sinter and lump ore Muchi (1967), Table 1, furnace A. Pellet: usual size class about 10-16 mm  # ASSUMED
+# Bulk density [t/m3 bed]: sinter and lump ore from Muchi (1967), Table 1 (null). Pellet: de Medeiros & Castro, ISIJ Int. 65 (2025) no. 13, Table 3
+sinter:
+  composition: {TFe: 0.5458, FeO: 0.0913, SiO2: 0.0575, CaO: 0.1119, MgO: 0.0229, Al2O3: 0.0257, MnO: 0.0036, TiO2: 0.0056}
+  RI: 0.835
+  porosity: 0.436
+  size: 0.0185
+  bulk: null
+lump_ore:
+  composition: {TFe: 0.6460, FeO: 0.0101, SiO2: 0.0540, CaO: 0.0008, MgO: 0.0001, Al2O3: 0.0134, MnO: 0.0036, TiO2: 0.0056}
+  RI: 0.724
+  porosity: 0.116
+  size: 0.0218
+  bulk: null
+pellet:
+  composition: {TFe: 0.6100, FeO: 0.0100, SiO2: 0.0450, CaO: 0.0440, MgO: 0.0180, Al2O3: 0.0079, MnO: 0.0036, TiO2: 0.0070}
+  RI: 0.692
+  porosity: 0.345
+  size: 0.0120
+  bulk: 2.14
+# Reducibility test GB/T 13241 (same principle as ISO 7215): fixed bed of 10.0-12.5 mm particles at 900 C, 30 % CO + 70 % N2,
+# 15 NL/min, tube of 75 mm, 180 min. The RI counts the FeO already in the ore as reduced.
+test: {size: 0.01125, T: 1173.0, CO: 0.30, flow: 15.0, tube: 0.075, minutes: 180.0}
