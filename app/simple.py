@@ -14,6 +14,7 @@ import furnacefig as ff
 import layerfig as lf
 from bfmodel import available_furnaces, load_case, simulate, simulate2d
 from bfmodel.composition import assumed_point, charge_impurities, composition, limestone_for_basicity, modern_data
+from bfmodel.compounds import IRON, compound_balance, measured_check
 from bfmodel.config import deep_merge, display_name
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import heat_balance
@@ -488,6 +489,35 @@ with right, st.container(border=True, height=760, key="p_out"):
         fig = sankey_figure(bal)
         fig.update_layout(height=400, title=None, margin=dict(t=10, l=5, r=5, b=10), font=dict(size=12))
         chart(fig, "sk")
+        st.markdown("**Balance of each compound** (t/h)")
+        fk = pre + "iron"
+        st.session_state.setdefault(fk, "Fe3O4 (mineral)")
+        magnetite = st.segmented_control("FeO of the ores shown as", ["Fe3O4 (mineral)", "FeO (laboratory)"], key=fk, required=True, help=(
+            "An ore analysis gives total iron and FeO.\n\n**Fe3O4**: all FeO is counted as part of magnetite (Fe3O4 = FeO + Fe2O3), an assumption: in "
+            "sinter some of it sits in calcium ferrite.\n\n**FeO**: as the laboratory reports it. The iron is the same in both.")) != "FeO (laboratory)"
+        rows_ = compound_balance(bal, magnetite)
+        t_h = lambda v: "–" if v is None or abs(v) < 0.5 else f"{v / 1e3:,.2f}"     # noqa: E731
+        short = {"Coke": "Coke ash", "PCI (coal)": "PCI ash", "Scrap (Fe)": "Scrap", "Dust": "Top gas dust"}
+        st.dataframe(pd.DataFrame([{"In": q["compound"], "Total in": t_h(q["total_in"]), **{short.get(n, n): t_h(v) for n, v in q["inputs"].items()}}
+                                   for q in rows_]), hide_index=True, width="stretch", height=388)
+        zero = lambda v: "" if v is None else "0.00" if abs(v) < 0.5 else f"{v / 1e3:+,.2f}"     # noqa: E731
+        st.dataframe(pd.DataFrame([{"Out": q["compound"], "Total out": t_h(q["total_out"]), **{short.get(n, n): t_h(v) for n, v in q["outputs"].items()},
+                                    "Out - in": zero(q["difference"]), "Out / in %": "" if q["closure"] is None else f"{100 * q['closure']:.1f}",
+                                    "Used up / formed": zero(q["converted"])} for q in rows_]), hide_index=True, width="stretch", height=388)
+        used_up = -sum(q["converted"] for q in rows_ if q["compound"] in IRON[:3]) / 1e3
+        formed = next(q["converted"] for q in rows_ if q["compound"] == "Fe") / 1e3
+        st.caption(f"The furnace turns {used_up:,.1f} t/h of iron oxides into {formed:,.1f} t/h of iron; the rest is oxygen that leaves with the gas. "
+                   "So the iron compounds do not balance one by one, total iron does. FeO forms and disappears inside the furnace: tab Reduction. "
+                   "Hot metal: its Si and Mn are given as SiO2 and MnO. The top gas carries these compounds only as dust.",
+                   help="CaO and MgO of the limestone are charged as carbonates; here only the oxide counts. No iron is lost to the slag. The dust is fixed at the "
+                        "value of the journal. Assumptions: README, list 3k.")
+        if is_base:
+            st.markdown("**The same inputs against the measured hot metal and slag of the journal** (t/h)")
+            st.dataframe(pd.DataFrame([{"Compound": q["compound"], "In": t_h(q["total_in"]), "Out, measured": t_h(q["total_out"]),
+                                        "Out - in": zero(q["difference"]), "Out / in %": f"{100 * q['closure']:.1f}"}
+                                       for q in measured_check(case0, bal)]), hide_index=True, width="stretch")
+            st.caption("The table above closes because the slag is calculated as what remains. This one is the real test: Muchi (1967), Table 4, observed, with "
+                       "the slag analysis of Table 1. MnO of the slag is not analysed there.")
         c = st.columns(2)
         slag = {**bal.slag_comp, "not analysed": max(1 - sum(bal.slag_comp.values()), 0)}
         for col, name, comp in ((c[0], "Top gas, dry [vol %]", bal.top_gas), (c[1], "Slag [mass %]", slag)):
