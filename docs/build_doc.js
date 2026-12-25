@@ -1165,6 +1165,22 @@ c.push(table(["#", "Assumption", "Reason"], [
   ["10", "Only ore loses heat exchange with the gas when it softens; coke has the factor 0.3", "coke does not fuse; the paper prints one factor for the bed, Dong et al. (2010) a constant 0.3; see above"],
 ], [500, 4100, 4426]));
 c.push(gap());
+c.push(H2("12.5 Gas flow, raceway and zones"));
+c.push(P("The speed of the gas between the particles was compared with Fig. 9(b): 89 points read from the colours of nine slices. Nothing was fitted to it."));
+c.push(...figure("app_validation_2015_gas.png", "App page Validation, view Gas flow: journal, this model with calculated streamlines, and both along the radius.", 6.3));
+c.push(table(["Setting", "Typical error", "Of the journal's range", "To 15 m depth"], [
+  ["Burden flow and liquid", "0.68 m/s", "16%", "0.46 m/s"],
+  ["Every layer calculated", "1.13 m/s", "26%", "0.34 m/s"],
+  ["Settings of this journal", "1.26 m/s", "29%", "0.39 m/s"],
+  ["Muchi (1967), mixed bed, no raceway", "1.19 m/s", "28%", "0.99 m/s"],
+], [3826, 1700, 1800, 1700]));
+c.push(gap());
+c.push(B("**Agrees:** faster in the centre than at the wall, and twice as fast right below the cohesive zone (20 m, axis: 7.1 m/s in both)."));
+c.push(B("**Weak:** 6 to 15% too slow in the shaft; on the axis too slow at 17.5 m (2.2 instead of 3.6 m/s, our cohesive zone begins too high) and at 22.5 m (2.1 instead of 6.4 m/s, our deadman reaches higher)."));
+c.push(B("**Start setting of the page Model since Dec 26, 2026:** Burden flow and liquid, with the equations of Muchi (1967). Mean error against Muchi (1967): A 14.7 to 14.3%, D 14.7 to 14.6%. Corrected heat data and a calculated coke rate still use one mixed bed."));
+c.push(B("**View Layers:** gas lines, raceway and deadman are calculated; the V-shape of the layers (32.5 degrees at the stock line, after Yagi et al. 1982) is a drawing, and the hearth below the tuyeres is schematic."));
+c.push(...figure("app_gas_flow.png", "App page Model, view Gas flow.", 6.3));
+
 c.push(H1("13. Known gaps and next steps"));
 c.push(B("**Furnace D, reduction.** With the ore size of Table 1 and nothing fitted, f_s lags below 16 m in the 1D model (error 24%)."));
 c.push(B("**Limestone** decomposes within about 1 m of the paper's height, but its error stays near 20% because R4 is very sensitive to temperature."));

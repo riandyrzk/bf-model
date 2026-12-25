@@ -719,6 +719,7 @@ class Furnace2D:
         else:
             fo = (np.broadcast_to(fo[None, :], t.shape) if self.fo_cell is None else self.fo_cell) * (1.0 - self._melt_fraction(t))              # molten: coke only
         eo = q["void_ore"] + (q["void_cohesive"] - q["void_ore"]) * sh
+        self._void = fo * eo + (1.0 - fo) * void_coke                          # mean of the layers, for the gas velocity (gasflow.py)
 
         def ab(e, d):
             return (150.0 * (1 - e) ** 2 * mu / (pr.GC * e ** 3 * d ** 2 * rho_act), 1.75 * (1 - e) / (pr.GC * e ** 3 * d * rho_act))
@@ -1448,6 +1449,7 @@ class Furnace2D:
             data.update({f"fs_{k}": st["fs_o"][i], f"R1_{k}": R["R1o"][i], f"R5_{k}": R["R5o"][i]})
         rho = pr.gas_density_std(st["y"], st["w"], self._h2o(st))
         data["G"] = rho * np.hypot(st["Nz"], st["Nr"])
+        data["void"] = np.full(st["T"].shape, self.void) if s["gas_flow"] == "mixed" else np.broadcast_to(self._void, st["T"].shape).copy()
         data["q3"] = ah * (st["T"] - st["t"])
         data["q4"] = q4
         data["V"] = self.V.copy()          # cell volume [m3]

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import gasflow
 from .config import DATA_DIR, deep_merge, load_case, load_yaml
 from .model2d import Field2D, Furnace2D
 
@@ -182,6 +183,28 @@ def errors(f: Field2D) -> list[dict]:
         rows.append(dict(variable=k, n=len(p), rmse=rm, bias=float(d.mean()), nrmse=100 * rm / float(p[:, 2].mean()),
                          pct_range=100 * rm / float(np.ptp(p[:, 2]))))
     return rows
+
+
+def gas_speed_points() -> np.ndarray:
+    """(n, 3) array of r/R, depth [m], gas velocity [m/s] read from Fig. 9(b)."""
+    with open(ROOT / "validation" / "shen2015_gas_speed.csv", encoding="utf-8") as fh:
+        return np.array([(float(r["r_over_R"]), float(r["z"]), float(r["value"])) for r in csv.DictReader(q for q in fh if not q.startswith("#"))])
+
+
+def gas_speed_error(f: Field2D) -> dict:
+    """Gas speed between the particles against Fig. 9(b), all in m/s but pct_range [% of the journal's range].
+
+    void: void at which the journal's colours carry its own gas volume, mean of the slices above the cohesive zone (model's temperature and pressure).
+    Near the bed voids of 0.4 to 0.5, so the figure shows the velocity between the particles, not over the empty section."""
+    p = gas_speed_points()
+    d = at(f, gasflow.speed(f), p[:, 0], p[:, 1]) - p[:, 2]
+    shaft, voids = p[:, 1] <= 15.0, []
+    empty = at(f, gasflow.speed(f, between_particles=False), p[:, 0], p[:, 1])
+    for z in np.unique(p[shaft, 1]):
+        k = p[:, 1] == z
+        voids.append(np.sum(p[k, 0] * empty[k]) / np.sum(p[k, 0] * p[k, 2]))
+    rm = lambda a: float(np.sqrt(np.mean(a ** 2)))                                  # noqa: E731
+    return dict(n=len(p), rmse=rm(d), bias=float(d.mean()), pct_range=100 * rm(d) / float(np.ptp(p[:, 2])), rmse_shaft=rm(d[shaft]), void=float(np.mean(voids)))
 
 
 def journal_checks() -> dict:

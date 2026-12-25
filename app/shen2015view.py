@@ -11,6 +11,7 @@ from scipy.interpolate import griddata
 import furnace3d as f3
 import burdenfig as bf
 import layerfig as lf
+from bfmodel import gasflow as gf
 from bfmodel import shen2015 as sh
 from furnacefig import FONT, INK, MUTED
 
@@ -69,10 +70,58 @@ def maps(f, qs: dict) -> go.Figure:
     return fig
 
 
+def gas_figure(f) -> go.Figure:
+    """Left: both gas speeds on the slices of Fig. 9(b), as maps. Right: along the radius at four depths."""
+    p, H = sh.gas_speed_points(), float(f.meta["H"])
+    depths = np.unique(p[:, 1])
+    pick = [2.5, 10.0, 17.5, 20.0, 22.5]
+    fig = make_subplots(rows=len(pick), cols=3, column_widths=[0.27, 0.27, 0.46], horizontal_spacing=0.07, vertical_spacing=0.035, shared_xaxes=False,
+                        specs=[[{"rowspan": len(pick)}, {"rowspan": len(pick)}, {}]] + [[None, None, {}]] * (len(pick) - 1),
+                        subplot_titles=["<b>Journal</b>, Fig. 9(b)", "<b>This model</b>", "<b>Along the radius</b>, m/s"])
+    zz, rmax = np.linspace(0.05, H, 240), float(np.max(f.R))
+    rr = np.linspace(0.0, rmax, 90)
+    q = rr[None, :] / _wall(f, zz)[:, None]
+    model = sh.at(f, gf.speed(f), q.ravel(), np.repeat(zz, len(rr))).reshape(q.shape)
+    band = np.full(q.shape, np.nan)                                                 # the journal shows slices only: a band around each of them
+    for d in depths:
+        k = p[p[:, 1] == d]
+        rows = np.abs(zz - d) < 0.45
+        band[rows] = np.interp(q[rows], k[:, 0], k[:, 2])
+    zl, ql = gf.streamlines(f, 7)
+    for c, v in ((1, band), (2, model)):
+        fig.add_trace(go.Heatmap(x=rr, y=zz, z=np.where(q > 1, np.nan, v), zmin=0.428, zmax=7.182, colorscale=f3.colorscale(None), showscale=c == 2, zsmooth=False,
+                                 hovertemplate="%{z:.1f} m/s<br>%{y:.1f} m deep, %{x:.1f} m from the axis<extra></extra>",
+                                 colorbar=dict(orientation="h", x=0.23, y=-0.03, yanchor="top", len=0.4, thickness=9, tickvals=[0.428, 2.116, 3.805, 5.493, 7.182],
+                                               tickformat=".1f", title=dict(text="Gas speed between the particles [m/s]", side="bottom", font=dict(size=12)))), row=1, col=c)
+        zo = np.r_[0.0, zz]
+        fig.add_trace(go.Scatter(x=np.r_[0, _wall(f, zo), 0, 0], y=np.r_[0, zo, H, 0], mode="lines", line=dict(color=MUTED, width=1), hoverinfo="skip",
+                                 showlegend=False), row=1, col=c)
+        fig.update_xaxes(visible=False, range=[-0.1, rmax + 0.1], fixedrange=True, row=1, col=c)
+        fig.update_yaxes(range=[H + 0.2, -0.3], showgrid=False, zeroline=False, fixedrange=True, dtick=5, row=1, col=c)
+    for k in range(ql.shape[1]):
+        fig.add_trace(go.Scatter(x=ql[:, k] * _wall(f, zl), y=zl, mode="lines", line=dict(color="white", width=1.4), hoverinfo="skip", showlegend=False), row=1, col=2)
+    fig.update_yaxes(title=dict(text="Depth below the stock line [m]", font=dict(size=12)), row=1, col=1)
+    for i, d in enumerate(pick, 1):
+        k = p[p[:, 1] == d]
+        fig.add_trace(go.Scatter(x=k[:, 0], y=k[:, 2], mode="markers", name="Journal", legendgroup="j", showlegend=i == 1, marker=dict(symbol="circle-open", size=8, color=INK, line=dict(width=1.6)),
+                                 hovertemplate="%{y:.1f} m/s"), row=i, col=3)
+        fig.add_trace(go.Scatter(x=f.xi, y=gf.slices(f, [d])[0], mode="lines", name="This model", legendgroup="m", showlegend=i == 1, line=dict(color="#257de0", width=2.2),
+                                 hovertemplate="%{y:.1f} m/s"), row=i, col=3)
+        fig.add_annotation(x=0.99, y=0.06, xref="x domain", yref="y domain", text=f"{d:g} m deep", showarrow=False, xanchor="right", yanchor="bottom",
+                           font=dict(size=12, color=MUTED), row=i, col=3)
+        fig.update_yaxes(range=[0, 10.5], dtick=5, gridcolor="#e6e6e6", zeroline=False, fixedrange=True, row=i, col=3)
+        fig.update_xaxes(range=[0, 1], showticklabels=i == len(pick), gridcolor="#e6e6e6", zeroline=False, fixedrange=True, row=i, col=3)
+    fig.update_xaxes(title=dict(text="Distance from the axis / radius", font=dict(size=12)), row=len(pick), col=3)
+    fig.update_annotations(font_size=13)
+    fig.update_layout(height=700, margin=dict(t=34, b=76, l=58, r=10), font=FONT, plot_bgcolor="white", paper_bgcolor="white",
+                      legend=dict(orientation="h", x=0.62, y=-0.09, yanchor="top"))
+    return fig
+
+
 def page() -> None:
     cfg = sh.config()
     c = st.columns([1.3, 1.6, 2], vertical_alignment="bottom")
-    views = ["Side by side", "As in the journal (3D)", "Layers", "Burden and liquid"]
+    views = ["Side by side", "Gas flow", "As in the journal (3D)", "Layers", "Burden and liquid"]
     view = c[0].radio("Show", views, horizontal=True, key="val15_view", help="Layers and Burden and liquid each need the setting that calculates them.")
     setting = c[1].selectbox("Settings", list(cfg["settings"]), format_func=lambda k: cfg["settings"][k]["label"], key="val15_set", help=(
         "**Settings of this journal**: heat transfer and gas flow through layers as printed there; coke gasification by its rate "
@@ -87,6 +136,13 @@ def page() -> None:
     with left:
         if view == "Side by side":
             st.plotly_chart(maps(f, qs), width="stretch", theme=None, config=CONFIG, key="val15_maps")
+        elif view == "Gas flow":
+            st.plotly_chart(gas_figure(f), width="stretch", theme=None, config=CONFIG, key="val15_gas")
+            e = sh.gas_speed_error(f)
+            st.caption(f"Typical difference {e['rmse']:.1f} m/s ({e['pct_range']:.0f} % of the journal's range), above the cohesive zone {e['rmse_shaft']:.1f} m/s. White lines: "
+                       "calculated gas streamlines." + ("" if setting == "flow" else " The setting \"burden flow and liquid\" agrees best."),
+                       help="Read from the colours of nine slices. The journal shows the speed between the particles: its colours carry its own gas volume at a void of "
+                            f"{e['void']:.2f}. Nothing was fitted to the gas speed.")
         elif view == "Layers":
             if "ore_layer" not in f.data:
                 st.info("Choose the setting \"every layer calculated\" to see the layers.")

@@ -75,4 +75,5 @@ def test_page_with_calculated_coke_rate():
     assert 480 < float(text.split("rate: ")[1].split(" kg")[0]) < 550
     at.session_state["in_A_bed"] = "Burden flow and liquid"
     at.run()
-    assert not at.exception and any("calculated coke rate" in w.value for w in at.warning)
+    assert not at.exception and any("calculated coke rate" in c.value for c in at.caption)      # one mixed bed instead
+    assert any("Calculated coke rate" in m.value for m in at.markdown)

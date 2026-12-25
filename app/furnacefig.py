@@ -5,6 +5,7 @@ import numpy as np
 import plotly.graph_objects as go
 
 from bfmodel.combined import iron_phases
+from bfmodel.gasflow import deadman_top, raceway_edge, speed, streamlines, velocity
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.zones2d import T_SOFT, ZONE_COLORS, ZONE_NAMES, boundary_depth, classify, reduction_limits, reduction_split
 
@@ -33,6 +34,7 @@ VIEWS = {
     "Gas temp.": ("Gas temperature", lambda f: f["T"] - K0, HEAT, (100, 1900, 200), "°C"),
     "Gas ηCO": ("Gas utilisation ηCO", eta_co, BLUES, (0, 50, 10), "%"),
     "Reduction": ("Reduction of the ore", lambda f: 100 * f["fs"], BLUES, (0, 100, 20), "%"),
+    "Gas flow": ("Gas speed between the particles", speed, BLUES, None, "m/s"),       # None: limits from the result
 }
 
 
@@ -47,8 +49,78 @@ def _section_grid(f, values, nx=121, nz=180):
     return xs, zs, out
 
 
-def furnace(f, case: dict, view: str, notes: dict, height: int = 640) -> go.Figure:
-    """Furnace section coloured by one 2D field. notes: texts 'charge', 'gas', 'blast'."""
+def _limits(v) -> tuple[float, float, float]:
+    """(0, top, step) for a field that starts at 0; the few fastest cells at the raceway may go beyond the top."""
+    top = float(np.percentile(v, 97))
+    step = next((s for s in (0.5, 1.0, 2.0, 5.0, 10.0, 20.0) if top / s <= 7), 50.0)
+    return 0.0, step * float(np.ceil(top / step)), step
+
+
+def _gas_lines(fig, f, n: int = 7) -> None:
+    """Calculated gas streamlines in both halves, orange below the cohesive zone and blue-green above, with arrows."""
+    zl, q = streamlines(f, n)
+    R = np.interp(zl, f.z, f.R)
+    low = boundary_depth(f, float(f.meta["t_melt"]))
+    low = np.where(np.isfinite(low), low, float(f.meta["H"]))
+    path = {"#d9480f": ([], []), "#087f8c": ([], [])}
+    tip = {c: ([], [], []) for c in path}
+    for s in (-1, 1):
+        for k in range(n):
+            x, hot = s * q[:, k] * R, zl >= np.interp(q[:, k], f.xi, low)
+            for c, on in (("#d9480f", hot), ("#087f8c", ~hot | np.r_[hot[1:] != hot[:-1], False] | np.r_[False, hot[1:] != hot[:-1]])):
+                path[c][0].extend(np.where(on, x, np.nan)), path[c][1].extend(zl)
+                path[c][0].append(None), path[c][1].append(None)
+            for d in np.arange(2.0 + 0.9 * (k % 2), zl[-1] - 0.5, 4.2):
+                i = int(np.searchsorted(zl, d))
+                c = "#d9480f" if hot[i] else "#087f8c"
+                tip[c][0].append(x[i]), tip[c][1].append(zl[i])
+                a, b = max(i - 2, 0), min(i + 2, len(zl) - 1)
+                tip[c][2].append(float(np.degrees(np.arctan2(x[a] - x[b], zl[b] - zl[a]))))
+    for c, (x, y) in path.items():
+        fig.add_trace(go.Scatter(x=x, y=y, mode="lines", line=dict(color=c, width=1.7), hoverinfo="skip", showlegend=False))
+        fig.add_trace(go.Scatter(x=tip[c][0], y=tip[c][1], mode="markers", marker=dict(symbol="arrow", size=11, color=c, angle=tip[c][2]),
+                                 hoverinfo="skip", showlegend=False))
+
+
+def _zone_marks(fig, f, shade: bool) -> list[tuple[float, float, str]]:
+    """Cohesive zone (outline, with ``shade`` also filled), raceway and calculated deadman; returns (depth, r, name) for the labels."""
+    H, R = float(f.meta["H"]), lambda z: np.interp(z, f.z, f.R)
+    up, low = boundary_depth(f, T_SOFT), boundary_depth(f, float(f.meta["t_melt"]))
+    names = []
+    q = np.r_[-f.xi[::-1], f.xi]
+    edge = lambda d: np.minimum(np.where(np.isfinite(d), d, H), H)                         # noqa: E731
+    if np.isfinite(up).any():
+        a, b = edge(up), edge(low)
+        a, b = np.r_[a[::-1], a], np.r_[b[::-1], b]
+        a, b, q = np.r_[a[0], a, a[-1]], np.r_[b[0], b, b[-1]], np.r_[-1.0, q, 1.0]        # the outer cells reach to the wall
+        fig.add_trace(go.Scatter(x=np.r_[q * R(a), (q * R(b))[::-1]], y=np.r_[a, b[::-1]], mode="lines", fill="toself",
+                                 fillcolor="rgba(244,114,48,0.33)" if shade else "rgba(0,0,0,0)", line=dict(color="#7a2e0e" if shade else "white", width=1.5),
+                                 hoverinfo="skip", showlegend=False))
+        at = lambda d, x: float(np.interp(x, f.xi, edge(d)))                                # noqa: E731
+        names += [(0.45 * at(up, 1.0), 1.0, "Lumpy zone"), (0.5 * (at(up, 0.45) + at(low, 0.45)), 0.45, "Cohesive zone")]
+        if np.min(edge(low)) < H - 0.3:
+            x = 0.35 if at(low, 0.35) < H - 0.3 else float(f.xi[np.argmin(edge(low))])
+            names.append((0.5 * (at(low, x) + H), x, "Dripping zone"))
+    top, inner = deadman_top(f), raceway_edge(f)
+    if top is not None:
+        ok = np.isfinite(top)
+        half = 1.0 / (2 * len(f.xi))
+        qs, zs = np.repeat(f.xi[ok], 2) + np.tile([-half, half], ok.sum()), np.repeat(top[ok], 2)
+        qs, zs = np.r_[-qs[::-1], qs], np.r_[zs[::-1], zs]
+        fig.add_trace(go.Scatter(x=np.r_[qs * R(zs), qs[-1] * R(H), qs[0] * R(H)], y=np.r_[zs, H, H], mode="lines", fill="toself", fillcolor="rgba(60,64,72,0.82)",
+                                 line=dict(width=0), hoverinfo="skip", showlegend=False))
+    if inner is not None:
+        a, w = np.linspace(0, np.pi, 30), 0.5 * (1.0 - inner) * R(H)
+        for s in (-1, 1):
+            fig.add_trace(go.Scatter(x=s * (R(H) - w) + w * np.cos(a), y=H - 0.45 * np.sin(a), mode="lines", fill="toself", fillcolor="#ffd43b",
+                                     line=dict(color="#e67700", width=1.2), hoverinfo="skip", showlegend=False))
+        names.append((H - 0.1, 0.95, "Raceway"))
+    names.append((H + 0.2 * HEARTH, 0.6, "Deadman"))                 # below the tuyeres schematic; above them only where calculated
+    return names
+
+
+def furnace(f, case: dict, view: str, notes: dict, height: int = 640, lower: bool = False) -> go.Figure:
+    """Furnace section coloured by one 2D field. notes: texts 'charge', 'gas', 'blast'. lower: only the part from the belly down, enlarged."""
     g = ShaftGeometry.from_dict(case["geometry"])
     H, rmax = g.H, float(np.max(g.Dp)) / 2
     zp, rp = np.asarray(g.zp), np.asarray(g.Dp) / 2
@@ -66,15 +138,21 @@ def furnace(f, case: dict, view: str, notes: dict, height: int = 640) -> go.Figu
             fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=name,
                                      marker=dict(symbol="square", size=11, color=ZONE_COLORS[k])))
     else:
-        title, fn, colors, (lo, hi, step), unit = VIEWS[view]
-        xs, zs, val = _section_grid(f, np.asarray(fn(f)))
+        title, fn, colors, limits, unit = VIEWS[view]
+        field = np.asarray(fn(f))
+        lo, hi, step = limits or _limits(field)
+        xs, zs, val = _section_grid(f, field)
         fig.add_trace(go.Contour(
-            x=xs, y=zs, z=val, zmin=lo, zmax=hi, colorscale=colors, hoverinfo="skip", line=dict(color="white", width=1.4),
-            contours=dict(coloring="heatmap", showlabels=True, start=lo + step, end=hi, size=step,
+            x=xs, y=zs, z=val, zmin=lo, zmax=hi, colorscale=colors, hoverinfo="skip", line=dict(color="white", width=0 if view == "Gas flow" else 1.4),
+            contours=dict(coloring="heatmap", showlabels=view != "Gas flow", showlines=view != "Gas flow", start=lo + step, end=hi, size=step,
                           labelfont=dict(size=11, color=INK)),
             colorbar=dict(orientation="h", y=-0.01, yanchor="top", len=0.72, thickness=10, outlinewidth=0,
                           title=dict(text=f"{title} [{unit}]", side="bottom", font=dict(size=12)), tickfont=dict(size=11))))
 
+    flow_view = view == "Gas flow"
+    zone_names = _zone_marks(fig, f, shade=flow_view) if flow_view or zones_view else []
+    if flow_view:
+        _gas_lines(fig, f)
     # white mask outside the inner profile, then the wall
     big = rmax + 4.0
     for s in (-1, 1):
@@ -98,7 +176,7 @@ def furnace(f, case: dict, view: str, notes: dict, height: int = 640) -> go.Figu
              "#4a5562")
     # hover: every cell, all main values
     xr = np.r_[-f.xi[::-1], f.xi]
-    cd = [np.asarray(v) for v in (f["T"] - K0, f["t"] - K0, eta_co(f), 100 * f["fs"], 100 * f["x"], 100 * f["y"])]
+    cd = [np.asarray(v) for v in (f["T"] - K0, f["t"] - K0, eta_co(f), 100 * f["fs"], 100 * f["x"], 100 * f["y"], speed(f), *velocity(f))]
     cd = np.stack([np.c_[c[:, ::-1], c] for c in cd], axis=-1)[::2]
     X = (xr[None, :] * f.R[:, None])[::2]
     Z = np.repeat(f.z[:, None], len(xr), axis=1)[::2]
@@ -107,11 +185,22 @@ def furnace(f, case: dict, view: str, notes: dict, height: int = 640) -> go.Figu
         customdata=cd.reshape(-1, cd.shape[-1]),
         hovertemplate="<b>%{y:.1f} m deep, %{x:.1f} m from the axis</b><br>Gas %{customdata[0]:.0f} °C, solid "
                       "%{customdata[1]:.0f} °C<br>ηCO %{customdata[2]:.0f} %, reduction %{customdata[3]:.0f} %<br>"
-                      "CO %{customdata[4]:.1f} %, CO2 %{customdata[5]:.1f} %<extra></extra>"))
+                      "CO %{customdata[4]:.1f} %, CO2 %{customdata[5]:.1f} %<br>Gas speed %{customdata[6]:.1f} m/s (up %{customdata[7]:.1f}, "
+                      "outward %{customdata[8]:.1f})<extra></extra>"))
     # section names and depth scale
     xl = rmax + WALL + 0.9
     names = [(0.5 * (s["z_top"] + s["z_bot"]), s["name"].capitalize(), s["z_bot"] - s["z_top"]) for s in g.sections()]
     names += [(0.0, "Stock line", 9), (H, "Tuyeres", 9), (H + 0.62 * HEARTH, "Hearth", 9)]
+    if flow_view:                                                          # the zones instead of the parts of the furnace
+        names, y = [], -9.0
+        gap = 0.6 if lower else 0.95                                      # room for one line of text [m]
+        zone_names = [(0.0, 1.0, "Stock line"), *zone_names, (H + 0.62 * HEARTH, 1.0, "Slag, hot metal")]
+        for z, q, name in sorted(zone_names):
+            if lower and z < H - 7.0:
+                continue
+            y = max(z, y + gap)
+            fig.add_shape(type="line", x0=q * np.interp(z, zp, rp), x1=xl + 0.6, y0=z, y1=y, line=dict(color="#7d8792", width=1))
+            fig.add_annotation(x=xl + 0.7, y=y, text=name, showarrow=False, xanchor="left", font=dict(size=12, color=INK))
     for z, name, size in names:
         if size < 0.8:
             continue
@@ -119,16 +208,18 @@ def furnace(f, case: dict, view: str, notes: dict, height: int = 640) -> go.Figu
         fig.add_shape(type="line", x0=rz, x1=xl + 0.6, y0=z, y1=z, line=dict(color="#b5bcc4", width=1))
         fig.add_annotation(x=xl + 0.7, y=z, text=name, showarrow=False, xanchor="left", font=dict(size=12, color=MUTED))
     x_ax = -rmax - WALL - 1.0
-    for z in np.arange(0, H + 0.01, 5):
+    for z in np.arange(0 if not lower else np.ceil(H - 7.0), H + 0.01, 1 if lower else 5):
         fig.add_shape(type="line", x0=x_ax, x1=x_ax + 0.35, y0=z, y1=z, line=dict(color="#b5bcc4", width=1))
         fig.add_annotation(x=x_ax - 0.1, y=z, text=f"{z:.0f}" + (" m" if z == 0 else ""), showarrow=False,
                            xanchor="right", font=dict(size=11, color=MUTED))
     for x, y, key, anchor in ((-0.6, -TOP - 1.35, "charge", "right"), (0.6, -TOP - 1.35, "gas", "left"),
                               (0, H + HEARTH + 1.25, "blast", "center")):
+        if lower:
+            break
         fig.add_annotation(x=x, y=y, text=notes[key], showarrow=False, xanchor=anchor, align=anchor,
                            yanchor="middle", font=dict(size=12, color=INK))
     fig.update_xaxes(visible=False, range=[-rmax - 4.6, rmax + 5.4], fixedrange=True, constrain="domain")
-    fig.update_yaxes(visible=False, range=[H + HEARTH + 1.9, -TOP - 2.6], fixedrange=True, scaleanchor="x")
+    fig.update_yaxes(visible=False, range=[H + HEARTH + 0.6, H - 7.2] if lower else [H + HEARTH + 1.9, -TOP - 2.6], fixedrange=True, scaleanchor="x")
     fig.update_layout(height=height, margin=dict(t=2, b=62, l=4, r=4), plot_bgcolor="white", paper_bgcolor="white",
                       font=FONT, hoverlabel=dict(bgcolor="white", font=dict(size=12, color=INK)),
                       legend=dict(orientation="h", y=-0.01, yanchor="top", x=0.5, xanchor="center", font=dict(size=11), entrywidth=130))
@@ -169,7 +260,7 @@ PROFILES = {
     "pressure": ("Gas pressure", "kg/cm² abs", [("Pressure", BLUE, "solid", _p("p", 1e-4), "p", 1e-4, 0)]),
 }
 FOR_VIEW = {"CO": "gas", "Layers": "temperature", "Solid temp.": "temperature", "Gas temp.": "temperature", "Gas ηCO": "gas",
-            "Reduction": "reduction", "Zones": "temperature", "Burden flow": "temperature"}
+            "Reduction": "reduction", "Zones": "temperature", "Gas flow": "pressure", "Burden flow": "temperature"}
 
 
 def profile(kind: str, mean, marks: dict, one_d=None, paper: dict | None = None, height: int = 400) -> go.Figure:
