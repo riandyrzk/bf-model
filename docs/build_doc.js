@@ -460,6 +460,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["13", "Calculated coke rate (optional): heat losses from Eq. (106) of Muchi (1967), ore given, coke and blast calculated, no cracking heat of oil (added 25 Dec 2026)", "6.15"],
   ["14", "Iron reduced directly (display only): carbon takes oxygen only from FeO; FeO left at the tuyeres is reduced completely by carbon in the hearth (added 25 Dec 2026)", "6.16"],
   ["15", "Production figures (display only): no nitrogen blown in besides the blast, FeO in slag 0 until typed in, definitions of heat and carbon use without a journal (added 25 Dec 2026)", "6.17"],
+  ["16", "Factors on the coke rate (display only): how each factor is changed, Si raised with everything else the same, rules of thumb from a web article (added 25 Dec 2026)", "6.18"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -761,6 +762,22 @@ c.push(B("**Hydrogen use is weak**: 0.5 points H₂ change it by 9 points (A) an
 c.push(B("With the gas of the 2D model and the heat data of 1967, 77 GJ/h are missing in A: the heat from nowhere of Section 6.13, seen from outside."));
 c.push(B("Charge at 25 °C instead of 178 °C (Table 6) raises the heat used to 92.3 % (A) and 94.7 % (D) and leaves 2.9 and 0.3 % for losses."));
 c.push(...figure("app_production.png", "Figure M1. Page Model, tab Production, base case (Muchi 1967, furnace A).", 4.8));
+c.push(H2("6.18 What moves the coke rate (page Model, tab Coke rate, added 25 Dec 2026)"));
+c.push(P("One factor is changed at a time and coke and blast are solved again (Section 6.15). The page shows the start case of furnace A from results/coke_factors.csv; with Coke and blast: Calculated a button does the same for the inputs typed in (about 3 to 4 minutes). No other result changes."));
+c.push(table(["Factor", "How it is changed", "Reason"], [["Fe of the ore", "+ 1 point Fe as Fe₂O₃, taken from SiO₂ and Al₂O₃ in their ratio; limestone follows so that slag CaO/SiO₂ stays", "richer ore brings less acid gangue and needs less flux"], ["Slag", "+ 100 kg/t with the CaO, SiO₂, Al₂O₃ and MgO shares of the slag, mixed into the ore; limestone stays", "only the slag itself, without extra raw stone"], ["Raw limestone", "+ 50 kg/t instead of the same CaO (and SiO₂) in the ore", "only the carbonate, slag stays the same. With separate ores the CaO comes from each ore in proportion to what it holds"], ["Ash of the coke", "+ 1 point instead of carbon, SiO₂ and Al₂O₃; limestone follows", "the coke rate counts kg of coke, so less carbon in it also counts"], ["Si of the hot metal", "+ 0.1 point with everything else the same (**ASSUMED**; in the other rows Si follows from ash and flame temperature)", "separates the effect of Si itself"], ["All others", "hot blast, blast moisture, oxygen, top pressure, heat losses and coal as on the page", ""]], [1900, 3900, 3226]));
+c.push(gap());
+c.push(P("**Result**, ore share of the page Model (python scripts/compare_coke_factors.py). Base case A 515, D 607 kg/t; change of the coke rate in kg/t:"));
+c.push(table(["Factor", "Furnace A", "Furnace D", "Rule of thumb"], [["Coal (PCI) + 20 kg/t", "-25.1 (-4.9 %)", "-25.1 (-4.1 %)", "-18 to -20"], ["Raw limestone + 50 kg/t", "+20.9 (+4.1 %)", "+18.4 (+3.0 %)", "+12 to +16"], ["Fe of the ore + 1 point", "-18.7 (-3.6 %)", "-19.7 (-3.2 %)", "-0.8 to -1.2 %"], ["Ash of the coke + 1 point", "+12.2 (+2.4 %)", "+12.7 (+2.1 %)", "+1 to +1.5 %"], ["Slag + 100 kg/t", "+12.1 (+2.3 %)", "+12.7 (+2.1 %)", "+20"], ["Added oxygen + 1 point", "+8.4 (+1.6 %)", "+9.0 (+1.5 %)", "no number found"], ["Hot blast + 100 °C", "-5.6 (-1.1 %)", "-3.7 (-0.6 %)", "-2 to -2.8 %"], ["Heat losses + 10 GJ/h", "+5.2 (+1.0 %)", "+3.8 (+0.6 %)", "+0.6 %"], ["Blast moisture + 10 g/Nm³", "+4.5 (+0.9 %)", "+3.5 (+0.6 %)", "no number found"], ["Si of the hot metal + 0.1 point", "+2.0 (+0.4 %)", "+1.7 (+0.3 %)", "+0.5 to +1.5 %"], ["Top pressure + 0.1 kg/cm²", "0", "0", "-0.1 %"]], [3326, 1900, 1900, 1900]));
+c.push(gap());
+c.push(P("Rules of thumb (data/coke_factors.yaml): S. K. Sarna, IspatGuru, \"Factors affecting coke rate in a blast furnace\" (web article, not a journal); slag and limestone: Bhagat, Proc. EESI-2011, Ranchi (Astier: 100 kg slag about 20 kg coke, 100 kg CO₂ of limestone about 75 kg; Bhilai: 4.6 % per 100 kg of limestone); hot blast 2.8 % and heat losses: Kornilov et al. (Section 6.15). They hold for other furnaces."));
+c.push(B("**Good**: every factor with a published direction moves the coke rate that way, except the top pressure, which has no effect. Slag and Si come out lower than the rules, ash higher."));
+c.push(B("**Fe of the ore looks 3 times too strong, mostly because of the limestone**: it falls by 38 kg/t in A, which alone explains about 16 of the 19 kg. With separate ores only 9 kg/t of raw limestone is charged, so there is hardly any to save (slag CaO/SiO2 then rises to 1.44), and 1 point Fe saves 1.1 %, as the rule says."));
+c.push(B("**Weak: raw limestone counts 15 to 75 % too much, coal about 25 % too much, the hot blast half as much as it should or less** (Section 6.15)."));
+c.push(B("**Oxygen raises the coke rate by 8 to 9 kg/t.** Less blast brings less heat, and the hotter flame puts more Si into the metal. No number was found to check it; without more coal this direction is possible, but it is not proven."));
+c.push(B("**Top pressure has no effect**, because the reaction rates of 1967 are written for 1 atm (see Section 13)."));
+c.push(B("**Direct reduction** is a result of the model, not an input: 10 % more of the iron costs 57 (A) to 66 kg/t (D), Section 6.16."));
+c.push(B("The factors do not simply add up: each was changed alone."));
+c.push(...figure("app_coke_factors.png", "Figure N1. Page Model, tab Coke rate, base case (Muchi 1967, furnace A).", 4.8));
 
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
@@ -1152,7 +1169,8 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Energy and CO₂** (Section 6.14, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant.",
   "**Calculated coke rate** (Section 6.15, Dec 25, 2026). Left: why hydrogen (oil, coal) saves too much coke and the hot blast too little; cracking heat of oil; heat losses and coke rate of a plant; blast given and ore calculated; the setting Burden flow and liquid.",
   "**Iron reduced directly** (Section 6.16, Dec 25, 2026). Left: measured share of a furnace from its own gas and heat data; basis (iron or oxygen) of the literature values.",
-  "**Production figures** (Section 6.17, Dec 25, 2026). Left: gas analysis, blower blast, FeO in slag and dust of a plant; a journal for the two coefficients; why the 2D model uses so little hydrogen; table of what moves the coke rate; design of a furnace for a given hot metal.",
+  "**Production figures** (Section 6.17, Dec 25, 2026). Left: gas analysis, blower blast, FeO in slag and dust of a plant; a journal for the two coefficients; why the 2D model uses so little hydrogen; design of a furnace for a given hot metal.",
+  "**Factors on the coke rate** (Section 6.18, Dec 25, 2026). Left: hot blast, coal and raw limestone against plant data; effect of top pressure; journal values instead of rules of thumb.",
   "**1970 cases and R1 settings:** find out why the 1970 whole-furnace runs fit better with the earlier R1 settings (T^1.78, mean size).",
 ].forEach(t => c.push(B(t)));
 
@@ -1160,6 +1178,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
 c.push(H1("14. How to reproduce"));
 c.push(B("python scripts/validate_co2.py — CO₂ and energy against Muchi (1967), Table 4 (Section 6.14)"));
 c.push(B("python scripts/validate_coke_rate.py — calculated against measured coke rate, effect of the inputs (Section 6.15)"));
+c.push(B("python scripts/compare_coke_factors.py — effect of one factor at a time on the coke rate (Section 6.18)"));
 c.push(B("python scripts/validate_production.py — production figures with the measured top gas, effect of measurement errors (Section 6.17)"));
 c.push(B("python scripts/validate_direct_reduction.py — share of iron reduced directly, heat need and coke rate (Section 6.16)"));
 c.push(B("python scripts/validate_heat.py — corrected heat data against those of Muchi (1967) and measured values (Section 6.13)"));

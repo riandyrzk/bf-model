@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -13,7 +14,8 @@ import furnace3d as f3
 import furnacefig as ff
 import layerfig as lf
 from bfmodel import available_furnaces, load_case, simulate, simulate2d
-from bfmodel.cokerate import solve_coke_rate
+from bfmodel.cokefactors import FACTORS, literature, solve_factor
+from bfmodel.cokerate import CokeRate, solve_coke_rate
 from bfmodel.composition import assumed_point, charge_impurities, composition, limestone_for_basicity, modern_data
 from bfmodel.compounds import IRON, compound_balance, measured_check
 from bfmodel.config import deep_merge, display_name
@@ -69,6 +71,15 @@ def coke_rate(furnace: str, key: str, _build, _metal, _prepare, _start, _callbac
     q = json.loads(key)
     r = solve_coke_rate(furnace, q["inputs"], q["loss"], build=_build, metal=_metal, prepare=_prepare, init=_start, callback=_callback)
     return dict(coke=r.inputs["coke"], Fb=r.inputs["Fb"], field=r.field, converged=r.converged, loss=r.loss, history=r.history)
+
+
+@st.cache_data(show_spinner=False, max_entries=60)
+def coke_factor(furnace: str, key: str, factor: str, _base, _case_hm, _kw, _build, _prepare):
+    """One factor on the calculated coke rate; ``key`` as for coke_rate. A factor that cannot be changed here gives its reason."""
+    try:
+        return solve_factor(furnace, factor, _base, _case_hm, _kw, _build, _prepare)
+    except ValueError as exc:
+        return dict(factor=factor, error=str(exc))
 
 
 @st.cache_data(show_spinner="Running the 1D model...", max_entries=20)
@@ -362,10 +373,10 @@ try:
     found = None
     if calc:
         asked = {k: v for k, v in inp.items() if k not in ("coke", "Fb")}
-        key = json.dumps(dict(inputs={**asked, "coke": base["coke"], "Fb": base["Fb"]}, loss=loss, settings=settings, geo=changed_geo, t0=t0, p0=p0, shen=shen,
+        coke_key = json.dumps(dict(inputs={**asked, "coke": base["coke"], "Fb": base["Fb"]}, loss=loss, settings=settings, geo=changed_geo, t0=t0, p0=p0, shen=shen,
                               explicit=explicit, hold=hold, T_hm=T_hm, chem=chem, modern=modern), sort_keys=True)
         with mid, st.spinner("Looking for the coke rate: 3 to 5 runs of the 2D model, about half a minute..."):
-            found = coke_rate(furnace, key, with_equations, metal_of, prepare, f0, None)
+            found = coke_rate(furnace, coke_key, with_equations, metal_of, prepare, f0, None)
         inp.update(coke=found["coke"], Fb=found["Fb"])
     inp = prepare(inp)
     comp = metal_of(inp)
@@ -447,7 +458,7 @@ with mid, st.container(border=True, height=760, key="p_mid"):
 
 # ----------------------------------------------------------------------------- 3. results
 with right, st.container(border=True, height=760, key="p_out"):
-    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Metal and slag", "Mass balance", "Heat balance", "Energy and CO2", "Production"] + (["Ores"] if three else []))
+    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Metal and slag", "Mass balance", "Heat balance", "Energy and CO2", "Production", "Coke rate"] + (["Ores"] if three else []))
     paper = load_paper_points(furnace) if is_base else None
     hb, zz = heat_balance(case, kin, f), zones(f)
     carbon = carbon_check(case0, inp, f)
@@ -756,8 +767,56 @@ with right, st.container(border=True, height=760, key="p_out"):
             st.dataframe(pd.DataFrame([{"Element": e, **{n: "–" if v < 5e-5 else f"{100 * v:.1f}" for n, v in q.items()}} for e, q in distribution(bal).items()]),
                          hide_index=True, width="stretch")
             st.caption("Dust: amount and analysis of the journal, fixed." + ("" if inp.get("slag_FeO") else " Iron in the slag is zero until you type in *FeO in slag* (left, Hot metal and sulphur)."))
+    with tabs[9]:
+        st.markdown("**What moves the coke rate**")
+        st.caption("One factor changed at a time; the 2D model then looks again for the coke and the blast that close the carbon and the heat balance.")
+        lit = literature()
+
+        def factor_table(rows, coke0):
+            """rows: results of solve_factor; coke0: coke rate they are compared with [kg/t]."""
+            kg = lambda v: f"{v:+.0f}" if abs(v) >= 0.5 else "0"      # noqa: E731
+            out = []
+            for q in sorted(rows, key=lambda q: -abs(q.get("change", 0.0))):
+                e = lit.get(q["factor"])
+                ref_kg = sorted(v * (coke0 / 100 if e["unit"] == "%" else 1.0) for v in e["range"]) if e else None
+                out.append({"Factor": FACTORS[q["factor"]][0], "Change": FACTORS[q["factor"]][1],
+                            "Coke, model (kg/t)": "not possible here" if "error" in q else kg(q["change"]) + ("" if q["converged"] else " (not settled)"),
+                            "%": "" if "error" in q else f"{q['percent']:+.1f}",
+                            "Literature (kg/t)": "–" if e is None else " to ".join(dict.fromkeys(kg(v) for v in ref_kg))})
+            st.dataframe(pd.DataFrame(out), hide_index=True, width="stretch", height=36 * len(out) + 38)
+
+        file_ = Path(__file__).resolve().parent.parent / "results" / "coke_factors.csv"
+        if found:
+            st.markdown(f"**Your inputs**, {now['coke']:.0f} kg/t")
+            wk_, tag = pre + "factors", coke_key
+            if st.button("Calculate for these inputs", key="go_factors", help="11 factors, each a new search with the 2D model: about 3 to 4 minutes, much longer with "
+                         "calculated layers. The results stay until you change an input."):
+                st.session_state[wk_] = tag
+            if st.session_state.get(wk_) == tag:
+                own = CokeRate(inp, case, kin, f, metal, {}, found["loss"], found["converged"])
+                kw_ = dict(ref=ref_hm, T_hot_metal=None if T_hm is None else T_hm + K0, **chem)
+                bar, rows_ = st.progress(0.0, "Starting..."), []
+                for n_, k in enumerate(FACTORS):
+                    bar.progress(n_ / len(FACTORS), f"{FACTORS[k][0]} ({n_ + 1} of {len(FACTORS)})")
+                    rows_.append(coke_factor(furnace, tag, k, own, case_hm, kw_, with_equations, prepare))
+                bar.empty()
+                factor_table(rows_, now["coke"])
+        else:
+            st.caption("For your own inputs: set *Coke and blast* to *Calculated* on the left, then press the button that appears here.")
+        if file_.exists():
+            d = pd.read_csv(file_)
+            d = d[d.furnace == furnace]
+            if len(d):
+                st.markdown(f"**Start case**, {d.base.iloc[0]:.0f} kg/t" + (" (calculated before, not from your inputs)" if not is_base or found else ""))
+                factor_table(d.to_dict("records"), d.base.iloc[0])
+        st.caption("Fe of the ore and ash of the coke: limestone follows, so the slag keeps its CaO/SiO2. Slag: more of the same slag, without more limestone. Limestone: "
+                   "raw stone instead of the same CaO in the ore. Top pressure has no effect because the reaction rates of this setting do not depend on pressure.",
+                   help="Literature: rules of thumb for other furnaces, IspatGuru (S. K. Sarna); slag and limestone: Bhagat, EESI-2011; hot blast also, and heat losses: Kornilov et al. "
+                        "(2026). Assumptions: README, list 3q.")
+        st.markdown("**Trust the direction and rough size, not the exact numbers.** The model underrates the hot blast and overrates coal and raw limestone, so do not use it to decide on PCI.")
+        st.caption("Direct reduction is a result, not an input. When a less reducible ore raises it by 10 % of the iron, the coke rate rises by 57 (furnace A) to 66 kg/t (furnace D): README, list 3o.")
     if three:
-        with tabs[9]:
+        with tabs[10]:
             used = [k for k in ORES if k in f.meta["ores"]]
             chart(ff.ore_reduction(mean, used, mk, 420), "ores")
             at_ = lambda name, T: 100 * float(np.interp(T + K0, mean["t"], mean[name]))     # noqa: E731
