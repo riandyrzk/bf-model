@@ -27,7 +27,7 @@ python -m pytest -q tests               # checks
 **The app has three pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
 pellet, coke and limestone, blast with its temperature, added oxygen, PCI and oil, furnace size, radial burden), middle the 2D furnace in the layout of Shen et al. (2015) (solid and
 gas temperature, CO, gas utilisation, reduction; also layers and zones), right the results (key figures, height profiles, mass and heat
-balance). It starts from the *Base case*, which you change freely. *Ores: Separate ores* gives sinter, lump ore and pellet their own analysis and reduction (list 3i). *Moisture of the charge: Wet* adds free water (list 3j). *Heat data: Corrected* uses corrected heat contents and adds a heat balance of the whole furnace (list 3l). *Validation* compares the model with Muchi (1967), Yagi & Muchi (1970), Yagi et al. (1982) and Shen et al. (2015),
+balance). It starts from the *Base case*, with less ore in the centre after Shen et al. (2015) (list 3e), which you change freely. *Ores: Separate ores* gives sinter, lump ore and pellet their own analysis and reduction (list 3i). *Moisture of the charge: Wet* adds free water (list 3j). *Heat data: Corrected* uses corrected heat contents and adds a heat balance of the whole furnace (list 3l). *Validation* compares the model with Muchi (1967), Yagi & Muchi (1970), Yagi et al. (1982) and Shen et al. (2015),
 variable by variable, with the error (see below). *Details* has every slider and model option and the
 reaction checks; it has its own inputs.
 
@@ -315,10 +315,11 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 
 **3e. Inputs in t/h on the page Model (`bfmodel/operating.py`) and heat balance (`bfmodel/heatbalance.py`)**
 
-With the furnace file's own inputs nothing is scaled: the page shows exactly the 2D case of list 3b.
+With the furnace file's own inputs nothing is scaled: the page shows the 2D case of list 3b with one difference, the ore share across the radius (first row).
 
 | Item | Value | Reason |
 |---|---|---|
+| Ore share across the radius, start setting since Dec 25, 2026 | 0.6 / 0.9 / 1.2 of the mean at the centre, half radius and wall (`operating.START_ORE_SHARE`); 1 / 1 / 1 with *Sloping layers*, where the layer angles set it | **ASSUMED** for this furnace, chosen by yann. Straight line of Shen et al. (2015), Fig. 4: ore 40 % of the bed at the centre, 80 % at the wall. Only the shape is used; the total ore stays that of Muchi (1967), who gives no distribution. See below |
 | Bed volume flow Fs, bulk density, cH0, cL0, FmH, coke share | paper's value x (new inputs / file's inputs), volumes from the t and m3 per charge of Table 1 | Tables 1 and 3 give slightly different totals (A 269 against Fs 271.7 m3/h); scaling keeps the validated point exact |
 | Pellet bulk density, setting *One ore (1967)* | 2.0 t/m3 (Table 1, A: 0.20 t / 0.10 m3), also for D | D charges no pellet. From a very small amount: replace with plant data |
 | Sinter, lump ore and pellet, setting *One ore (1967)* (start setting) | same analysis and same mean particle size; a new mix changes only the bed volume | One ore analysis in Table 5. The setting *Separate ores* calculates each ore by itself: list 3i |
@@ -330,6 +331,20 @@ With the furnace file's own inputs nothing is scaled: the page shows exactly the
 | Coke rate | the 2D model burns coke by blast and reactions, not by t/h charged; the page warns when the two differ by more than 5 % from the ratio of the paper's case (A 1.00, D 1.05) | No feedback of the carbon balance on the furnace |
 | Hot blast temperature, O2 enrichment, coal, oil | inputs since Dec 23, 2026: list 3f | They set the gas temperature and composition at the tuyeres |
 | Heat balance | stock line to tuyere level, above 298 K, the model's own Cs, C, heats of reaction and wall loss; closes within 0.3 %. Drawn as a Sankey diagram; percentages are shares of the total heat input | Combustion, hearth and heat of fusion are outside the model |
+
+**Effect of the ore share across the radius** (2D, everything else as before; even burden -> start setting):
+
+| | Furnace A (page Model) | Furnace D (not on the page Model) |
+|---|---|---|
+| Cohesive zone starts, axis / wall [m] | 22.4 / 23.4 -> 18.5 / 23.7 | 22.8 / 23.9 -> 16.6 / 24.2 |
+| Cohesive zone ends, axis / wall [m] | 23.8 / 24.2 -> 20.8 / 24.4 | 24.0 / 24.7 -> 18.5 / 24.9 |
+| Gas temperature, mean abs. error against Figs. 6-7 [K] | 28 -> 30 | 26 -> 42 |
+| Top gas [C] | 343 -> 344 | 326 -> 330 |
+| Ore reduced at the tuyeres [%] | 94.7 -> 92.3 | 97.3 -> 95.2 |
+
+- The cohesive zone gets the inverted V of Shen et al. (2015) instead of lying flat. The mean temperatures and the top gas hardly change, so the top gas is still too hot (measured 209 C).
+- With *Gas enters only near the wall* most of the V goes away again: the zone starts at 22.8 m on the axis and 23.2 m at the wall.
+- All options of the page settle with the new start values. The pages *Validation* and *Details*, the scripts and `simulate2d` keep the even burden of Muchi (1967), and so do the results of the options in lists 3f, 3i, 3j and 3l.
 
 **3f. Tuyere zone: hot blast, oxygen, PCI (`bfmodel/raceway.py`, page Model only)**
 
@@ -679,6 +694,8 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 9 | Moisture of the charge (optional): typical values from the literature (sinter without a source), evaporation between 50 and 100 C burden temperature, steam does not react, no feedback to the coke rate | list 3j |
 | 10 | Balance of each compound: FeO of the ores shown as Fe3O4, no iron in the slag, fixed dust | list 3k |
 | 11 | Corrected heat data (optional): ore number per m3 from volume and size instead of the printed N, FeO of the ore as charged, specific heats of 1970, melting evenly between 1473 and 1673 K | list 3l |
+
+Approved by yann on Dec 25, 2026: ore share across the radius of Shen et al. (2015) as start setting of the page *Model* (list 3e).
 
 ## Mass balance (neraca massa), Dec 2026
 

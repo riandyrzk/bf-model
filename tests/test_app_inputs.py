@@ -8,7 +8,8 @@ import pytest
 from bfmodel import load_case, simulate2d
 from bfmodel.heatbalance import heat_balance
 from bfmodel.layers import charge_layers
-from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides, predicted_balance
+from bfmodel.operating import ORES, START_ORE_SHARE, carbon_check, default_inputs, model_overrides, ore_profile, predicted_balance
+from bfmodel.zones2d import boundary_depth
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -130,3 +131,28 @@ def test_heat_sankey_keeps_every_stream():
     out = [v for v, s in zip(trace.link.value, trace.link.source) if s == hub]
     assert into == [100.0] and out == [60.0, 38.0, 2.0]
     assert "61.2 %" in trace.node.label[1] and "below 25 °C" in trace.node.label[-2]
+
+
+def test_start_ore_share_is_the_line_of_shen_2015():
+    line = 0.4 + 0.4 * np.array([0.0, 0.5, 1.0])                 # Fig. 4 of Shen et al. (2015)
+    assert START_ORE_SHARE == pytest.approx(line / (0.4 + 0.4 * 2 / 3))
+    assert ore_profile((1.0, 1.0, 1.0)) == {}
+
+
+def test_start_ore_share_gives_an_inverted_v():
+    f = simulate2d("A", settings=ore_profile())
+    top = boundary_depth(f, 1473.0)
+    assert f.meta["converged"]
+    assert np.all(np.diff(top) > 0) and top[-1] - top[0] > 3.0
+    even = boundary_depth(simulate2d("A"), 1473.0)
+    assert even[-1] - even[0] < 1.5
+
+
+def test_page_starts_with_less_ore_in_the_centre():
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=90).run()
+    assert [at.number_input(key=f"in_A_rel{i}").value for i in range(3)] == pytest.approx([0.6, 0.9, 1.2])
+    assert not any("start " in m.value for m in at.markdown if "Top gas" in m.value)      # the start values are the base case
+    at.selectbox(key="in_A_bed").select("Sloping layers, averaged").run()                 # there the angles set the ore share
+    assert not at.exception and not at.error
+    assert [at.number_input(key=f"in_A_rel{i}_s").value for i in range(3)] == [1.0, 1.0, 1.0]
