@@ -447,7 +447,7 @@ with mid, st.container(border=True, height=760, key="p_mid"):
         st.plotly_chart(ff.furnace(f, case, view, notes, height=560 if view == "Gas flow" else 640, lower=lower), width="stretch", theme=None, config=CONFIG, key="furnace")
         t1, t2 = (T - K0 for T in reduction_limits(f)) if view == "Zones" else (math.inf, math.inf)
         if view == "Gas flow":
-            st.caption("Calculated gas streamlines: the same amount of gas flows between two neighbouring lines. " + (
+            st.caption("Calculated gas streamlines, drawn evenly over the radius; the colour shows the speed. " + (
                 "Gas enters from the raceway." if raceway_edge(f) is not None else "Here gas enters over the whole section, as in Muchi (1967); for a raceway choose "
                 "*Burden flow and liquid* under *Across the radius*."), help="Speed between the particles at the local temperature and pressure. "
                 "Compared with Fig. 9(b) of Shen et al. (2015) on the page Validation. The part below the tuyeres is schematic.")

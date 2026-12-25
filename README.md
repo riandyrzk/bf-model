@@ -1470,7 +1470,7 @@ against Muchi (1967), *Mixed* -> *Burden flow and liquid*: A 14.7 -> 14.3 %, D 1
 instead of 18.5-20.8 m. With only a raceway added to the mixed bed the inverted V disappears. Corrected heat data and a calculated coke rate still need *Mixed*; the page switches to it by itself and says so.
 `simulate2d`, the scripts and the pages *Validation*, *Design* and *Details* are unchanged.
 
-**Drawing (view Layers).** Gas lines, raceway and deadman come from the calculation now (before: strokes at random places). The V-shape of the layers is drawn only: 32.5 degrees at the stock line, mean of ore 35 and coke 30
+**Drawing (view Layers).** Gas lines, raceway and deadman come from the calculation now (before: strokes at random places). The lines are streamlines, evenly spaced over the radius at the stock line (chosen by yann): read the amount of gas from the speed, not from their spacing. The V-shape of the layers is drawn only: 32.5 degrees at the stock line, mean of ore 35 and coke 30
 (Yagi et al. 1982, Table 3), flat from 83 % of the height   # ASSUMED. The hearth with deadman, slag and iron below the tuyeres is schematic: the model ends at the tuyeres.
 
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)

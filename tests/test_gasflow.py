@@ -33,6 +33,7 @@ def test_streamlines(flow, mixed):
     for f in (flow, mixed):
         z, q = gf.streamlines(f, 7)
         assert len(z) == len(q) and np.all(np.diff(q, axis=1) > 0) and q.min() > 0 and q.max() < 1       # they never cross
+        assert np.allclose(np.diff(q[0]), 1 / 7, atol=1e-6)                                                # evenly over the radius at the top
     edge = gf.raceway_edge(flow)
     assert np.all(gf.streamlines(flow, 7)[1][-1] > edge)                    # all gas comes out of the raceway
     assert gf.raceway_edge(mixed) is None and gf.deadman_top(mixed) is None
