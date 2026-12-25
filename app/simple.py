@@ -16,6 +16,7 @@ from bfmodel import available_furnaces, load_case, simulate, simulate2d
 from bfmodel.composition import assumed_point, charge_impurities, composition, limestone_for_basicity, modern_data
 from bfmodel.compounds import IRON, compound_balance, measured_check
 from bfmodel.config import deep_merge, display_name
+from bfmodel.energy import IPCC_IRON, energy_and_co2, journal_co2, model2d_co2
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import furnace_balance, heat_balance
 from bfmodel.layers import build_html, charge_layers, payload
@@ -381,7 +382,7 @@ with mid, st.container(border=True, height=760, key="p_mid"):
 
 # ----------------------------------------------------------------------------- 3. results
 with right, st.container(border=True, height=760, key="p_out"):
-    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Metal and slag", "Mass balance", "Heat balance"] + (["Ores"] if three else []))
+    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Metal and slag", "Mass balance", "Heat balance", "Energy and CO2"] + (["Ores"] if three else []))
     paper = load_paper_points(furnace) if is_base else None
     hb, zz = heat_balance(case, kin, f), zones(f)
     carbon = carbon_check(case0, inp, f)
@@ -580,8 +581,40 @@ with right, st.container(border=True, height=760, key="p_out"):
             st.caption("What is left is a result, not an input. It should be positive and a few % of the heat in; a shortage of up to about 5 % is within the accuracy of the data.",
                        help="With the operating data of Muchi (1967) it is slightly negative: his own data leave less heat for losses than his formula for the wall "
                             "loss, Eq. (106), asks for. README, list 3l.")
+    with tabs[7]:
+        en_, en0 = energy_and_co2(case, bal), energy_and_co2(case0, comp0.balance)
+        moved = any(abs(en_[k] - en0[k]) > 1e-6 for k in ("gross", "net", "direct", "total"))
+        cards([(lab, f"{en_[k]:,.{n}f}", u, f"start {en0[k]:,.{n}f}" if moved else "") for lab, k, u, n in (
+            ("CO2 in top gas", "direct", "kg/t", 0), ("CO2 if the CO is burnt too", "total", "kg/t", 0), ("Energy in", "gross", "GJ/t", 1),
+            ("Left in top gas", "top_gas_energy", "GJ/t", 1), ("Net energy use", "net", "GJ/t", 1))])
+        st.caption("Per t of hot metal, blast furnace only. Net energy use = energy in - heating value of the top gas.", help=(
+            "Calculated from the inputs by the element balance (tab Mass balance): all coke, coal and oil charged is counted as used. Coke making, "
+            "sintering, stoves, oxygen making and electricity are not counted. Assumptions: README, list 3m."))
+        if not 0.95 <= carbon["ratio"] / carbon_check(case0, base, f0)["ratio"] <= 1.05:
+            st.warning("Coke, blast and ore do not fit together here (see Overview), so do not compare the net energy or the CO2 in the top gas with the "
+                       "start. More coke with the same blast makes more CO instead of CO2: both numbers then fall although more fuel is used.")
+        c = st.columns(2)
+        t_ = en_["hot_metal"] / 1e3
+        c[0].markdown("**Energy**")
+        c[0].dataframe(pd.DataFrame([{"": k, "GJ/t": f"{v:,.2f}", "GJ/h": f"{v * t_:,.0f}"} for k, v in (
+            *en_["energy"].items(), ("Energy in", en_["gross"]), ("Left in top gas (CO, H2)", -en_["top_gas_energy"]), ("Net energy use", en_["net"]))]),
+            hide_index=True, width="stretch")
+        c[1].markdown("**Where the CO2 comes from**")
+        c[1].dataframe(pd.DataFrame([{"Carbon of": k, "kg CO2/t": f"{v:,.0f}", "t CO2/h": f"{v * t_ / 1e3:,.1f}"} for k, v in (
+            *en_["sources"].items(), ("Total, CO burnt too", en_["total"]))]), hide_index=True, width="stretch")
+        st.markdown("**CO2 against the journal** (kg CO2 per t of hot metal)")
+        ref_ = journal_co2(case0, observed=True)
+        rows_ = [("Journal, measured", ref_), ("Journal, calculated", journal_co2(case0)), ("Element balance, these inputs", en_),
+                 ("2D model, these inputs", model2d_co2(f, en_["hot_metal"]))]
+        gap_ = lambda v, k: "" if v is ref_ else f"{100 * (v[k] / ref_[k] - 1):+.1f} %"     # noqa: E731
+        st.dataframe(pd.DataFrame([{"": n, "CO2 in top gas": f"{v['direct']:,.0f}", "Difference": gap_(v, "direct"), "If the CO is burnt too": f"{v['total']:,.0f}",
+                                    "Difference ": gap_(v, "total"), "Gas use ηCO %": f"{100 * v['eta']:.1f}"} for n, v in rows_]), hide_index=True, width="stretch")
+        st.caption(("The inputs are no longer those of the journal, so the differences also show the effect of your changes. " if inp != base else "") +
+                   f"Journal: Muchi (1967), Table 4. For comparison, the IPCC (2006) default for blast furnace iron is {1000 * IPCC_IRON:,.0f} kg/t.",
+                   help="Measured: the top gas analysis is from the table; the gas flow follows from the nitrogen of the blast. The IPCC value is Table 4.1 of Vol. 3, "
+                        "an average of plants, not of this furnace.")
     if three:
-        with tabs[7]:
+        with tabs[8]:
             used = [k for k in ORES if k in f.meta["ores"]]
             chart(ff.ore_reduction(mean, used, mk, 420), "ores")
             at_ = lambda name, T: 100 * float(np.interp(T + K0, mean["t"], mean[name]))     # noqa: E731

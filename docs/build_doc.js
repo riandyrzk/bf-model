@@ -76,7 +76,7 @@ function figure(file, caption, widthIn = 6.2) {
 const c = [];
 c.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("1D and 2D Blast Furnace Model after Muchi (1967)")] }));
 c.push(P("**Reactions, assumptions and validation**", { alignment: AlignmentType.LEFT }));
-c.push(P("Prepared for yann · Model version: GitHub riandyrzk/bf-model, main branch · updated 24 December 2026"));
+c.push(P("Prepared for yann · Model version: GitHub riandyrzk/bf-model, main branch · updated 25 December 2026"));
 c.push(P("Reference: I. Muchi, “Mathematical Model of Blast Furnace”, ~Transactions ISIJ~ 7 (1967) 223–237. Equation, table and figure numbers in this document refer to that paper unless stated otherwise. Sections 9 to 11 check the model against three later papers of the same school: Yagi & Muchi (1970, two papers) and Yagi, Takeda & Omori (1982)."));
 
 // 1
@@ -456,6 +456,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["9", "Moisture of the charge (optional): typical values from the literature (sinter without a source), evaporation between 50 and 100 °C burden temperature, steam does not react, no feedback to the coke rate (added 25 Dec 2026)", "6.11"],
   ["10", "Balance of each compound: FeO of the ores shown as Fe₃O₄, no iron in the slag, fixed dust (added 25 Dec 2026)", "6.12"],
   ["11", "Corrected heat data (optional): ore number per m³ from volume and size instead of the printed N, FeO of the ore as charged, specific heats of 1970, melting evenly between 1473 and 1673 K (added 25 Dec 2026)", "6.13"],
+  ["12", "Energy and CO₂: furnace only, all CO of the top gas counted as burnt in the total, heating value of the oil from IPCC, all hydrogen as H₂ (added 25 Dec 2026)", "6.14"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -691,6 +692,22 @@ c.push(B("**Not better**: gas utilisation of furnace D is 4.7 points too high (b
 c.push(B("**The heat data alone are not enough** (column heat only): the ore size fitted in 1967 mode had made up for the surplus heat."));
 c.push(B("8 to 15 % of the ore oxygen reaches the hearth as FeO. The balance of the whole furnace charges the heat and the carbon for it."));
 c.push(B("Eq. (106) asks for heat losses of 55 (A) and 60 GJ/h (D), more than the operating data leave. So the balance of furnace A is about 30 GJ/h short below the tuyeres (2 % of the heat of the burnt carbon and blast), and a small negative rest on the page is within the accuracy of the data."));
+
+c.push(H2("6.14 Energy use and CO₂ (page Model, tab Energy and CO2, added 25 Dec 2026)"));
+c.push(P("For the blast furnace only (yann): no coke making, sintering, stove losses, oxygen making or electricity. Per t of hot metal. No result of the models changes."));
+c.push(table(["Item", "Choice", "Reason"], [["Source of the numbers", "element balance of the inputs (Section 6.5, computed mode)", "It counts the coke, coal and oil that are charged. The 2D model burns coke by blast and reactions, not by t/h charged (Section 6.6); its CO₂ stands beside it for comparison"], ["CO₂ in top gas", "the CO₂ that leaves the furnace", "direct result"], ["CO₂ if the CO is burnt too", "carbon in - hot metal - dust, times 44/12", "Carbon balance as in IPCC (2006), Vol. 3, Ch. 4, Eq. (4.9). The CO becomes CO₂ where the gas is burnt, also in the stoves, so their fuel is not counted a second time. **ASSUMED**: all of it is burnt; the carbon of hot metal and dust is not"], ["Energy in", "coke carbon x 32.8 MJ/kg (heat of C → CO₂), coal by its analysis, oil 40.4 MJ/kg, hot blast above 25 °C", "Coal: gross value of the furnace file less the evaporation of its water. Oil: IPCC (2006), Vol. 2, Table 1.2, residual fuel oil, **ASSUMED** for this oil; the journal gives only C and H"], ["Left in top gas", "CO 283.0 and H₂ 241.8 MJ/kmol", "All hydrogen counts as H₂ (Section 6.5), so this is slightly too high. The sensible heat of the gas is not credited"], ["Net energy use", "energy in - left in top gas", "the energy the furnace itself takes up: reduction, carbon of the metal, heat of metal and slag, losses"], ["Measured CO₂ of the journal", "Table 4: gas analysis and hot metal observed; gas flow from the N₂ of the blast", "The observed column is given here without its own gas flow"]], [1800, 3400, 3826]));
+c.push(gap());
+c.push(P("**CO₂ against the journal** [kg/t hot metal] (python scripts/validate_co2.py; difference from the measured value in brackets)"));
+c.push(table(["", "A, in top gas", "A, CO burnt too", "D, in top gas", "D, CO burnt too"], [["Journal, measured", "646", "1475", "716", "1624"], ["Journal, calculated", "667 (+3.2 %)", "1533 (+4.0 %)", "768 (+7.2 %)", "1636 (+0.7 %)"], ["Element balance", "673 (+4.2 %)", "1529 (+3.7 %)", "780 (+8.9 %)", "1648 (+1.4 %)"], ["2D model", "604 (-6.4 %)", "1540 (+4.5 %)", "711 (-0.7 %)", "1737 (+6.9 %)"], ["2D model, corrected heat data", "613 (-5.1 %)", "1577 (+7.0 %)", "755 (+5.4 %)", "1707 (+5.1 %)"]], [2626, 1600, 1600, 1600, 1600]));
+c.push(gap());
+c.push(B("Energy A / D [GJ/t]: in 17.7 / 17.9, left in top gas 6.6 / 6.2, net 11.0 / 11.6."));
+c.push(B("The element balance uses the same charge as the journal, so its agreement tests the arithmetic more than a prediction. The 2D rows are the test of the model."));
+c.push(B("For A the measured charge alone gives 1531 kg/t and the measured gas 1475: the data of the journal differ by 4 % among themselves (D 1629 and 1624)."));
+c.push(B("Independent check: heat of reduction, carbon of metal and dust, limestone, Si, and heat of metal, slag and top gas add up to 95 to 101 % of the net energy (tests/test_energy.py). The rest is heat loss."));
+c.push(B("The IPCC (2006) default for blast furnace iron, 1350 kg/t (Vol. 3, Table 4.1), is an average of plants and is shown only for orientation."));
+c.push(B("**Limit**: the blast sets how much oxygen there is. More coke with the same blast makes more CO instead of CO₂, so CO₂ in the top gas and net energy fall (A, +5 t/h coke: 673 → 560 kg/t, 11.0 → 10.6 GJ/t) while energy in and total CO₂ rise. The tab warns when coke, blast and ore do not fit together; then only energy in and total CO₂ can be compared."));
+c.push(B("With One ore (1967) sinter and pellet have the same analysis, so exchanging them changes nothing here. Use Separate ores for that."));
+c.push(...figure("app_energy_co2.png", "Figure E1. Page Model, tab Energy and CO2, base case (Muchi 1967, furnace A).", 4.8));
 
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
@@ -1063,7 +1080,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (layered_voids); the softening of ore layers in the CZ (cz_softening) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).",
   "**Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
   "**Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.",
-  "**Decide the ten assumptions in Section 6.4.**",
+  "**Decide the twelve assumptions in Section 6.4.**",
   "**Mass balance: full coke-ash and slag analysis, top-gas H₂O** so that the minor elements and H close (needs plant data).",
   "**Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
   "**Hot metal and slag**: composition is in since Dec 23, 2026 (Section 6.8). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.",
@@ -1079,11 +1096,13 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Moisture of the charge** (Section 6.11, Dec 25, 2026). Left: measured moisture of each material by season; crystal water of lump ore; a drying rate per material; coke rate from the heat balance, so that a wet charge costs coke.",
   "**Balance of each compound** (Section 6.12, Dec 25, 2026). Left: measured mineral phases (Fe₃O₄) of the ores, FeO of the slag, amount and analysis of the dust, full ash analyses from the plant; ore and slag analysed for MgO at the same time.",
   "**Corrected heat data** (Section 6.13, Dec 25, 2026). Left: the setting Burden flow and liquid and the 1D model; gas utilisation of furnace D; the gas temperature at the tuyeres from the balance of the hearth instead of 2200 K; coke rate from the heat balance; measured temperatures inside a furnace to test the profiles.",
+  "**Energy and CO₂** (Section 6.14, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant; the coke rate that a blast needs, so that energy follows from the furnace and not from the coke typed in.",
   "**1970 cases and R1 settings:** find out why the 1970 whole-furnace runs fit better with the earlier R1 settings (T^1.78, mean size).",
 ].forEach(t => c.push(B(t)));
 
 // 8 reproduce
 c.push(H1("14. How to reproduce"));
+c.push(B("python scripts/validate_co2.py — CO₂ and energy against Muchi (1967), Table 4 (Section 6.14)"));
 c.push(B("python scripts/validate_heat.py — corrected heat data against those of Muchi (1967) and measured values (Section 6.13)"));
 c.push(B("python scripts/compare_moisture.py — effect of the moisture of the charge (Section 6.11)"));
 c.push(B("python scripts/compare_ores.py — one ore against separate ores, 0 to 60 % pellet (Section 6.10)"));
