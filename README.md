@@ -24,11 +24,12 @@ python scripts/validate_heat.py          # corrected heat data against those of 
 python -m pytest -q tests               # checks
 ```
 
-**The app has three pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
+**The app has four pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
 pellet, coke and limestone, blast with its temperature, added oxygen, PCI and oil, furnace size, radial burden), middle the 2D furnace in the layout of Shen et al. (2015) (solid and
 gas temperature, CO, gas utilisation, reduction; also layers and zones), right the results (key figures, height profiles, mass and heat
 balance). It starts from the *Base case*, with less ore in the centre after Shen et al. (2015) (list 3e), which you change freely. *Ores: Separate ores* gives sinter, lump ore and pellet their own analysis and reduction (list 3i). *Moisture of the charge: Wet* adds free water (list 3j). *Heat data: Corrected* uses corrected heat contents and adds a heat balance of the whole furnace (list 3l). *Coke and blast: Calculated* lets the 2D model find the coke rate (list 3n). *Validation* compares the model with Muchi (1967), Yagi & Muchi (1970), Yagi et al. (1982) and Shen et al. (2015),
-variable by variable, with the error (see below). *Details* has every slider and model option and the
+variable by variable, with the error (see below). *Design* calculates burden, blast, gas, slag and coke rate for a hot metal
+you ask for (list 3r). *Details* has every slider and model option and the
 reaction checks; it has its own inputs.
 
 Names: the simulator shows `display_name` from the furnace file (*Base case* = `furnace_A.yaml`). The names Furnace A and
@@ -73,7 +74,7 @@ bfmodel/model2d.py       2D axisymmetric (r, z) model: Ergun gas flow, species m
 bfmodel/plot2d.py        maps and profiles of a 2D result (matplotlib)
 bfmodel/validation.py    comparison with points read from Figs. 6 and 7
 validation/*.csv         those points, and the paper's Table 4/6 values
-app/streamlit_app.py     interactive app: menu with the three pages below
+app/streamlit_app.py     interactive app: menu with the four pages
 app/simple.py            page Model: inputs, 2D furnace and results on one screen; app/furnacefig.py its figures
 app/validation.py        page Validation: model against the journals, error per variable (data/validation.yaml, data/yagi1970.yaml, data/yagi1970b.yaml, data/yagi1982.yaml)
 app/details.py           page Details: all sliders and options (app/tab2d.py: the 2D tab)
@@ -94,6 +95,9 @@ bfmodel/production.py    elements, blast that really enters, use of heat and car
 scripts/validate_production.py  the same for the furnaces of Muchi (1967), effect of measurement errors
 bfmodel/cokefactors.py   effect of one factor at a time on the calculated coke rate; data/coke_factors.yaml rules of thumb
 scripts/compare_coke_factors.py  the same for furnaces A and D, CSV
+bfmodel/design.py        burden, flux, blast, gas, slag and coke rate for a given hot metal; data/design.yaml start values
+app/design.py            page Design
+scripts/validate_design.py  design against the measured furnaces A and D, CSV
 scripts/validate_coke_rate.py  calculated against measured coke rate, effect of the inputs
 bfmodel/enthalpy.py      corrected heat contents of gas, burden, metal and slag
 bfmodel/raceway.py       tuyere zone: hot blast, oxygen, coal -> flame temperature and gas
@@ -846,6 +850,42 @@ Rules of thumb (`data/coke_factors.yaml`): S. K. Sarna, IspatGuru, "Factors affe
 
 ![Tab Coke rate](docs/figures/app_coke_factors.png)
 
+**3r. Design for a given hot metal (`bfmodel/design.py`, page Design, Dec 25, 2026)**
+
+The page Model goes from the charge to the hot metal. The page Design goes the other way, as in the design column of the USTB lecture table (basis 1 t of hot metal): hot metal, materials, blast and slag CaO/SiO2 are given, the amounts are calculated. Only element and heat balances, no 2D model, so a result takes about 0.1 s. The other pages are unchanged.
+
+| Calculated | From | Assumption |
+|---|---|---|
+| Ore | iron of the hot metal, the slag (FeO) and the dust | the shares of sinter, lump ore and pellet are given |
+| Limestone | slag CaO/SiO2 | none if the ores are already more basic; the page says so |
+| Blast | carbon burnt at the tuyeres = coke + coal + oil - hot metal - dust - direct reduction of FeO, Si, Mn and P | all carbon that is left burns to CO at the tuyeres |
+| Slag and top gas | what remains of the elements | hydrogen use is given, 30 % at the start (Yagi & Muchi 1970 use 20, 30 and 42 %) **ASSUMED** |
+| Coke rate | heat balance (list 3p): the coke rate that leaves exactly the given heat losses | start values: losses 400 MJ/t, top gas 200 C, hot metal 1500 C **ASSUMED** |
+| Check of r_d | the gas made below 950 C must be enough for the indirect reduction of FeO (Rist's limit): FeO/Fe equilibrium of `data/kinetics.yaml`, 29.5 % | 950 C, and hydrogen counted as CO **ASSUMED** |
+
+r_d is the share of the iron whose last oxygen goes to carbon, hearth included (as list 3o), 45 % at the start (typical value of Processes 13 (2025) 1702; that text does not say if it counts iron or oxygen). With *Coke rate: Typed in* the heat that is left shows if coke rate and r_d fit. Manganese: half goes to the hot metal, phosphorus: all of it (as for the modern furnace of the page Model). Start values: `data/design.yaml`; they are typical values from different sources, not one real furnace.
+
+**Result against the measured furnaces of Muchi (1967)** (`python scripts/validate_design.py`, results/design.csv). Nothing is fitted: r_d 45 % and hydrogen use 30 % as above, heat losses from Eq. (106), analyses and temperatures of the journal:
+
+| Per t of hot metal | A calculated | A measured | D calculated | D measured |
+|---|---|---|---|---|
+| Coke rate (kg) | 433 (-7 %) | 467 | 579 (+4 %) | 556 |
+| Dry blast (Nm3) | 1160 (-4 %) | 1212 | 1416 (+4 %) | 1364 |
+| Ore (kg) | 1602 (-0.1 %) | 1604 | 1628 (+1 %) | 1612 |
+| Limestone (kg) | 64 (-18 %) | 77 | 158 (+55 %) | 102 |
+| Slag (kg) | 318 (+11 %) | 286 | 435 (+27 %) | 344 |
+
+- **Good**: coke rate and blast within 7 %. The measured coke rate needs r_d 52 % in A and 41 % in D; both are plausible.
+- **r_d decides most**: 5 points more or less change the coke rate by 25 kg/t (A) and 28 kg/t (D). Heat losses + 100 MJ/t cost 9 to 11 kg/t, top gas + 50 C 12 to 16 kg/t, hydrogen use 20 to 42 % under 4 kg/t.
+- **Weak: slag and limestone of furnace D**. The slag of the design holds all SiO2 that is charged, and the limestone follows it. The journal's own analyses do not close for SiO2 in D (list 3k), so the measured slag is smaller.
+- 150 instead of 100 kg/t of coal saves about 0.9 kg coke per kg coal.
+- Hot metal Si and S are given, not calculated: the page does not check if this slag can remove the sulphur.
+- Manganese ore, silica and scrap are not part of the design. For the comparison they are mixed into the ore, the scrap (1 % of the iron in A) as Fe2O3.
+
+![Page Design](docs/figures/app_design.png)
+
+![Tab Coke rate and r_d](docs/figures/app_design_rd.png)
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -895,6 +935,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 14 | Iron reduced directly (display only): carbon takes oxygen only from FeO; FeO left at the tuyeres is reduced completely by carbon in the hearth | list 3o |
 | 15 | Production figures (display only): no nitrogen blown in besides the blast, FeO in slag 0 until typed in, definitions of heat and carbon use without a journal | list 3p |
 | 16 | Factors on the coke rate (display only): how each factor is changed, Si raised with everything else the same, rules of thumb from a web article | list 3q |
+| 17 | Page Design: start values from different sources (r_d 45 %, hydrogen use 30 %, heat losses 400 MJ/t), gas limit at 950 C with hydrogen counted as CO | list 3r |
 
 Approved by yann on Dec 25, 2026: ore share across the radius of Shen et al. (2015) as start setting of the page *Model* (list 3e).
 
@@ -1399,7 +1440,7 @@ The single list of what is still to be done; keep it current together with the a
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the sixteen assumptions in list 6.**
+9. **Decide the seventeen assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.
@@ -1420,8 +1461,9 @@ The single list of what is still to be done; keep it current together with the a
 26. **Energy and CO2** (list 3m, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant.
 27. **Calculated coke rate** (list 3n, Dec 25, 2026). Left: why hydrogen (oil, coal) saves too much coke and the hot blast too little; cracking heat of oil; heat losses and coke rate of a plant; blast given and ore calculated; the setting Burden flow and liquid.
 28. **Iron reduced directly** (list 3o, Dec 25, 2026). Left: measured share of a furnace from its own gas and heat data; basis (iron or oxygen) of the literature values.
-29. **Production figures** (list 3p, Dec 25, 2026). Left: gas analysis, blower blast, FeO in slag and dust of a plant; a journal for the two coefficients; why the 2D model uses so little hydrogen; design of a furnace for a given hot metal.
+29. **Production figures** (list 3p, Dec 25, 2026). Left: gas analysis, blower blast, FeO in slag and dust of a plant; a journal for the two coefficients; why the 2D model uses so little hydrogen.
 30. **Factors on the coke rate** (list 3q, Dec 25, 2026). Left: hot blast, coal and raw limestone against plant data; effect of top pressure; journal values instead of rules of thumb.
+31. **Design for a given hot metal** (list 3r, Dec 25, 2026). Left: values of a real plant for r_d, heat losses and hydrogen use; check of the sulphur; furnace size from the output; passing the design on to the 2D model.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 

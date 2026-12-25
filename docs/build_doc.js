@@ -461,6 +461,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["14", "Iron reduced directly (display only): carbon takes oxygen only from FeO; FeO left at the tuyeres is reduced completely by carbon in the hearth (added 25 Dec 2026)", "6.16"],
   ["15", "Production figures (display only): no nitrogen blown in besides the blast, FeO in slag 0 until typed in, definitions of heat and carbon use without a journal (added 25 Dec 2026)", "6.17"],
   ["16", "Factors on the coke rate (display only): how each factor is changed, Si raised with everything else the same, rules of thumb from a web article (added 25 Dec 2026)", "6.18"],
+  ["17", "Page Design: start values from different sources (r_d 45 %, hydrogen use 30 %, heat losses 400 MJ/t), gas limit at 950 °C with hydrogen counted as CO (added 25 Dec 2026)", "6.19"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -778,6 +779,22 @@ c.push(B("**Top pressure has no effect**, because the reaction rates of 1967 are
 c.push(B("**Direct reduction** is a result of the model, not an input: 10 % more of the iron costs 57 (A) to 66 kg/t (D), Section 6.16."));
 c.push(B("The factors do not simply add up: each was changed alone."));
 c.push(...figure("app_coke_factors.png", "Figure N1. Page Model, tab Coke rate, base case (Muchi 1967, furnace A).", 4.8));
+c.push(H2("6.19 Design for a given hot metal (page Design, added 25 Dec 2026)"));
+c.push(P("The page Model goes from the charge to the hot metal. The page Design goes the other way, as in the design column of the USTB lecture table (basis 1 t of hot metal): hot metal, materials, blast and slag CaO/SiO₂ are given, the amounts are calculated. Only element and heat balances, no 2D model, so a result takes about 0.1 s. The other pages are unchanged."));
+c.push(table(["Calculated", "From", "Assumption"], [["Ore", "iron of the hot metal, the slag (FeO) and the dust", "the shares of sinter, lump ore and pellet are given"], ["Limestone", "slag CaO/SiO₂", "none if the ores are already more basic; the page says so"], ["Blast", "carbon burnt at the tuyeres = coke + coal + oil - hot metal - dust - direct reduction of FeO, Si, Mn and P", "all carbon that is left burns to CO at the tuyeres"], ["Slag and top gas", "what remains of the elements", "hydrogen use is given, 30 % at the start (Yagi & Muchi 1970 use 20, 30 and 42 %) **ASSUMED**"], ["Coke rate", "heat balance (Section 6.17): the coke rate that leaves exactly the given heat losses", "start values: losses 400 MJ/t, top gas 200 °C, hot metal 1500 °C **ASSUMED**"], ["Check of r_d", "the gas made below 950 °C must be enough for the indirect reduction of FeO (Rist's limit): FeO/Fe equilibrium of data/kinetics.yaml, 29.5 %", "950 °C, and hydrogen counted as CO **ASSUMED**"]], [1700, 3900, 3426]));
+c.push(gap());
+c.push(P("r_d is the share of the iron whose last oxygen goes to carbon, hearth included (as Section 6.16), 45 % at the start (typical value of Processes 13 (2025) 1702; that text does not say if it counts iron or oxygen). With Coke rate: Typed in the heat that is left shows if coke rate and r_d fit. Manganese: half goes to the hot metal, phosphorus: all of it (as for the modern furnace). Start values: data/design.yaml; they are typical values from different sources, not one real furnace."));
+c.push(P("**Result against the measured furnaces of Muchi (1967)** (python scripts/validate_design.py, results/design.csv). Nothing is fitted: r_d 45 % and hydrogen use 30 % as above, heat losses from Eq. (106), analyses and temperatures of the journal:"));
+c.push(table(["Per t of hot metal", "A calculated", "A measured", "D calculated", "D measured"], [["Coke rate (kg)", "433 (-7 %)", "467", "579 (+4 %)", "556"], ["Dry blast (Nm³)", "1160 (-4 %)", "1212", "1416 (+4 %)", "1364"], ["Ore (kg)", "1602 (-0.1 %)", "1604", "1628 (+1 %)", "1612"], ["Limestone (kg)", "64 (-18 %)", "77", "158 (+55 %)", "102"], ["Slag (kg)", "318 (+11 %)", "286", "435 (+27 %)", "344"]], [2226, 1700, 1700, 1700, 1700]));
+c.push(gap());
+c.push(B("**Good**: coke rate and blast within 7 %. The measured coke rate needs r_d 52 % in A and 41 % in D; both are plausible."));
+c.push(B("**r_d decides most**: 5 points more or less change the coke rate by 25 kg/t (A) and 28 kg/t (D). Heat losses + 100 MJ/t cost 9 to 11 kg/t, top gas + 50 °C 12 to 16 kg/t, hydrogen use 20 to 42 % under 4 kg/t."));
+c.push(B("**Weak: slag and limestone of furnace D**. The slag of the design holds all SiO₂ that is charged, and the limestone follows it. The journal's own analyses do not close for SiO₂ in D (Section 6.12), so the measured slag is smaller."));
+c.push(B("150 instead of 100 kg/t of coal saves about 0.9 kg coke per kg coal."));
+c.push(B("Hot metal Si and S are given, not calculated: the page does not check if this slag can remove the sulphur."));
+c.push(B("Manganese ore, silica and scrap are not part of the design. For the comparison they are mixed into the ore, the scrap (1 % of the iron in A) as Fe₂O₃."));
+c.push(...figure("app_design.png", "Figure O1. Page Design with its start values.", 6.2));
+c.push(...figure("app_design_rd.png", "Figure O2. Page Design, tab Coke rate and r_d.", 4.8));
 
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
@@ -1169,8 +1186,9 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Energy and CO₂** (Section 6.14, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant.",
   "**Calculated coke rate** (Section 6.15, Dec 25, 2026). Left: why hydrogen (oil, coal) saves too much coke and the hot blast too little; cracking heat of oil; heat losses and coke rate of a plant; blast given and ore calculated; the setting Burden flow and liquid.",
   "**Iron reduced directly** (Section 6.16, Dec 25, 2026). Left: measured share of a furnace from its own gas and heat data; basis (iron or oxygen) of the literature values.",
-  "**Production figures** (Section 6.17, Dec 25, 2026). Left: gas analysis, blower blast, FeO in slag and dust of a plant; a journal for the two coefficients; why the 2D model uses so little hydrogen; design of a furnace for a given hot metal.",
+  "**Production figures** (Section 6.17, Dec 25, 2026). Left: gas analysis, blower blast, FeO in slag and dust of a plant; a journal for the two coefficients; why the 2D model uses so little hydrogen.",
   "**Factors on the coke rate** (Section 6.18, Dec 25, 2026). Left: hot blast, coal and raw limestone against plant data; effect of top pressure; journal values instead of rules of thumb.",
+  "**Design for a given hot metal** (Section 6.19, Dec 25, 2026). Left: values of a real plant for r_d, heat losses and hydrogen use; check of the sulphur; furnace size from the output; passing the design on to the 2D model.",
   "**1970 cases and R1 settings:** find out why the 1970 whole-furnace runs fit better with the earlier R1 settings (T^1.78, mean size).",
 ].forEach(t => c.push(B(t)));
 
@@ -1178,6 +1196,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
 c.push(H1("14. How to reproduce"));
 c.push(B("python scripts/validate_co2.py — CO₂ and energy against Muchi (1967), Table 4 (Section 6.14)"));
 c.push(B("python scripts/validate_coke_rate.py — calculated against measured coke rate, effect of the inputs (Section 6.15)"));
+c.push(B("python scripts/validate_design.py — design against the measured furnaces A and D (Section 6.19)"));
 c.push(B("python scripts/compare_coke_factors.py — effect of one factor at a time on the coke rate (Section 6.18)"));
 c.push(B("python scripts/validate_production.py — production figures with the measured top gas, effect of measurement errors (Section 6.17)"));
 c.push(B("python scripts/validate_direct_reduction.py — share of iron reduced directly, heat need and coke rate (Section 6.16)"));
