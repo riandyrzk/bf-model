@@ -25,7 +25,15 @@ from .raceway import VM, reference_eta, tuyere_gas_temperature
 
 ORES = ("sinter", "lump_ore", "pellet")
 PELLET_BULK = 2.0       # t/m3 bed: Muchi (1967) Table 1, furnace A (0.20 t / 0.10 m3); used if the file has no pellet
+# Start values of the simulator (page Model): ore share at the centre, half radius and wall, relative to the mean. The straight line from 0.4 to 0.8
+# of Shen et al., Metall. Mater. Trans. B 46 (2015) 432, Fig. 4, divided by its mean over the section, 0.667.   # ASSUMED for any other furnace
+START_ORE_SHARE = (0.6, 0.9, 1.2)
 MIN_LIMESTONE = 1e-3    # share of the file's limestone kept as a floor (the models divide by its concentration)
+
+
+def ore_profile(rel=START_ORE_SHARE) -> dict:
+    """2D settings for a relative ore share at the centre, half radius and wall; empty for an even burden."""
+    return {"ore_profile": {"r": [0.0, 0.5, 1.0], "rel": list(rel)}} if len(set(rel)) > 1 else {}
 
 
 def default_inputs(case: dict) -> dict:

@@ -476,8 +476,9 @@ c.push(table(["#", "Assumption", "Why"], [
 ], [600, 5400, 3026]));
 
 c.push(H2("6.6 Inputs in t/h on the page Model and heat balance"));
-c.push(P("bfmodel/operating.py turns the plant inputs into model parameters by scaling the furnace file; bfmodel/heatbalance.py gives the heat balance of a 2D result. With the file's own inputs nothing is scaled."));
+c.push(P("bfmodel/operating.py turns the plant inputs into model parameters by scaling the furnace file; bfmodel/heatbalance.py gives the heat balance of a 2D result. With the file's own inputs nothing is scaled; the only difference from the 2D case of Section 6.3 is the ore share across the radius (first row, start setting since 25 Dec 2026, chosen by yann)."));
 c.push(table(["Item", "Value", "Reason"], [
+  ["Ore share across the radius, start setting", "0.6 / 0.9 / 1.2 of the mean at the centre, half radius and wall; 1 / 1 / 1 with Sloping layers, where the layer angles set it", "ASSUMED for this furnace: straight line of Shen et al. (2015), Fig. 4 (ore 40% of the bed at the centre, 80% at the wall). Only the shape is used, the total ore stays that of Muchi (1967), who gives no distribution"],
   ["Bed volume flow Fs, bulk density, cH0, cL0, FmH, coke share", "paper's value x (new inputs / file's inputs), volumes from the t and m³ per charge of Table 1", "Tables 1 and 3 give slightly different totals (A 269 against Fs 271.7 m³/h); scaling keeps the validated point exact"],
   ["Pellet bulk density, setting One ore (1967)", "2.0 t/m³ (Table 1, A: 0.20 t / 0.10 m³), also for D", "D charges no pellet. From a very small amount: replace with plant data"],
   ["Sinter, lump ore and pellet, setting One ore (1967) (start setting)", "same analysis and same mean particle size; a new mix changes only the bed volume", "One ore analysis in Table 5. The setting Separate ores calculates each ore by itself: Section 6.10"],
@@ -491,6 +492,7 @@ c.push(table(["Item", "Value", "Reason"], [
   ["Heat balance", "stock line to tuyere level, above 298 K, the model's own Cs, C, heats of reaction and wall loss; closes within 0.3%", "Combustion, hearth and heat of fusion are outside the model"],
 ], [2300, 3700, 3026]));
 c.push(gap());
+c.push(P("Effect of the ore share across the radius on B.F. (A), even burden → start setting: the cohesive zone starts at 22.4 → 18.5 m on the axis and 23.4 → 23.7 m at the wall, so it gets the inverted V of Shen et al. (2015) instead of lying flat. Mean error of the gas temperature against Fig. 6: 28 → 30 K; top gas 343 → 344 °C (measured 209 °C); ore reduced at the tuyeres 94.7 → 92.3%. For B.F. (D), which is not on the page Model, the gas temperature error rises from 26 to 42 K. With gas entering only near the wall most of the V goes away again. The pages Validation and Details, the scripts and the results of the options in Sections 6.7 and 6.10 to 6.13 keep the even burden."));
 c.push(...figure("app_model_page.png", "App page Model: inputs, 2D furnace and results on one screen.", 6.3));
 c.push(H2("6.7 Tuyere zone: hot blast, added oxygen, coal and oil (page Model only)"));
 c.push(P("bfmodel/raceway.py uses Eqs. 91–92 of the paper: blast, moisture, oil, coal and coke burn to CO, H₂ and N₂ in a closed zone, which gives the flame temperature T_t; the mean gas temperature at tuyere level is T_m = (1 − η)T_t + η·t_c. The 1D and 2D models start from T_m. Validation runs do not use this and keep 2200 K."));

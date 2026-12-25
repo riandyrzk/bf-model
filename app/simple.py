@@ -19,7 +19,7 @@ from bfmodel.config import deep_merge, display_name
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.heatbalance import furnace_balance, heat_balance
 from bfmodel.layers import build_html, charge_layers, payload
-from bfmodel.operating import ORES, carbon_check, corrected_overrides, default_inputs, model_overrides
+from bfmodel.operating import ORES, START_ORE_SHARE, carbon_check, corrected_overrides, default_inputs, model_overrides, ore_profile
 from bfmodel.massbalance import oxide_elements
 from bfmodel.moisture import moisture_data, water_of
 from bfmodel.ores import ore_data, rate_factor, separate
@@ -227,9 +227,14 @@ with left, st.container(border=True, height=760, key="p_in"):
                                           ("Lb", "Belly height"), ("D1", "Hearth diameter"), ("Lbosh", "Bosh height")]):
                 geo[k] = num(c[i % 2], k, lab, geo0[k], 0.5, 40, 0.1, "%.2f")
     with st.expander("Across the radius"):
-        st.caption("Ore share relative to the average. The total ore stays the same.")
+        sloping = st.session_state.get(pre + "bed") == BEDS[1]               # the layer angles then set the ore share themselves
+        st.caption("Ore share relative to the average. The total ore stays the same." + (
+            " On top of what the layer angles below give." if sloping else ""), help=(
+            "Start values: less ore in the centre, after Shen et al., Metall. Mater. Trans. B 46 (2015) 432, Fig. 4 (ore 40 % of the bed in the centre, "
+            "80 % at the wall). Assumed for this furnace: Muchi (1967) gives no distribution. 1, 1, 1 is his even burden. With *Sloping layers* "
+            "the start is 1, 1, 1, because the layer angles already put less ore in the centre."))
         c = st.columns(3)
-        rel = [num(c[i], f"rel{i}", lab, 1.0, 0.2, 1.5, 0.1)
+        rel = [num(c[i], f"rel{i}" + ("_s" if sloping else ""), lab, 1.0 if sloping else START_ORE_SHARE[i], 0.2, 1.5, 0.1)
                for i, lab in enumerate(["Centre", "Middle", "Wall"])]
         rk = pre + "race"
         st.session_state.setdefault(rk, False)
@@ -258,15 +263,14 @@ with left, st.container(border=True, height=760, key="p_in"):
                       for i, (k, lab, v) in enumerate([("ore", "Ore", 35.0), ("coke", "Coke", 30.0)])}
 
 # ----------------------------------------------------------------------------- model
-settings = {}
+start = ore_profile()
+settings = ore_profile(rel)
 if true_heat and flowing:
     true_heat = False
     with left:
         st.warning("Corrected heat data do not work with *Burden flow and liquid* yet: this run uses the data of 1967.")
 if true_heat:
     settings["heat_data"] = "corrected"
-if len(set(rel)) > 1:
-    settings["ore_profile"] = {"r": [0.0, 0.5, 1.0], "rel": rel}
 if race:
     settings["raceway_depth"] = 1.35
 if layered:
@@ -303,12 +307,12 @@ try:
         settings.update(gas_flow="explicit", dz=0.1, layer_stack=dict(pair_height=round(ch["h_ore"] + ch["h_coke"], 4)))
     if flowing:
         settings = burden_flow_settings(settings)
-    is_base = not over and not settings
+    is_base = not over and settings == start
     if shen:
         over = deep_merge(over, eq_over)
     over_s, set_s = json.dumps(over, sort_keys=True), json.dumps(settings, sort_keys=True)
     with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
-        f0 = solve(furnace, "{}", "{}")
+        f0 = solve(furnace, "{}", json.dumps(start, sort_keys=True))
         f = f0 if is_base else solve(furnace, over_s, set_s, json.dumps(kin_over), _start=f0)
     if not all(math.isfinite(v) for v in f.meta["top_gas"].values()):
         raise ValueError("the calculation did not find a stable furnace state")
@@ -387,7 +391,7 @@ with right, st.container(border=True, height=760, key="p_out"):
         c = st.columns(2)
         one = c[0].checkbox("1D model", key=f"cmp1_{key}", help="Dashed: the 1D model with the same inputs.")
         pts = c[1].checkbox("Points from the paper", key=f"cmpp_{key}", disabled=not paper,
-                            help="Muchi (1967). Only with the furnace file's own inputs.")
+                            help="Muchi (1967), calculated for an even burden. Only with the start values of this page.")
         prof = None
         if one:
             try:
@@ -450,7 +454,7 @@ with right, st.container(border=True, height=760, key="p_out"):
         st.caption("The graph follows the view chosen in the middle. Hot metal, slag and basicity come from the element "
                    "balance of the inputs; the other values from the 2D model. Flame temperature and gas at the tuyeres: heat balance of the "
                    "burning zone. Ore reduced: at tuyere level. Wall loss: % of the heat input." +
-                   (" \"start\" is the value with the furnace file's inputs." if ref else ""))
+                   (" \"start\" is the value with the start values of this page." if ref else ""))
     with tabs[1]:
         o, p = compare("t")
         chart(ff.profile("temperature", mean, mk, o, p, 420), "t")
