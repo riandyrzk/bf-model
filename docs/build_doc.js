@@ -453,10 +453,11 @@ c.push(table(["#", "Assumption", "Section"], [
   ["6", "Tuyere zone: fixed coke temperature and η, corrected Eq. 91, borrowed coal analysis, complete burnout (added 23 Dec 2026)", "6.7"],
   ["7", "Hot metal and slag: temperature follows the tuyere gas, Mn share constant, all P to the metal, all S from the coke, borrowed ash analyses; the optional modern data set; Si from the coke and coal ash at the flame temperature; S from equilibrium with carbon, 73% reached (added 23 Dec 2026)", "6.8"],
   ["8", "Separate ores (optional): analyses, RI, porosity and size from different literature samples; one factor on k₁ and k₅ from the RI; same melting point and void for all ores (added 24 Dec 2026)", "6.10"],
-  ["9", "Moisture of the charge (optional): typical values from the literature (sinter without a source), evaporation between 50 and 100 °C burden temperature, steam does not react, no feedback to the coke rate (added 25 Dec 2026)", "6.11"],
+  ["9", "Moisture of the charge (optional): typical values from the literature (sinter without a source), evaporation between 50 and 100 °C burden temperature, steam does not react; coke for it only with a calculated coke rate, Section 6.15 (added 25 Dec 2026)", "6.11"],
   ["10", "Balance of each compound: FeO of the ores shown as Fe₃O₄, no iron in the slag, fixed dust (added 25 Dec 2026)", "6.12"],
   ["11", "Corrected heat data (optional): ore number per m³ from volume and size instead of the printed N, FeO of the ore as charged, specific heats of 1970, melting evenly between 1473 and 1673 K (added 25 Dec 2026)", "6.13"],
   ["12", "Energy and CO₂: furnace only, all CO of the top gas counted as burnt in the total, heating value of the oil from IPCC, all hydrogen as H₂ (added 25 Dec 2026)", "6.14"],
+  ["13", "Calculated coke rate (optional): heat losses from Eq. (106) of Muchi (1967), ore given, coke and blast calculated, no cracking heat of oil (added 25 Dec 2026)", "6.15"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -653,7 +654,7 @@ c.push(B("The effect stays in the top 5 m. The top gas gets about 50 °C colder;
 c.push(B("Share of each material in the 53 °C (charge at 178 °C): lump ore 32, coke 16, sinter 4, limestone and pellet together 0.2 °C (furnace A charges almost no pellet)."));
 c.push(B("A charge at 25 instead of 178 °C cools the top gas by another 91 °C. The 178 °C of the journal cannot be a wet charge, so set the charge temperature too."));
 c.push(B("**Check with a plant**: Tata Steel saw about 0.7 °C colder top gas per kg of coke moisture per t hot metal (Rustagi et al., Impact of transition from dry to wet quenching; no journal named). The model gives 0.9 °C. Furnace and gas volume differ, so only the size of the effect is confirmed."));
-c.push(B("The same plant raised the coke rate to keep the top gas warm. The model does not do this by itself, so **the calculated carbon does not show the cost of moisture**."));
+c.push(B("The same plant raised the coke rate to keep the top gas warm. The model does not do this by itself, so **the calculated carbon does not show the cost of moisture**. The calculated coke rate (Section 6.15) includes the heat of the water, but does not hold the top gas at a temperature."));
 c.push(B("Below about 100 °C top gas the page warns: plants keep it above 100-150 °C (Rustagi et al.)."));
 
 c.push(H2("6.12 Balance of each compound, in and out (page Model, tab Mass balance, added 25 Dec 2026)"));
@@ -708,6 +709,26 @@ c.push(B("The IPCC (2006) default for blast furnace iron, 1350 kg/t (Vol. 3, Tab
 c.push(B("**Limit**: the blast sets how much oxygen there is. More coke with the same blast makes more CO instead of CO₂, so CO₂ in the top gas and net energy fall (A, +5 t/h coke: 673 → 560 kg/t, 11.0 → 10.6 GJ/t) while energy in and total CO₂ rise. The tab warns when coke, blast and ore do not fit together; then only energy in and total CO₂ can be compared."));
 c.push(B("With One ore (1967) sinter and pellet have the same analysis, so exchanging them changes nothing here. Use Separate ores for that."));
 c.push(...figure("app_energy_co2.png", "Figure E1. Page Model, tab Energy and CO2, base case (Muchi 1967, furnace A).", 4.8));
+
+c.push(H2("6.15 Coke rate from the 2D model (page Model, setting Coke and blast: Calculated, added 25 Dec 2026)"));
+c.push(P("Optional; the start setting keeps the coke and blast that are typed in, and all earlier results stay as they were. Before, the 2D model burnt coke by blast and reactions, whatever t/h was typed in, so carbon and heat balance were not tied to each other. Now the ore, limestone, coal, oil and the condition of the blast are given, and the 2D model is run again with other coke and blast until **both** balances close:"));
+c.push(B("Carbon: coke + fuel - hot metal - dust = carbon burnt by the blast + carbon used by the reactions of the 2D run + carbon for the FeO left at the tuyeres + carbon for Si, Mn and P."));
+c.push(B("Heat: the balance of the whole furnace (Section 6.13) leaves exactly the given heat losses."));
+c.push(table(["Item", "Choice", "Reason"], [["Unknowns", "coke [t/h] and dry blast [Nm³/min]; the ore stays", "Two balances give two unknowns. The coke rate is per t of hot metal, and the ore sets the hot metal. The coke and blast typed in are not used, not even as a first guess"], ["Heat losses, wall and hearth", "input; start value Eq. (106) of Muchi (1967): A 55, D 60 GJ/h", "**ASSUMED** for any other furnace: replace with cooling water data. 10 GJ/h more costs 5 kg/t"], ["Heat data", "always Corrected (Section 6.13)", "With the data of 1967 the tuyere gas brings about 19 % too much heat, so the furnace would seem to need too little coke"], ["Water of the charge", "its evaporation is in the heat balance (Section 6.11)", "The coke for a wet charge is therefore included"], ["Not included", "cracking heat of oil, heat of slag formation, burnout of coal below 100 %", "no data in the journal"], ["Search", "Newton steps, Jacobian corrected after every run (Broyden), each run starts from the one before; ends when both balances are within 0.05 %", "3 to 5 runs, about 30 s. A run from the beginning with the result gives the same balances (tests/test_cokerate.py), so the way there does not matter: about 0.3 kg/t"], ["Not with", "Burden flow and liquid, 1D model, pages Validation and Details", "as Section 6.13"]], [2000, 3500, 3526]));
+c.push(gap());
+c.push(P("**Against the measured coke rate** (python scripts/validate_coke_rate.py, results/coke_rate.csv). Nothing is fitted."));
+c.push(table(["", "A coke [kg/t]", "A blast [Nm³/t]", "D coke [kg/t]", "D blast [Nm³/t]"], [["Measured, Muchi (1967)", "467", "1212", "556", "1364"], ["Calculated, even burden, losses Eq. (106)", "**500 (+7.0 %)**", "1317 (+8.7 %)", "**595 (+7.0 %)**", "1437 (+5.4 %)"], ["Calculated, even burden, losses that the operating data leave (A 11, D 44 GJ/h)", "488 (+4.5 %)", "1234 (+1.8 %)", "590 (+6.1 %)", "1404 (+2.9 %)"], ["Calculated, ore share of the page Model, Eq. (106)", "515 (+10.2 %)", "1350 (+11.4 %)", "607 (+9.1 %)", "1464 (+7.3 %)"]], [3426, 1400, 1400, 1400, 1400]));
+c.push(gap());
+c.push(P("**Effect of the inputs**, furnace A, ore share of the page Model:"));
+c.push(table(["Change", "Coke, model", "Literature"], [["Hot blast + 100 K", "-5.6 kg/t (-1.1 %)", "-2.8 % (Kornilov et al., J. Chem. Technol. Metall. 61 (2026) 887)"], ["Blast moisture + 10 g/Nm³", "+4.4 kg/t", "no value found that we could check"], ["Heat losses + 10 GJ/h (2.8 MW)", "+5.1 kg/t (+1.0 %)", "+0.6 % (same paper, 0.21 % per MW; another furnace size)"], ["Oil 52 kg/t instead of none", "1.73 kg coke per kg oil", "1.17 (Geerdes, cited by Suopajärvi et al., Resources 2 (2013) 58)"], ["Coal 103 kg/t instead of nothing", "1.31 kg coke per kg coal", "below 1.0 (Ariyama, cited in the same paper)"], ["Typical moisture of the charge, 56 kg water/t", "+1.0 kg/t, top gas 288 → 232 °C", "no value found that we could check"]], [2000, 3500, 3526]));
+c.push(gap());
+c.push(B("**Good**: the level is 7 % too high in both furnaces, and the difference between them (D needs 19 % more than A) is met."));
+c.push(B("**Weak: oil and coal replace too much coke.** Without them the gas holds less hydrogen, and the gas use in the model falls from 43 to 38 %. The model seems to overrate how much hydrogen helps the reduction; the missing cracking heat of oil adds a little. Do not use the calculated coke rate to judge how much PCI pays."));
+c.push(B("**Weak: the hot blast saves too little.** A hotter blast needs less blast, so less gas is left to reduce the ore, and that takes back much of the gain in the model."));
+c.push(B("**A wet charge costs hardly any coke**, because the water evaporates at the top with heat that the top gas would carry away anyway. That holds while the top gas stays hot enough (it was 288 °C); the calculation does not include the higher heat need of a furnace that dries too slowly."));
+c.push(B("With the equations of Shen et al. (2015) furnace A comes to 469 kg/t, with sloping layers to 569: the choice of equations matters more than any of the inputs above. The close agreement of the first is not a proof; it was not tested on furnace D."));
+c.push(B("Coke and CO₂ of the element balance and of the 2D model now belong to the same furnace state (total CO₂ within 3 %)."));
+c.push(...figure("app_coke_rate.png", "Figure K1. Page Model with calculated coke and blast, base case (Muchi 1967, furnace A).", 6.3));
 
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
@@ -1080,7 +1101,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (layered_voids); the softening of ore layers in the CZ (cz_softening) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).",
   "**Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).",
   "**Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.",
-  "**Decide the twelve assumptions in Section 6.4.**",
+  "**Decide the thirteen assumptions in Section 6.4.**",
   "**Mass balance: full coke-ash and slag analysis, top-gas H₂O** so that the minor elements and H close (needs plant data).",
   "**Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.",
   "**Hot metal and slag**: composition is in since Dec 23, 2026 (Section 6.8). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.",
@@ -1093,16 +1114,18 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Layered gas flow of Yagi et al. (1982) in the simulator**: joined to the reactions of Muchi (1967) on Dec 23, 2026, as an option. The pressure drop was corrected on 24 December 2026 (voids of Ichikawa et al. 2017). Left: layer angles, voids and particle sizes from plant data; temperatures of furnace D with sloping layers; single cells near the cohesive zone keep moving without the raceway or on a finer radial grid; layers that even out on the way down; why the pressure of Figs. 8–9 of the 1982 paper comes out too high.",
   "**2D model against Shen et al. (2015)**: burden flow, deadman and liquid are in since Dec 24, 2026 (option). Coke below the cohesive zone corrected Dec 24, 2026 (560 to 180 K too cold), cohesive zone Dec 25, 2026 (starts 0.7 instead of 1.5 m too high, 2.8 instead of 3.3 m thick, journal 2.3 m). Left: contact surface of the liquid from Niu et al. (1996) is in, but for this journal a factor of 0.0005 is still fitted, most likely because of its heat balance; constants of Hatano et al. (1980) for coke gasification.",
   "**Separate ores** (Section 6.10, added 24 Dec 2026). Left: analysis, RI, porosity and size of the ores of an Indonesian plant; softening and melting temperature of each ore; bed void of a mix with small pellets; fluxed pellet; a furnace or test with the reduction of each ore measured apart.",
-  "**Moisture of the charge** (Section 6.11, Dec 25, 2026). Left: measured moisture of each material by season; crystal water of lump ore; a drying rate per material; coke rate from the heat balance, so that a wet charge costs coke.",
+  "**Moisture of the charge** (Section 6.11, Dec 25, 2026). Left: measured moisture of each material by season; crystal water of lump ore; a drying rate per material. The coke for a wet charge is in since Dec 25, 2026 (Section 6.15).",
   "**Balance of each compound** (Section 6.12, Dec 25, 2026). Left: measured mineral phases (Fe₃O₄) of the ores, FeO of the slag, amount and analysis of the dust, full ash analyses from the plant; ore and slag analysed for MgO at the same time.",
-  "**Corrected heat data** (Section 6.13, Dec 25, 2026). Left: the setting Burden flow and liquid and the 1D model; gas utilisation of furnace D; the gas temperature at the tuyeres from the balance of the hearth instead of 2200 K; coke rate from the heat balance; measured temperatures inside a furnace to test the profiles.",
-  "**Energy and CO₂** (Section 6.14, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant; the coke rate that a blast needs, so that energy follows from the furnace and not from the coke typed in.",
+  "**Corrected heat data** (Section 6.13, Dec 25, 2026). Left: the setting Burden flow and liquid and the 1D model; gas utilisation of furnace D; the gas temperature at the tuyeres from the balance of the hearth instead of 2200 K; measured temperatures inside a furnace to test the profiles.",
+  "**Energy and CO₂** (Section 6.14, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant.",
+  "**Calculated coke rate** (Section 6.15, Dec 25, 2026). Left: why hydrogen (oil, coal) saves too much coke and the hot blast too little; cracking heat of oil; heat losses and coke rate of a plant; blast given and ore calculated; the setting Burden flow and liquid.",
   "**1970 cases and R1 settings:** find out why the 1970 whole-furnace runs fit better with the earlier R1 settings (T^1.78, mean size).",
 ].forEach(t => c.push(B(t)));
 
 // 8 reproduce
 c.push(H1("14. How to reproduce"));
 c.push(B("python scripts/validate_co2.py — CO₂ and energy against Muchi (1967), Table 4 (Section 6.14)"));
+c.push(B("python scripts/validate_coke_rate.py — calculated against measured coke rate, effect of the inputs (Section 6.15)"));
 c.push(B("python scripts/validate_heat.py — corrected heat data against those of Muchi (1967) and measured values (Section 6.13)"));
 c.push(B("python scripts/compare_moisture.py — effect of the moisture of the charge (Section 6.11)"));
 c.push(B("python scripts/compare_ores.py — one ore against separate ores, 0 to 60 % pellet (Section 6.10)"));
