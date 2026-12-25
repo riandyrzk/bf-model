@@ -28,6 +28,7 @@ import numpy as np
 
 T_SOFT = 1473.0   # K, start of the CZ: Dong et al. (2010); Yu et al. (2022)
 T_MELT = 1673.0   # K, end of the CZ: Dong et al. (2010); Yu et al. (2022); Muchi (1967) melting point
+T_SOLUTION_LOSS = 1273.0   # K, boundary of the two lumpy zones when the model has no switch: the value of the simulator   # ASSUMED
 
 SH_LIMITS = (0.5, 0.7)   # Sh* limits softening / softening+melting / molten, Dong et al. (2010)
 
@@ -36,6 +37,15 @@ ZONE_NAMES = ["Lumpy zone: indirect reduction", "Lumpy zone: direct reduction (s
               "Dripping zone (melt)"]
 ZONE_COLORS = ["#9ecae1", "#c7e9c0", "#fdae61", "#e34a33", "#b30000", "#4d0000"]
 COHESIVE = (2, 3, 4)
+
+
+def solution_loss_start(f) -> float:
+    """Solid temperature [K] that separates the two lumpy zones in the drawings.
+
+    It is the model's own switch `t_solution_loss`. With the equations of Shen et al. (2015) there is no switch (coke gasification
+    follows its rate equation; the setting is then far above any temperature): the zones are drawn with T_SOLUTION_LOSS."""
+    t_sl = float(f.meta.get("settings", {}).get("t_solution_loss", T_SOLUTION_LOSS))
+    return t_sl if t_sl < T_SOFT else T_SOLUTION_LOSS
 
 
 def classify(t, t_sl: float, t_soft: float = None, t_melt: float = None):
@@ -58,7 +68,7 @@ def reduction_split(f) -> tuple[np.ndarray, np.ndarray]:
 
 def zones(f, t_soft: float = T_SOFT, t_melt: float | None = None, t_sl: float | None = None) -> dict:
     t_melt = T_MELT if t_melt is None else t_melt
-    t_sl = float(f.meta.get("settings", {}).get("t_solution_loss", 1273.0)) if t_sl is None else t_sl
+    t_sl = solution_loss_start(f) if t_sl is None else t_sl
     t = f["t"]
     code = classify(t, t_sl, t_soft, t_melt)
     ind, dr = reduction_split(f)

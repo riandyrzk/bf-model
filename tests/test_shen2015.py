@@ -86,3 +86,14 @@ def test_page():
     at.switch_page("validation.py").run()
     assert not at.exception
     assert any("Shen, Guo" in c.value for c in at.caption)
+
+
+def test_zones_without_solution_loss_switch(field):
+    """The equations of 2015 have no temperature switch: the zones must still show the cohesive and dripping zones."""
+    from bfmodel.zones2d import ZONE_NAMES, zones
+    zz = zones(field)
+    assert zz["t_sl"] == 1273.0
+    assert all(zz["volume_share"][n] > 0.0 for n in ZONE_NAMES)
+    ore = field["V"] * (zz["indirect"] + zz["direct"])
+    cold = zz["code"] == 0
+    assert np.sum((field["V"] * zz["direct"])[cold]) < 0.02 * np.sum(ore)       # hardly any direct reduction above the 1273 K line

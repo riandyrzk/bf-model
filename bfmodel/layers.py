@@ -24,7 +24,7 @@ import numpy as np
 
 from .config import display_name
 from .geometry import ShaftGeometry
-from .zones2d import SH_LIMITS, T_SOFT, ZONE_COLORS, boundary_depth
+from .zones2d import SH_LIMITS, T_SOFT, ZONE_COLORS, boundary_depth, solution_loss_start
 
 TEMPLATE = Path(__file__).resolve().parent / "assets" / "layers.html"
 ORES = ("sinter", "lump_ore", "pellet")
@@ -81,7 +81,7 @@ def payload(case: dict, result, mix: dict | None = None) -> dict:
         z, xi = np.asarray(result.z), np.asarray(result.xi)
         fields = {k: np.asarray(result[k]) for k in keys}
         iso = [np.nan_to_num(boundary_depth(result, T), nan=NEVER).tolist() for T in temps]
-        t_sl = float(result.meta.get("settings", {}).get("t_solution_loss", 1273.0))
+        t_sl = solution_loss_start(result)
         direct = np.nan_to_num(boundary_depth(result, t_sl), nan=NEVER).tolist()
         rel = np.asarray(result.meta["m_ore"], float)       # ore share of each column / mean
     else:

@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 
 from bfmodel.combined import iron_phases
 from bfmodel.geometry import ShaftGeometry
-from bfmodel.zones2d import T_SOFT, ZONE_COLORS, ZONE_NAMES, boundary_depth, classify, reduction_split
+from bfmodel.zones2d import T_SOFT, ZONE_COLORS, ZONE_NAMES, boundary_depth, classify, reduction_split, solution_loss_start
 
 INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
@@ -56,7 +56,7 @@ def furnace(f, case: dict, view: str, notes: dict, height: int = 640) -> go.Figu
     zones_view = view == "Zones"
     if zones_view:
         t_melt = float(f.meta["t_melt"])
-        t_sl = float(f.meta["settings"]["t_solution_loss"])
+        t_sl = solution_loss_start(f)
         xs, zs, tt = _section_grid(f, f["t"], 281, 480)
         val = classify(tt, t_sl, T_SOFT, t_melt)
         n = len(ZONE_COLORS)
