@@ -97,6 +97,7 @@ bfmodel/cokefactors.py   effect of one factor at a time on the calculated coke r
 scripts/compare_coke_factors.py  the same for furnaces A and D, CSV
 bfmodel/design.py        burden, flux, blast, gas, slag and coke rate for a given hot metal; data/design.yaml start values
 app/design.py            page Design
+bfmodel/flows.py         material balance table and the way of each raw material into the products, page Design
 scripts/validate_design.py  design against the measured furnaces A and D, CSV
 scripts/validate_coke_rate.py  calculated against measured coke rate, effect of the inputs
 bfmodel/enthalpy.py      corrected heat contents of gas, burden, metal and slag
@@ -856,7 +857,7 @@ The page Model goes from the charge to the hot metal. The page Design goes the o
 
 | Calculated | From | Assumption |
 |---|---|---|
-| Ore | iron of the hot metal, the slag (FeO) and the dust | the shares of sinter, lump ore and pellet are given |
+| Ore | iron of the hot metal, the slag (FeO) and the dust, less the scrap | scrap is given (0 at the start) and counted as pure iron **ASSUMED**; the shares of sinter, lump ore and pellet are given |
 | Limestone | slag CaO/SiO2 | none if the ores are already more basic; the page says so |
 | Blast | carbon burnt at the tuyeres = coke + coal + oil - hot metal - dust - direct reduction of FeO, Si, Mn and P | all carbon that is left burns to CO at the tuyeres |
 | Slag | CaO, SiO2, MgO, Al2O3 and the other analysed oxides that are left, and sulphur; same as (CaO charged - CaO of the dust) / CaO share of the slag | the part of the charge without an analysis (loss on ignition and others, 16 kg/t at the start) is left out |
@@ -865,7 +866,7 @@ The page Model goes from the charge to the hot metal. The page Design goes the o
 | Coke rate | heat balance (list 3p): the coke rate that leaves exactly the given heat losses | start values: losses 400 MJ/t, top gas 200 C, hot metal 1500 C **ASSUMED** |
 | Check of r_d | the gas made below 950 C must be enough for the indirect reduction of FeO (Rist's limit): FeO/Fe equilibrium of `data/kinetics.yaml`, 29.5 % | 950 C, and hydrogen counted as CO **ASSUMED** |
 
-r_d is the share of the iron whose last oxygen goes to carbon, hearth included (as list 3o), 45 % at the start (typical value of Processes 13 (2025) 1702; that text does not say if it counts iron or oxygen). With *Coke rate: Typed in* the heat that is left shows if coke rate and r_d fit. Start values: `data/design.yaml`; they are typical values from different sources, not one real furnace.
+r_d is the share of the iron, without the scrap, whose last oxygen goes to carbon, hearth included (as list 3o), 45 % at the start (typical value of Processes 13 (2025) 1702; that text does not say if it counts iron or oxygen). With *Coke rate: Typed in* the heat that is left shows if coke rate and r_d fit. Start values: `data/design.yaml`; they are typical values from different sources, not one real furnace.
 
 **Element distribution** (second USTB slide, "Material balance calculation", added Dec 26, 2026). Share of the charged element, less the dust, that goes to the hot metal; every number can be changed on the page, and the tab *Elements* shows kg/t in charge, hot metal, slag, gas and dust:
 
@@ -881,27 +882,38 @@ r_d is the share of the iron whose last oxygen goes to carbon, hearth included (
 
 V and Nb are 0 in the start ores and count only when V2O5 and Nb2O5 are typed into the ore table; S of the ores can be typed there too. They are shown in the slag as V2O5 and Nb2O5. The heat and carbon for reducing Ti, V and Nb are counted.
 
+**Material balance table and diagrams** (third USTB slide, "Blast furnace material balance table", `bfmodel/flows.py`, added Dec 26, 2026). The tab *Material balance* lists ore, flux, scrap, coke, coal, oil and blast against hot metal, slag, dry gas, moisture in the gas, dust and the part without an analysis, with the absolute and relative error. *Through the furnace* is the same diagram as on the page Model, in kg/t. *Material to product* shows which material ends in which product:
+
+- An element that several materials bring is shared in proportion to what each brings **ASSUMED**. The carbon of the hot metal comes from coke, coal and oil in this way; the carbon of the limestone goes to the gas.
+- Dust: its carbon comes from the coke, the rest from the ores **ASSUMED**. The FeO of the slag comes from the ores, all scrap goes to the hot metal.
+- **The error is 0 % by construction**, because gas and slag are what remains of the elements. The slide asks for less than 0.1 % from software. It proves only that nothing was lost. The measured products of Muchi (1967) give -0.7 % (A) and -1.5 % (D).
+- 100 kg/t of scrap saves about 170 kg ore and 26 kg coke per t at the start values. No plant data were found to check it.
+
 **Result against the measured furnaces of Muchi (1967)** (`python scripts/validate_design.py`, results/design.csv). Nothing is fitted: r_d 45 % and hydrogen use 30 % as above, heat losses from Eq. (106), analyses and temperatures of the journal, no Fe and all Ti in the slag because the journal shows it so:
 
 | Per t of hot metal | A calculated | A measured | D calculated | D measured |
 |---|---|---|---|---|
-| Coke rate (kg) | 426 (-9 %) | 467 | 571 (+3 %) | 556 |
-| Dry blast (Nm3) | 1136 (-6 %) | 1212 | 1390 (+2 %) | 1364 |
+| Coke rate (kg) | 424 (-9 %) | 467 | 571 (+3 %) | 556 |
+| Dry blast (Nm3) | 1132 (-7 %) | 1212 | 1390 (+2 %) | 1364 |
 | Ore (kg) | 1602 (-0.1 %) | 1604 | 1628 (+1 %) | 1612 |
 | Limestone (kg) | 63 (-18 %) | 77 | 157 (+55 %) | 102 |
 | Slag (kg) | 272 (-5 %) | 286 | 392 (+14 %) | 344 |
 | CaO of the slag (%) | 39.6 | 39.5 | 44.2 | 43.4 |
 | SiO2 of the slag (%) | 33.6 | 33.5 | 35.4 | 34.8 |
 
-- **Good**: coke rate within 9 %, blast within 7 %. The measured coke rate needs r_d 53 % in A and 42 % in D; both are plausible.
-- **Leaving out the part without an analysis is right for the slag**: its amount is off by 5 and 14 % instead of 11 and 27 %, and CaO, SiO2 and Al2O3 agree with the measured slag. The coke rate of A moves 1.5 points further away (it was 7 % too low). The page Model still counts that part as slag.
+- **Good**: coke rate within 9 %, blast within 7 %. The measured coke rate needs r_d 54 % in A and 42 % in D; both are plausible.
+- **Leaving out the part without an analysis is right for the slag**: its amount is off by 5 and 14 % instead of 11 and 27 %, and CaO, SiO2 and Al2O3 agree with the measured slag. The coke rate of A moved 1.5 points further away by this (it was 7 % too low), and 0.5 more by counting its scrap as metal. The page Model still counts that part as slag.
 - **r_d decides most**: 5 points more or less change the coke rate by 24 kg/t (A) and 27 kg/t (D). Heat losses + 100 MJ/t cost 9 to 11 kg/t, top gas + 50 C 11 to 16 kg/t, hydrogen use 20 to 42 % under 4 kg/t.
 - **Weak: slag and limestone of furnace D**. The slag of the design holds all SiO2 that is charged, and the limestone follows it. The journal's own analyses do not close for SiO2 in D (list 3k), so the measured slag is smaller.
 - 150 instead of 100 kg/t of coal saves about 0.9 kg coke per kg coal.
 - Hot metal Si and S are given, not calculated: the page does not check if this slag can remove the sulphur.
-- Manganese ore, silica and scrap are not part of the design. For the comparison they are mixed into the ore, the scrap (1 % of the iron in A) as Fe2O3.
+- Manganese ore and silica are not part of the design. For the comparison they are mixed into the ore.
 
 ![Page Design](docs/figures/app_design.png)
+
+![Tab Material balance](docs/figures/app_design_balance.png)
+
+![Material to product, with 50 kg/t of scrap](docs/figures/app_design_flows.png)
 
 ![Tab Elements](docs/figures/app_design_elements.png)
 
@@ -956,7 +968,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 14 | Iron reduced directly (display only): carbon takes oxygen only from FeO; FeO left at the tuyeres is reduced completely by carbon in the hearth | list 3o |
 | 15 | Production figures (display only): no nitrogen blown in besides the blast, FeO in slag 0 until typed in, definitions of heat and carbon use without a journal | list 3p |
 | 16 | Factors on the coke rate (display only): how each factor is changed, Si raised with everything else the same, rules of thumb from a web article | list 3q |
-| 17 | Page Design: start values from different sources (r_d 45 %, hydrogen use 30 %, heat losses 400 MJ/t), gas limit at 950 C with hydrogen counted as CO, element distribution (Nb as V), charge without an analysis left out of the slag | list 3r |
+| 17 | Page Design: start values from different sources (r_d 45 %, hydrogen use 30 %, heat losses 400 MJ/t), gas limit at 950 C with hydrogen counted as CO, element distribution (Nb as V), charge without an analysis left out of the slag, scrap as pure iron, elements shared in proportion in the diagram | list 3r |
 
 Approved by yann on Dec 25, 2026: ore share across the radius of Shen et al. (2015) as start setting of the page *Model* (list 3e).
 

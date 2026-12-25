@@ -18,10 +18,12 @@ sys.path.insert(0, str(ROOT))
 from bfmodel.design import design, gas_limit, start_values, with_process  # noqa: E402
 from bfmodel.massbalance import basicity  # noqa: E402
 from bfmodel.moisture import moisture_data  # noqa: E402
+from bfmodel.flows import balance_table  # noqa: E402
 from bfmodel.operating import ORES  # noqa: E402
+from bfmodel.plotmass import flow_figure, sankey_figure  # noqa: E402
 
 PRE = "in_design_"
-NAMES = {"sinter": "Sinter", "lump_ore": "Lump ore", "pellet": "Pellet", "limestone": "Limestone", "coke": "Coke (dry)", "pci": "Coal (PCI)", "oil": "Oil", "water": "Water in the charge"}
+NAMES = {"sinter": "Sinter", "lump_ore": "Lump ore", "pellet": "Pellet", "scrap": "Scrap", "limestone": "Limestone", "coke": "Coke (dry)", "pci": "Coal (PCI)", "oil": "Oil", "water": "Water in the charge"}
 case, start = start_values()
 p0 = start["process"]
 
@@ -89,9 +91,10 @@ with left, st.container(border=True, key="d_in"):
         metal = dict(C=num(c[0], "C (%)", "C", 100 * h["C"], 3, 6, 0.05, "%.2f") / 100, Si=num(c[1], "Si (%)", "Si", 100 * h["Si"], 0, 3, 0.05, "%.2f") / 100,
                      S=num(c[2], "S (%)", "S", 100 * h["S"], 0, 0.3, 0.005, "%.3f") / 100)
         st.caption("Mn, P, V, Ti and Nb follow from the charge and the element distribution below. Fe is the rest.")
-    with st.expander("Ores, coke and limestone"):
+    with st.expander("Ores, scrap, coke and limestone"):
         c = st.columns(3)
         mix = {k: num(c[j], f"{NAMES[k]} (%)", "mix_" + k, start["mix"][k], 0, 100, 5) for j, k in enumerate(ORES)}
+        scrap = num(st, "Scrap (kg/t)", "scrap", start["scrap"], 0, 500, 5, help="Counted as pure iron. It needs no reduction, only heat to melt.")
         st.caption("Shares of the ore burden, scaled to 100 %. Analyses in % of the dry material:")
         a = start["analyses"]
         cols = list(dict.fromkeys(e for k in (*ORES, "coke", "limestone") for e in a[k]))
@@ -112,7 +115,7 @@ with left, st.container(border=True, key="d_in"):
         S_gas = num(c[0], "S to the top gas (%)", "S_gas", 100 * p0["S_to_gas"], 0, 50, 1, help="The S of the hot metal is given above; what is left goes to the slag.") / 100
         dust = num(c[1], "Dust (kg/t)", "dust", p0["dust"], 0, 100, 1)
 
-spec = {**start, "production": output, "mix": mix, "hot_metal": metal, "blast": blast, "analyses": analyses, "to_metal": to_metal, "moisture": moisture_data() if wet else {},
+spec = {**start, "production": output, "mix": mix, "scrap": scrap, "hot_metal": metal, "blast": blast, "analyses": analyses, "to_metal": to_metal, "moisture": moisture_data() if wet else {},
         "process": {**p0, "r_d": r_d, "eta_H2": eta, "basicity": basic, "heat_loss": loss, "T_top": T_top + 273.15, "T_hot_metal": T_hm + 273.15, "S_to_gas": S_gas, "dust": dust}}
 
 with right, st.container(border=True, key="d_out"):
@@ -147,7 +150,7 @@ with right, st.container(border=True, key="d_out"):
         text = f"Coke rate and r_d fit together: the indirect reduction needs {100 * d.eta_w:.1f} % of the CO and hydrogen, at 950 °C {100 * d.eta_eq:.1f} % can react."
         st.markdown(text + (f" Heat left for the losses: {d.losses:.0f} MJ/t (furnaces A and D of Muchi 1967: 377 and 477)." if typed else ""))
 
-    t1, t2, t5, t3, t4 = st.tabs(["Materials", "Products", "Elements", "Heat and carbon", "Coke rate and r_d"])
+    t1, t2, t6, t5, t3, t4 = st.tabs(["Materials", "Products", "Material balance", "Elements", "Heat and carbon", "Coke rate and r_d"])
     with t1:
         table([(NAMES[k], round(v, 1), round(v * day)) for k, v in d.rates.items() if v > 0], ["Material", "kg/t hot metal", "t/day"])
         st.markdown(f"Dry blast **{d.blast * output / 1440:.0f} Nm³/min** at {blast['T'] - 273.15:.0f} °C. Flame temperature about {d.T_flame - 273.15:.0f} °C.")
@@ -165,6 +168,28 @@ with right, st.container(border=True, key="d_out"):
             st.markdown(f"CO use {100 * u['eta_CO']:.1f} %, dust {dust:.0f} kg/t.")
         lost = next((s.mass for s in b.streams if s.name == "Not analysed"), 0.0)
         st.caption(f"Slag counts only the analysed oxides and sulphur. {lost:.0f} kg/t of the charge has no analysis (loss on ignition and others) and is left out.")
+    with t6:
+        st.session_state.setdefault(PRE + "view", "Through the furnace")
+        view = st.segmented_control("Diagram", ["Through the furnace", "Material to product"], key=PRE + "view", required=True, label_visibility="collapsed")
+        if view == "Through the furnace":
+            fig = sankey_figure(b, unit="kg/t")
+            fig.update_layout(title=None, height=420, margin=dict(t=10, l=5, r=5, b=10), font=dict(size=12))
+        else:
+            fig = flow_figure(b)
+            fig.update_layout(height=420)
+        st.plotly_chart(fig, width="stretch", key="design_sankey_" + view[:3])
+        if view != "Through the furnace":
+            st.caption("Point at a band to see its elements. An element that several materials bring is shared in proportion to what each brings (an assumption). Carbon of the dust comes from the coke.")
+        q = balance_table(b, d.gas["H2O"] * 18.015)
+        c = st.columns(2)
+        with c[0]:
+            table([(k, f"{v:.1f}") for k, v in q["inputs"].items() if v > 0 or k in ("Scrap", "Oil")] + [("Total", f"{q['total_in']:.1f}")], ["Input", "kg/t hot metal"])
+        with c[1]:
+            table([(k, f"{v:.1f}") for k, v in q["outputs"].items()] + [("Total", f"{q['total_out']:.1f}")], ["Output", "kg/t hot metal"])
+        zero = lambda v: v if abs(v) > 1e-6 else 0.0      # noqa: E731
+        st.markdown(f"Absolute error **{zero(q['error']):.2f} kg/t**, relative error **{zero(100 * q['relative']):.3f} %** (a result by software should stay under 0.1 %).")
+        st.caption("The error is almost zero by construction, because gas and slag are what remains of the elements. It shows that nothing was lost, not that the inputs are right. "
+                   "With the measured products of Muchi (1967) it is -0.7 % (furnace A) and -1.5 % (D). Not analysed: loss on ignition and other parts without an analysis.")
     with t5:
         rows, share = d.distribution(), lambda v, r: round(100 * v / r["charge"], 1) if r["charge"] else None
         table([(r["element"], round(r["charge"], 2), round(r["metal"], 2), round(r["slag"], 2), round(r["gas"], 2), round(r["dust"], 2), share(r["metal"], r), share(r["slag"], r))

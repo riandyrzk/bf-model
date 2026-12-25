@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from bfmodel.design import design, gas_limit, journal_values, start_values, with_process
+from bfmodel.flows import balance_table, material_flows
 from bfmodel.massbalance import basicity
 from bfmodel.operating import ORES
 
@@ -81,6 +82,31 @@ def test_element_distribution():
         design(case, {**spec, "hot_metal": {**spec["hot_metal"], "S": 0.01}})
 
 
+def test_material_balance_table_and_flows():
+    case, spec = start_values()
+    spec["blast"]["oil"], spec["moisture"] = 20.0, {"coke": 0.04, "sinter": 0.01}
+    d = design(case, {**spec, "scrap": 50.0})
+    q = balance_table(d.balance, d.gas["H2O"] * 18.015)
+    assert abs(q["relative"]) < 1e-9 and q["inputs"]["Scrap"] == 50.0
+    assert sum(q["outputs"].values()) == pytest.approx(d.balance.total_out)
+    n = sum(d.gas[k] * m for k, m in (("CO", 28.010), ("CO2", 44.009), ("H2", 2.016), ("N2", 28.014)))
+    assert q["outputs"]["Top gas (dry)"] == pytest.approx(n, abs=0.5)                     # plus the little S that leaves with the gas
+    flows = material_flows(d.balance)
+    assert min(v for f in flows.values() for v in f.values()) > -1e-6
+    for name, kg in q["inputs"].items():
+        assert sum(sum(f.values()) for k, f in flows.items() if k[0] == name) == pytest.approx(kg, abs=1e-6), name
+    for s in (s for s in d.balance.streams if s.kind == "out"):
+        assert sum(sum(f.values()) for k, f in flows.items() if k[1] == s.name) == pytest.approx(s.mass, abs=1e-6), s.name
+    assert set(flows["Flux", "Top gas"]) == {"C", "O"} and ("Blast", "Hot metal") not in flows and "Fe" in flows["Scrap", "Hot metal"]
+
+
+def test_scrap_saves_ore_and_coke():
+    case, spec = start_values()
+    d, s = design(case, spec), design(case, {**spec, "scrap": 100.0})
+    assert sum(d.rates[k] - s.rates[k] for k in ORES) == pytest.approx(100.0 / 0.584, rel=0.03)      # Fe of the mixed ore 58.4 %
+    assert 15.0 < d.rates["coke"] - s.rates["coke"] < 45.0
+
+
 def test_page():
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "app" / "design.py"), default_timeout=60).run()
@@ -88,6 +114,8 @@ def test_page():
     first = float(at.metric[0].value)
     at.number_input(key="in_design_r_d").set_value(55.0).run()
     assert not at.exception and float(at.metric[0].value) > first
+    at.segmented_control(key="in_design_view").set_value("Material to product").run()
+    assert not at.exception
     at.segmented_control(key="in_design_mode").set_value("Typed in").run()
     at.number_input(key="in_design_coke").set_value(300.0).run()
     assert not at.exception and at.warning

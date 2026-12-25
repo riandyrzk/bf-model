@@ -4,7 +4,7 @@ The page Model goes from the charge to the hot metal; this goes the other way. O
 Given: analysis of the hot metal, the materials and their analyses, slag CaO/SiO2, blast, coal and oil, and from experience the direct reduction
 r_d, the hydrogen use, the temperatures of top gas and hot metal and the heat losses.
 
-  ore        iron of the hot metal, the slag (FeO) and the dust
+  ore        iron of the hot metal, the slag (FeO) and the dust, less the scrap (given, counted as pure iron)
   limestone  slag CaO/SiO2
   blast      carbon that burns at the tuyeres = coke + coal + oil - hot metal - dust - direct reduction of FeO, Si, Mn and P
   gas, slag  what remains of the elements (massbalance.py). Each element is split between hot metal and slag by given shares (to_metal); the S of
@@ -12,7 +12,7 @@ r_d, the hydrogen use, the temperatures of top gas and hot metal and the heat lo
   coke       the coke rate at which the heat balance (production.py) leaves exactly the given heat losses. With a coke rate typed in, the heat
              losses that remain are the check of coke rate and r_d
 
-r_d: share of the iron whose last oxygen goes to carbon, hearth included (as directreduction.py).
+r_d: share of the iron (without the scrap) whose last oxygen goes to carbon, hearth included (as directreduction.py).
 Assumptions: README list 3r.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ def start_values() -> tuple[dict, dict]:
 def journal_values(name: str) -> tuple[dict, dict, dict]:
     """(case, spec, measured) for furnace A or D of Muchi (1967), to test the design against. r_d and hydrogen use are not measured: start values.
     The journal analyses no FeO and TiO2 in the slag and no Ti in the metal: all Fe to the metal, all Ti to the slag.
-    Manganese ore, silica and scrap (as Fe2O3) are mixed into the ore, because a design has none of them."""
+    Manganese ore and silica are mixed into the ore, because a design has none of them."""
     case, _ = load_case(name)
     mb, r = case["mass_balance"], reference(case)
     i, o, q = mb["inputs"], mb["outputs"], mb["compositions"]
@@ -58,12 +58,11 @@ def journal_values(name: str) -> tuple[dict, dict, dict]:
     w = {"ore": i["ore"], "mn_ore": i.get("mn_ore", 0.0), "silica": i.get("silica", 0.0)}
     comp, total = {"ore": q["ore"], "mn_ore": q.get("mn_ore", {}), "silica": {"SiO2": 1.0}}, sum(w.values())
     ore = {e: sum(w[m] * comp[m].get(e, 0.0) for m in w) / total for e in set().union(*comp.values())}
-    ore["TFe"] += i.get("scrap", 0.0) / total
     ore["P"] = r["ore_P"]
     g = case["geometry"]
     spec = load_yaml(DATA_DIR / "design.yaml")
     spec.update(analyses={**{k: ore for k in ORES}, "coke": {**q["coke"], "S": r["coke_S"]}, "limestone": dict(q["limestone"])},
-                coal_S=r["coke_S"], to_metal={**spec["to_metal"], "Fe": 1.0, "Mn": r["r_Mn"], "Ti": 0.0}, hot_metal={k: q["hot_metal"][k] for k in ("C", "Si", "S")},
+                coal_S=r["coke_S"], scrap=i.get("scrap", 0.0) * t, to_metal={**spec["to_metal"], "Fe": 1.0, "Mn": r["r_Mn"], "Ti": 0.0}, hot_metal={k: q["hot_metal"][k] for k in ("C", "Si", "S")},
                 blast=dict(T=case["raceway"]["T_blast"], humidity=case["operation"]["humidity"], O2_enrichment=0.0, pci=0.0, oil=i.get("oil", 0.0) * t))
     spec["process"].update(basicity=q["slag"]["CaO"] / q["slag"]["SiO2"], S_to_gas=0.0, dust=o["dust"] * t, T_top=482.15,
                            T_hot_metal=case["hearth"]["T_hot_metal"], T_charge=case["top"]["t0"],
@@ -74,7 +73,7 @@ def journal_values(name: str) -> tuple[dict, dict, dict]:
 @dataclass
 class Design:
     spec: dict
-    rates: dict                 # kg per t hot metal: ores, limestone, coke, pci, oil, water
+    rates: dict                 # kg per t hot metal: ores, scrap, limestone, coke, pci, oil, water
     blast: float                # Nm3 dry per t
     balance: MassBalance        # for 1000 kg/h of hot metal, so kg/h = kg/t
     hot_metal: dict             # mass fractions
@@ -114,8 +113,10 @@ def _el(b, name, e):
 def material_balance(case: dict, spec: dict, coke: float) -> Design:
     """Everything but the coke rate; coke [kg dry coke per t]. spec: as data/design.yaml."""
     case = copy.deepcopy(case)
-    mb, t = case["mass_balance"], spec["process"]
-    mb["inputs"].update(mn_ore=0.0, silica=0.0, scrap=0.0, Vb=float(case["operation"]["humidity"]))
+    mb, t, scrap = case["mass_balance"], spec["process"], float(spec.get("scrap", 0.0))
+    if not 0.0 <= scrap <= 500.0:
+        raise ValueError("scrap must be 0 to 500 kg/t")
+    mb["inputs"].update(mn_ore=0.0, silica=0.0, scrap=scrap, Vb=float(case["operation"]["humidity"]))
     mb["outputs"]["dust"] = float(t["dust"])
     mb["compositions"].update({k: dict(spec["analyses"][k]) for k in (*ORES, "coke", "limestone")})
     share = {k: spec["mix"][k] / sum(spec["mix"][q] for q in ORES) for k in ORES}
@@ -151,14 +152,15 @@ def material_balance(case: dict, spec: dict, coke: float) -> Design:
         CaO, SiO2, B, stone = slag * b.slag_comp.get("CaO", 0.0), slag * b.slag_comp.get("SiO2", 0.0), t["basicity"], spec["analyses"]["limestone"]
         lime = max(x["limestone"] + (B * SiO2 - CaO) / (stone["CaO"] - B * stone.get("SiO2", 0.0)), 0.0)
         # carbon that is left for the tuyeres
-        direct = t["r_d"] * _el(b, "Hot metal", "Fe") / M["Fe"] + sum(_el(b, "Hot metal", e) / SIDE[e][0] * SIDE_CO[e] for e in SIDE)     # kmol
+        reduced = (_el(b, "Hot metal", "Fe") - scrap) / M["Fe"]                 # kmol; the iron of the scrap is metal already
+        direct = t["r_d"] * reduced + sum(_el(b, "Hot metal", e) / SIDE[e][0] * SIDE_CO[e] for e in SIDE)     # kmol
         fuel = _el(b, "Coke", "C") + _el(b, "PCI (coal)", "C") + _el(b, "Injected oil", "C")
         burnt = (fuel - _el(b, "Hot metal", "C") - _el(b, "Dust", "C")) / M["C"] - direct
         n_coal_O = blast_in["pci"] * coal["O"] / M["O"]
         blast = (burnt - n_coal_O) * rw.VM / (2.0 * o2 + blast_in["humidity"] / 1e3 / 18.015 * rw.VM)
         if blast <= 0:
             raise ValueError("no carbon is left to burn at the tuyeres: raise the coke rate or lower r_d")
-        new = dict(ore=x["ore"] * 1000.0 / made, limestone=lime, blast=blast)
+        new = dict(ore=x["ore"] * (1000.0 - scrap) / (made - scrap), limestone=lime, blast=blast)
         done = max(abs(new[k] - x[k]) for k in x) < 1e-6 and max(abs(new_hm[e] - hm[e]) for e in hm) < 1e-10 and abs(new_feo - feo) < 1e-9
         x, feo, hm = new, new_feo, {k: new_hm[k] for k in ("Fe", "C", "Si", "S", *TRACE)}
         if done:
@@ -181,13 +183,13 @@ def material_balance(case: dict, spec: dict, coke: float) -> Design:
 
     # reserve zone: all CO and H2 made below it meets FeO, and takes what carbon does not
     stone_C = _el(b, "Limestone", "C") / M["C"]
-    eta_w = (1.0 - t["r_d"]) * _el(b, "Hot metal", "Fe") / M["Fe"] / (n["CO"] + n["CO2"] - stone_C + H2)
+    eta_w = (1.0 - t["r_d"]) * reduced / (n["CO"] + n["CO2"] - stone_C + H2)
     K = K1(T_RESERVE, 0.9, load_yaml(DATA_DIR / "kinetics.yaml"))
     water = _mass(b, "Moisture of the charge")
-    return Design(spec=spec, rates={**{k: x["ore"] * share[k] for k in ORES}, "limestone": x["limestone"], "coke": coke, "pci": blast_in["pci"], "oil": blast_in["oil"], "water": water},
+    return Design(spec=spec, rates={**{k: x["ore"] * share[k] for k in ORES}, "scrap": scrap, "limestone": x["limestone"], "coke": coke, "pci": blast_in["pci"], "oil": blast_in["oil"], "water": water},
                   blast=x["blast"], balance=b, hot_metal=hm, gas=gas, heat=heat, T_flame=rw.flame_temperature(f, race),
-                  carbon={"Burnt at the tuyeres": burnt * M["C"], "Direct reduction of FeO": t["r_d"] * _el(b, "Hot metal", "Fe") / M["Fe"] * M["C"],
-                          "Si, Mn, P and others": (direct - t["r_d"] * _el(b, "Hot metal", "Fe") / M["Fe"]) * M["C"], "Hot metal": _el(b, "Hot metal", "C"), "Dust": _el(b, "Dust", "C")},
+                  carbon={"Burnt at the tuyeres": burnt * M["C"], "Direct reduction of FeO": t["r_d"] * reduced * M["C"],
+                          "Si, Mn, P and others": (direct - t["r_d"] * reduced) * M["C"], "Hot metal": _el(b, "Hot metal", "C"), "Dust": _el(b, "Dust", "C")},
                   eta_w=eta_w, eta_eq=K / (1.0 + K), lime_free=x["limestone"] == 0.0 and basicity(b.slag_comp)["B2"] > t["basicity"] + 1e-6)
 
 
