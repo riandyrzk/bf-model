@@ -459,6 +459,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["12", "Energy and CO₂: furnace only, all CO of the top gas counted as burnt in the total, heating value of the oil from IPCC, all hydrogen as H₂ (added 25 Dec 2026)", "6.14"],
   ["13", "Calculated coke rate (optional): heat losses from Eq. (106) of Muchi (1967), ore given, coke and blast calculated, no cracking heat of oil (added 25 Dec 2026)", "6.15"],
   ["14", "Iron reduced directly (display only): carbon takes oxygen only from FeO; FeO left at the tuyeres is reduced completely by carbon in the hearth (added 25 Dec 2026)", "6.16"],
+  ["15", "Production figures (display only): no nitrogen blown in besides the blast, FeO in slag 0 until typed in, definitions of heat and carbon use without a journal (added 25 Dec 2026)", "6.17"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -745,6 +746,21 @@ c.push(B("With the heat data of 1967 the share is higher (68 and 59 % for A and 
 c.push(B("Literature: about 45 % typical in China with 399 kg of carbon per t, 35 to 40 % the practical minimum with 343 to 361 kg/t (Processes 13 (2025) 1702); 49.5 % for an all-coke furnace (High Temp. Mater. Processes 39 (2020), doi:10.1515/htmp-2020-0031). The slope is close to ours. We could not confirm whether these count iron or oxygen, so the level is no strict test. No measured share exists for furnaces A and D."));
 c.push(...figure("direct_reduction_vs_heat.png", "Figure L1. Iron reduced directly, coke rate and heat need (2D model, calculated coke rate).", 6.3));
 c.push(...figure("app_direct_reduction.png", "Figure L2. Page Model, tab Heat balance, base case (Muchi 1967, furnace A).", 4.8));
+
+c.push(H2("6.17 Figures of a running furnace (page Model, tab Production, added 25 Dec 2026)"));
+c.push(P("What a plant works out from its weights, its blast and its top gas analysis: where every element goes, the blast that really enters, the use of heat, carbon and hydrogen. No result of the 1D and 2D models changes. Two columns: the measured top gas (typed in; start values of Muchi (1967): Table 4 observed, 209 °C from Table 1) and the top gas of the 2D model."));
+c.push(table(["Item", "Choice", "Reason"], [["Top gas volume", "carbon charged - hot metal - dust = CO + CO₂ of the gas", "nothing else holds carbon; CH₄ is not counted"], ["Blast that enters", "N₂ of that volume - N₂ of the coal, divided by the N₂ share of the blast; N₂ of the gas = 100 - CO - CO₂ - H₂", "N₂ does not react. Leakage = 1 - this blast / blast of the blower. No N₂ in coke and no nitrogen blown elsewhere (**ASSUMED**: bell or hopper nitrogen would hide leakage)"], ["Hydrogen use", "H₂ of blast moisture, oil and coal that is not in the dry gas has become H₂O", "hydrogen balance; H₂ from coke is not counted"], ["Heat used", "(heat in - top gas - heat losses) / heat in", "Definition of the Chinese heat balance, effective heat / heat in; about 90 % when all oxides count as split into their elements, as here (encyclopedia of the China Association for Science and Technology, kepuchina.cn, \"高炉热量有效利用系数\"; **no journal read for it**). Left empty if the heat in does not cover the needs"], ["Heat of the carbon used", "heat the oxidised carbon gave / heat if all of it became CO₂ = 0.281 + 0.719 x CO₂ share", "heats of formation (Section 6.13); CO₂ of the limestone left out. **No source read**: definition written out here"], ["Heat balance", "first and last state of every material, above 25 °C. In: carbon to CO and CO₂, hydrogen to H₂O, hot blast, charge. Out: iron oxides, Si, Mn, P and C of the metal, limestone, steam, coal, metal, slag, drying, top gas; the rest is heat loss", "the path inside the furnace does not matter, so the 2D model is not needed. Data of Section 6.13; ore FeO as Fe₃O₄ (Section 6.12); slag 30 K hotter than the metal (Muchi 1967, Table 5)"], ["Left out", "cracking heat of oil, heat of the dust, sulphur, heat of slag formation", "small or no data; they end up in the heat losses"], ["Iron in the slag", "typed in as FeO in slag (page Model, Hot metal and sulphur), start value 0", "the journal does not analyse it. Example: 0.41 %, Song et al., High Temp. Mater. Processes 39 (2020) 10, Table 4. Changes hot metal and slag of the element balance only; the 2D model and the calculated coke rate still reduce all iron"], ["Dust", "fixed amount and analysis of the journal", "mass balance section"]], [1900, 3700, 3426]));
+c.push(gap());
+c.push(P("**Result with the measured gas of the journal** (python scripts/validate_production.py, results/production.csv):"));
+c.push(table(["", "Blast given [Nm³/min]", "Blast from the gas", "Leakage", "Heat used", "Heat of the carbon used", "Hydrogen use", "Heat losses"], [["Furnace A", "2942", "3054", "-3.8 %", "90.0 %", "58.7 %", "22 %", "5.3 % of the heat in"], ["Furnace D", "2837", "2844", "-0.2 %", "92.1 %", "58.7 %", "5.5 %", "3.0 %"]], [1326, 1100, 1100, 1100, 1100, 1100, 1100, 1100]));
+c.push(gap());
+c.push(B("**The journal data show no leakage.** A negative value means the gas analysis, blast and coke do not fit exactly."));
+c.push(B("**Good: the heat closes with 3 to 5 % losses** without any fitting, and the heat used is near the 90 % of the source."));
+c.push(B("**How exact it is**: 0.5 points more CO or CO₂ raise the leakage by 2 points, 1 % more coke lowers it by 1 point, 0.5 points H₂ change it by 1 point. So a leakage below about 3 % cannot be told from zero."));
+c.push(B("**Hydrogen use is weak**: 0.5 points H₂ change it by 9 points (A) and about 16 (D). The 2D model gives only 1 to 3 %. For A that is too low against the 22 % of the measured gas; for D the measurement is too uncertain to tell."));
+c.push(B("With the gas of the 2D model and the heat data of 1967, 77 GJ/h are missing in A: the heat from nowhere of Section 6.13, seen from outside."));
+c.push(B("Charge at 25 °C instead of 178 °C (Table 6) raises the heat used to 92.3 % (A) and 94.7 % (D) and leaves 2.9 and 0.3 % for losses."));
+c.push(...figure("app_production.png", "Figure M1. Page Model, tab Production, base case (Muchi 1967, furnace A).", 4.8));
 
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
@@ -1136,6 +1152,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Energy and CO₂** (Section 6.14, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant.",
   "**Calculated coke rate** (Section 6.15, Dec 25, 2026). Left: why hydrogen (oil, coal) saves too much coke and the hot blast too little; cracking heat of oil; heat losses and coke rate of a plant; blast given and ore calculated; the setting Burden flow and liquid.",
   "**Iron reduced directly** (Section 6.16, Dec 25, 2026). Left: measured share of a furnace from its own gas and heat data; basis (iron or oxygen) of the literature values.",
+  "**Production figures** (Section 6.17, Dec 25, 2026). Left: gas analysis, blower blast, FeO in slag and dust of a plant; a journal for the two coefficients; why the 2D model uses so little hydrogen; table of what moves the coke rate; design of a furnace for a given hot metal.",
   "**1970 cases and R1 settings:** find out why the 1970 whole-furnace runs fit better with the earlier R1 settings (T^1.78, mean size).",
 ].forEach(t => c.push(B(t)));
 
@@ -1143,6 +1160,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
 c.push(H1("14. How to reproduce"));
 c.push(B("python scripts/validate_co2.py — CO₂ and energy against Muchi (1967), Table 4 (Section 6.14)"));
 c.push(B("python scripts/validate_coke_rate.py — calculated against measured coke rate, effect of the inputs (Section 6.15)"));
+c.push(B("python scripts/validate_production.py — production figures with the measured top gas, effect of measurement errors (Section 6.17)"));
 c.push(B("python scripts/validate_direct_reduction.py — share of iron reduced directly, heat need and coke rate (Section 6.16)"));
 c.push(B("python scripts/validate_heat.py — corrected heat data against those of Muchi (1967) and measured values (Section 6.13)"));
 c.push(B("python scripts/compare_moisture.py — effect of the moisture of the charge (Section 6.11)"));

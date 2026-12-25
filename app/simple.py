@@ -26,6 +26,7 @@ from bfmodel.operating import ORES, START_ORE_SHARE, carbon_check, corrected_ove
 from bfmodel.massbalance import oxide_elements
 from bfmodel.moisture import moisture_data, water_of
 from bfmodel.ores import ore_data, rate_factor, separate
+from bfmodel.production import blast_from_gas, distribution, heat_use, iron_loss, measured_state, model_state
 from bfmodel.plotmass import sankey_figure
 from bfmodel.raceway import summary as raceway_summary
 from bfmodel.shen2015 import burden_flow_settings, simulator_options
@@ -33,6 +34,7 @@ from bfmodel.validation import load_paper_points
 from bfmodel.zones2d import T_SOFT, reduction_limits, zones
 
 K0 = 273.15
+TOP_GAS_MEASURED = 209.0      # °C, furnaces A and D: Muchi (1967)
 CONFIG = {"displayModeBar": False}
 BEDS = ["Mixed", "Sloping layers, averaged", "Every layer", "Burden flow and liquid"]
 st.markdown("""<style>
@@ -245,6 +247,11 @@ with left, st.container(border=True, height=760, key="p_in"):
                     ore_P=num(c[0], "oreP" + sfx, "P in ore (%)", 100 * chem0["ore_P"], 0, 2, 0.01, "%.3f", help=note) / 100,
                     coal_S=num(c[1], "coalS" + sfx, "S in coal (%)", 100 * chem0["coal_S"], 0, 3, 0.05, "%.2f", help=(
                         "Only used with PCI. " + (note if modern else "Start value: the same as the coke."))) / 100)
+        feo = num(c[0], "feo", "FeO in slag (%)", 0.0, 0, 20, 0.1, "%.2f", help=(
+            "Iron lost to the slag. 0: none, as in the journal, which does not analyse it. Example of a modern furnace: 0.41 % (Song et al., High Temp. Mater. Processes 39 "
+            "(2020) 10, Table 4). It changes hot metal and slag, not the 2D furnace.")) / 100
+        if feo:
+            inp["slag_FeO"] = feo
 
     geo0 = case0["geometry"]
     geo = {}
@@ -363,7 +370,8 @@ try:
     inp = prepare(inp)
     comp = metal_of(inp)
     over, settings = build(inp)
-    is_base = not over and settings == start
+    same_run = not over and settings == start
+    is_base = same_run and not inp.get("slag_FeO")
     if shen:
         over = deep_merge(over, eq_over)
     over_s, set_s = json.dumps(over, sort_keys=True), json.dumps(settings, sort_keys=True)
@@ -371,7 +379,7 @@ try:
         f = found["field"]
     else:
         with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
-            f = f0 if is_base else solve(furnace, over_s, set_s, json.dumps(kin_over), _start=f0)
+            f = f0 if same_run else solve(furnace, over_s, set_s, json.dumps(kin_over), _start=f0)
     if not all(math.isfinite(v) for v in f.meta["top_gas"].values()):
         raise ValueError("the calculation did not find a stable furnace state")
 except Exception as exc:  # noqa: BLE001  (any failure of the solver is shown, not raised)
@@ -439,7 +447,7 @@ with mid, st.container(border=True, height=760, key="p_mid"):
 
 # ----------------------------------------------------------------------------- 3. results
 with right, st.container(border=True, height=760, key="p_out"):
-    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Metal and slag", "Mass balance", "Heat balance", "Energy and CO2"] + (["Ores"] if three else []))
+    tabs = st.tabs(["Overview", "Temperature", "Composition", "Reduction", "Metal and slag", "Mass balance", "Heat balance", "Energy and CO2", "Production"] + (["Ores"] if three else []))
     paper = load_paper_points(furnace) if is_base else None
     hb, zz = heat_balance(case, kin, f), zones(f)
     carbon = carbon_check(case0, inp, f)
@@ -603,7 +611,7 @@ with right, st.container(border=True, height=760, key="p_out"):
         st.caption(f"The furnace turns {used_up:,.1f} t/h of iron oxides into {formed:,.1f} t/h of iron; the rest is oxygen that leaves with the gas. "
                    "So the iron compounds do not balance one by one, total iron does. FeO forms and disappears inside the furnace: tab Reduction. "
                    "Hot metal: its Si and Mn are given as SiO2 and MnO. The top gas carries these compounds only as dust.",
-                   help="CaO and MgO of the limestone are charged as carbonates; here only the oxide counts. No iron is lost to the slag. The dust is fixed at the "
+                   help="CaO and MgO of the limestone are charged as carbonates; here only the oxide counts. Iron goes to the slag only if FeO in slag is typed in on the left. The dust is fixed at the "
                         "value of the journal. Assumptions: README, list 3k.")
         if is_base:
             st.markdown("**The same inputs against the measured hot metal and slag of the journal** (t/h)")
@@ -695,8 +703,61 @@ with right, st.container(border=True, height=760, key="p_out"):
                    f"Journal: Muchi (1967), Table 4. For comparison, the IPCC (2006) default for blast furnace iron is {1000 * IPCC_IRON:,.0f} kg/t.",
                    help="Measured: the top gas analysis is from the table; the gas flow follows from the nitrogen of the blast. The IPCC value is Table 4.1 of Vol. 3, "
                         "an average of plants, not of this furnace.")
+    with tabs[8]:
+        st.caption("What a plant works out from its own weights and top gas analysis. No result of the 2D furnace changes.")
+        st.markdown("**Measured top gas** (dry)")
+        go_ = case0["mass_balance"]["outputs"]["top_gas_observed"]
+        c = st.columns(4)
+        lab_gas = {k: num(c[i], f"pg_{k}", f"{k} (%)", 100 * go_[k], 0, 100, 0.1) / 100 for i, k in enumerate(("CO", "CO2", "H2"))}
+        T_gas = K0 + num(c[3], "pg_T", "Temp. (°C)", TOP_GAS_MEASURED, 25, 900, 10, "%.0f")
+        st.caption("Start values: measured in the journal for the start inputs. If you change the charge or the blast, type in the gas measured with them.")
+        try:
+            o2_ = 0.21 + inp["O2_enrichment"] / 100
+            air = blast_from_gas(bal, lab_gas, inp["Fb"], o2_)
+            use = {"Measured gas": heat_use(case, bal, measured_state(bal, lab_gas, T_gas, inp["Fb"], o2_), metal.T, t0 + K0),
+                   "Gas of the 2D model": heat_use(case, bal, model_state(bal, tg), metal.T, t0 + K0)}
+        except ValueError as exc:
+            st.error(f"This gas cannot be calculated: {exc}.")
+        else:
+            loss_, t_ = iron_loss(bal), stream(bal, "Hot metal") / 1e3
+            meas = use["Measured gas"]
+            st.markdown("**Blast that really enters**")
+            cards([("Blast typed in" if not found else "Blast calculated", f"{inp['Fb']:,.0f}", "Nm³/min", ""), ("Blast from the gas", f"{air['blast']:,.0f}", "Nm³/min", ""),
+                   *([] if found else [("Air leakage", f"{100 * air['leak']:+.1f}", "% of the blast", "")]),
+                   ("Top gas, dry", f"{air['gas'] / t_:,.0f}", "Nm³/t", "")])
+            if found:
+                st.caption("Air leakage needs the blast of the blower: set *Coke and blast* to *Typed in*.")
+            elif air["leak"] < -0.05:
+                st.warning("The gas holds clearly more nitrogen than the blast typed in can bring. Check the gas analysis, the blast and the coke.")
+            elif air["leak"] < 0:
+                st.caption("Below zero: the gas holds slightly more nitrogen than the blast brings, so these data show no leakage.")
+            st.caption("From the carbon and nitrogen balance. Small results mean little: 0.5 points more or less CO2 move the leakage by about 2 points.")
+            st.markdown("**Use of heat, carbon and hydrogen**")
+            st.dataframe(pd.DataFrame([{"%": lab, **{n: "–" if u[k] is None else f"{100 * u[k]:.1f}" for n, u in use.items()}} for lab, k in (
+                ("Heat used", "K_heat"), ("Heat of the carbon used", "K_carbon"), ("Gas use ηCO", "eta_CO"), ("Hydrogen use ηH2", "eta_H2"))]), hide_index=True, width="stretch")
+            st.caption("Heat used: share of the heat in that does not leave with the top gas or as heat loss. Heat of the carbon: what the burnt carbon gave, compared with burning all of "
+                       "it to CO2. Hydrogen use follows from a small difference: 0.5 points of H2 move it by 9 to 16 points.", help=(
+                           "Heat used is defined as in the Chinese heat balance of the blast furnace, which gives about 90 % by this method. Definitions and assumptions: README, list 3p."))
+            if not meas["H2_fits"]:
+                st.warning("The gas holds more hydrogen than blast moisture, oil and coal bring in: check H2.")
+            if meas["losses"] < 0:
+                st.warning(f"The measured gas leaves {-meas['losses']:,.0f} GJ/h too little heat for metal, slag and reactions. These data do not fit together.")
+            short = -use["Gas of the 2D model"]["losses"]
+            if short > 0:
+                st.caption(f"2D model: its top gas is so hot or so rich in CO that {short:,.0f} GJ/h are missing for the needs of the furnace, so *Heat used* has no meaning." + (
+                    "" if true_heat else " The heat data of 1967 give the furnace about 19 % heat from nowhere; *Heat data: Corrected* comes closer."))
+            rows_ = [(side, k, [u[d][k] for u in use.values()]) for side, d in (("In", "inputs"), ("Used", "useful")) for k in meas[d]]
+            rows_ += [("Lost", lab, [u[k] for u in use.values()]) for lab, k in (("Top gas", "top_gas"), ("Heat losses", "losses"))]
+            st.dataframe(pd.DataFrame([{"": side, "Heat [GJ/h]": k, **{n: f"{v:,.1f}" for n, v in zip(use, vs)}} for side, k, vs in rows_]),
+                         hide_index=True, width="stretch", height=36 * len(rows_) + 38)
+            st.markdown("**Where the elements go** (% of each element)")
+            cards([("Iron in hot metal", f"{100 * loss_['recovery']:.1f}", "%", ""), ("Lost to slag", f"{loss_['slag']:.1f}", "kg Fe/t", ""),
+                   ("Lost to dust", f"{loss_['dust']:.1f}", "kg Fe/t", "")])
+            st.dataframe(pd.DataFrame([{"Element": e, **{n: "–" if v < 5e-5 else f"{100 * v:.1f}" for n, v in q.items()}} for e, q in distribution(bal).items()]),
+                         hide_index=True, width="stretch")
+            st.caption("Dust: amount and analysis of the journal, fixed." + ("" if inp.get("slag_FeO") else " Iron in the slag is zero until you type in *FeO in slag* (left, Hot metal and sulphur)."))
     if three:
-        with tabs[8]:
+        with tabs[9]:
             used = [k for k in ORES if k in f.meta["ores"]]
             chart(ff.ore_reduction(mean, used, mk, 420), "ores")
             at_ = lambda name, T: 100 * float(np.interp(T + K0, mean["t"], mean[name]))     # noqa: E731
