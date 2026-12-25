@@ -1,0 +1,11 @@
+# Published effect of one factor on the coke rate, for the changes in bfmodel/cokefactors.py (README list 3q).
+# Rules of thumb of other furnaces, only for comparison: no model uses them. unit "%": of the coke rate; "kg/t": per t of hot metal.
+T_blast: {range: [-2.8, -2.0], unit: "%", source: "IspatGuru (S. K. Sarna), Factors affecting coke rate in a blast furnace: about 2 % per 100 C; Kornilov et al., J. Chem. Technol. Metall. 61 (2026) 887: 2.8 %"}
+p0: {range: [-0.1, -0.1], unit: "%", source: "IspatGuru: 0.1 % per 0.1 kg/cm2"}
+Fe: {range: [-1.2, -0.8], unit: "%", source: "IspatGuru: 0.8 to 1.2 % per 1 % Fe"}
+ash: {range: [1.0, 1.5], unit: "%", source: "IspatGuru: 1 to 1.5 % per 1 % ash"}
+Si: {range: [0.5, 1.5], unit: "%", source: "IspatGuru: 5 to 15 % per 1 % Si"}
+pci: {range: [-20.0, -18.0], unit: "kg/t", source: "IspatGuru: 1 t of coal replaces 0.9 to 1.0 t of coke"}
+slag: {range: [20.0, 20.0], unit: "kg/t", source: "Astier et al., cited by R. P. Bhagat, Proc. EESI-2011, Ranchi: 100 kg slag about 20 kg coke"}
+limestone: {range: [12.0, 16.0], unit: "kg/t", source: "Bhagat, EESI-2011: 4.6 % per 100 kg of raw limestone (Bhilai), and 75 kg coke per 100 kg CO2 of limestone (Astier); for 50 kg of stone with 55 % CaO"}
+loss: {range: [0.6, 0.6], unit: "%", source: "Kornilov et al. (2026): 0.21 % per MW, another furnace size"}
