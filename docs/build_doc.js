@@ -458,6 +458,7 @@ c.push(table(["#", "Assumption", "Section"], [
   ["11", "Corrected heat data (optional): ore number per m³ from volume and size instead of the printed N, FeO of the ore as charged, specific heats of 1970, melting evenly between 1473 and 1673 K (added 25 Dec 2026)", "6.13"],
   ["12", "Energy and CO₂: furnace only, all CO of the top gas counted as burnt in the total, heating value of the oil from IPCC, all hydrogen as H₂ (added 25 Dec 2026)", "6.14"],
   ["13", "Calculated coke rate (optional): heat losses from Eq. (106) of Muchi (1967), ore given, coke and blast calculated, no cracking heat of oil (added 25 Dec 2026)", "6.15"],
+  ["14", "Iron reduced directly (display only): carbon takes oxygen only from FeO; FeO left at the tuyeres is reduced completely by carbon in the hearth (added 25 Dec 2026)", "6.16"],
 ], [600, 6900, 1526]));
 
 c.push(H2("6.5 Mass-balance assumptions (added 18 Dec 2026)"));
@@ -729,6 +730,21 @@ c.push(B("**A wet charge costs hardly any coke**, because the water evaporates a
 c.push(B("With the equations of Shen et al. (2015) furnace A comes to 469 kg/t, with sloping layers to 569: the choice of equations matters more than any of the inputs above. The close agreement of the first is not a proof; it was not tested on furnace D."));
 c.push(B("Coke and CO₂ of the element balance and of the 2D model now belong to the same furnace state (total CO₂ within 3 %)."));
 c.push(...figure("app_coke_rate.png", "Figure K1. Page Model with calculated coke and blast, base case (Muchi 1967, furnace A).", 6.3));
+
+c.push(H2("6.16 Iron reduced directly by carbon (page Model, tab Heat balance, added 25 Dec 2026)"));
+c.push(P("How much of the iron is reduced directly by carbon, and what that does to the energy balance. Only a new way to read the results: no result of the models changes. Works with every setting of the page."));
+c.push(table(["Item", "Choice", "Reason"], [["Basis", "kmol of iron whose last oxygen (FeO to Fe) goes to carbon, per kmol of iron in the ore, hearth included", "This is what the heat of the reaction follows. The rd of the zones counts ore oxygen, above the tuyeres only, and is therefore lower (A 0.42 against 68 % of the iron with the heat data of 1967)"], ["Direct routes", "CO₂ or H₂O of the reduction gasified again by coke (R2, R6, less the CO₂ of the limestone); molten FeO on coke (R3); FeO left at tuyere level, reduced in the hearth", "Same split as for the zones, plus the hearth. FeO left is assumed to be reduced by carbon completely: no FeO in the slag"], ["One direct O = one Fe", "carbon takes oxygen only from FeO", "**ASSUMED**; at most 1 % of the direct oxygen comes from cells where the ore is still Fe₂O₃ or Fe₃O₄ (test)"], ["Indirect, CO or H₂", "the rest of the iron, shared as R1 and R5 share the reduction of FeO", "result of the model"], ["Heat", "25 °C, standard heats of formation (Section 6.13): direct +161.5, by CO -11.0, by H₂ +30.2 MJ/kmol Fe", "The same in both settings of the heat data, so it differs from the reaction table of the page"]], [2000, 3500, 3526]));
+c.push(gap());
+c.push(P("**Effect on heat and coke**, 2D model with calculated coke rate (Section 6.15), even burden, heat losses of Eq. (106) (python scripts/validate_direct_reduction.py, results/direct_reduction.csv):"));
+c.push(table(["Furnace, ore", "Iron reduced directly", "Heat of direct reduction [GJ/t]", "Burning + hot blast [GJ/t]", "Top gas [GJ/t]", "Coke [kg/t]"], [["A, 2 x more reducible", "46 %", "1.25", "4.43", "0.61", "457"], ["**A, base**", "**54 %**", "**1.46**", "**4.77**", "**0.69**", "**500**"], ["A, 2 x less reducible", "69 %", "1.86", "5.45", "0.87", "585"], ["D, 2 x more reducible", "40 %", "1.14", "4.62", "0.61", "561"], ["**D, base**", "**45 %**", "**1.29**", "**4.86**", "**0.67**", "**595**"], ["D, 2 x less reducible", "56 %", "1.60", "5.39", "0.81", "666"]], [2226, 1360, 1360, 1360, 1360, 1360]));
+c.push(gap());
+c.push(B("**10 % more of the iron reduced directly costs 57 (A) to 66 (D) kg of coke and 0.45 to 0.48 GJ per t of hot metal.** The reaction itself is 0.27 to 0.28 GJ of that; most of the rest leaves with more and hotter top gas."));
+c.push(B("The share is a result, not an input. It was moved here by the reducibility of the ore, so the gas utilisation moves with it (A 53 to 32 %): the slope is not the effect of the share alone."));
+c.push(B("The assumed temperature above which coke gasifies all CO₂ (1273 K) matters less: 1173 to 1373 K gives 55 to 52 % and 512 to 491 kg/t for A."));
+c.push(B("With the heat data of 1967 the share is higher (68 and 59 % for A and D, 71 % for A with the ore share of the page) than with the corrected data and calculated coke (54 and 45 %)."));
+c.push(B("Literature: about 45 % typical in China with 399 kg of carbon per t, 35 to 40 % the practical minimum with 343 to 361 kg/t (Processes 13 (2025) 1702); 49.5 % for an all-coke furnace (High Temp. Mater. Processes 39 (2020), doi:10.1515/htmp-2020-0031). The slope is close to ours. We could not confirm whether these count iron or oxygen, so the level is no strict test. No measured share exists for furnaces A and D."));
+c.push(...figure("direct_reduction_vs_heat.png", "Figure L1. Iron reduced directly, coke rate and heat need (2D model, calculated coke rate).", 6.3));
+c.push(...figure("app_direct_reduction.png", "Figure L2. Page Model, tab Heat balance, base case (Muchi 1967, furnace A).", 4.8));
 
 // 7 2D model
 c.push(H1("7. 2D axisymmetric model (r, z)"));
@@ -1119,6 +1135,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
   "**Corrected heat data** (Section 6.13, Dec 25, 2026). Left: the setting Burden flow and liquid and the 1D model; gas utilisation of furnace D; the gas temperature at the tuyeres from the balance of the hearth instead of 2200 K; measured temperatures inside a furnace to test the profiles.",
   "**Energy and CO₂** (Section 6.14, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant.",
   "**Calculated coke rate** (Section 6.15, Dec 25, 2026). Left: why hydrogen (oil, coal) saves too much coke and the hot blast too little; cracking heat of oil; heat losses and coke rate of a plant; blast given and ore calculated; the setting Burden flow and liquid.",
+  "**Iron reduced directly** (Section 6.16, Dec 25, 2026). Left: measured share of a furnace from its own gas and heat data; basis (iron or oxygen) of the literature values.",
   "**1970 cases and R1 settings:** find out why the 1970 whole-furnace runs fit better with the earlier R1 settings (T^1.78, mean size).",
 ].forEach(t => c.push(B(t)));
 
@@ -1126,6 +1143,7 @@ c.push(H2("13.1 Future work (pekerjaan berikutnya)"));
 c.push(H1("14. How to reproduce"));
 c.push(B("python scripts/validate_co2.py — CO₂ and energy against Muchi (1967), Table 4 (Section 6.14)"));
 c.push(B("python scripts/validate_coke_rate.py — calculated against measured coke rate, effect of the inputs (Section 6.15)"));
+c.push(B("python scripts/validate_direct_reduction.py — share of iron reduced directly, heat need and coke rate (Section 6.16)"));
 c.push(B("python scripts/validate_heat.py — corrected heat data against those of Muchi (1967) and measured values (Section 6.13)"));
 c.push(B("python scripts/compare_moisture.py — effect of the moisture of the charge (Section 6.11)"));
 c.push(B("python scripts/compare_ores.py — one ore against separate ores, 0 to 60 % pellet (Section 6.10)"));

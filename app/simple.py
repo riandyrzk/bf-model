@@ -19,6 +19,7 @@ from bfmodel.compounds import IRON, compound_balance, measured_check
 from bfmodel.config import deep_merge, display_name
 from bfmodel.energy import IPCC_IRON, energy_and_co2, journal_co2, model2d_co2
 from bfmodel.geometry import ShaftGeometry
+from bfmodel.directreduction import ROUTES, iron_reduction
 from bfmodel.heatbalance import furnace_balance, heat_balance
 from bfmodel.layers import build_html, charge_layers, payload
 from bfmodel.operating import ORES, START_ORE_SHARE, carbon_check, corrected_overrides, default_inputs, model_overrides, ore_profile
@@ -522,7 +523,7 @@ with right, st.container(border=True, height=760, key="p_out"):
         chart(ff.profile(ff.FOR_VIEW[view], mean, mk, height=380), "ov")
         st.caption("The graph follows the view chosen in the middle. Hot metal, slag and basicity come from the element "
                    "balance of the inputs; the other values from the 2D model. Flame temperature and gas at the tuyeres: heat balance of the "
-                   "burning zone. Ore reduced: at tuyere level. Wall loss: % of the heat input." +
+                   "burning zone. Direct reduction: share of the ore oxygen, above the tuyeres; per iron see tab Heat balance. Ore reduced: at tuyere level. Wall loss: % of the heat input." +
                    (" \"start\" is the value with the start values of this page." if ref else ""))
     with tabs[1]:
         o, p = compare("t")
@@ -635,6 +636,19 @@ with right, st.container(border=True, height=760, key="p_out"):
         st.caption("Percentages are shares of the total heat input. Between stock line and tuyere level, above 25 °C. "
                    "Negative: the reaction releases heat. Combustion at "
                    "the tuyeres and the hearth are outside the model" + ("." if shen or true_heat else ", and so is the heat of fusion."))
+        st.markdown("**Iron reduced directly by carbon or indirectly by gas**")
+        dr = iron_reduction(case, kin, f, stream(bal, "Hot metal"))
+        t_ = stream(bal, "Hot metal") / 1e3
+        cards([("Iron reduced directly", f"{100 * dr['share']:.0f}", "% of the iron", ""), ("Heat it absorbs", f"{dr['heat'] / t_:,.2f}", "GJ/t", ""),
+               ("Carbon it uses", f"{dr['carbon'] / t_:,.0f}", "kg/t", ""), ("10 % more of the iron", f"{dr['per_10']:+.2f}", "GJ/t", "")])
+        st.dataframe(pd.DataFrame([{"FeO to Fe": ROUTES[k], "% of iron": f"{100 * v['iron']:.1f}", "Heat [GJ/h]": f"{v['heat']:,.1f}",
+                                    "Heat [GJ/t]": f"{v['heat'] / t_:,.2f}", "Carbon [kg/t]": f"{v['carbon'] / t_:,.0f}"} for k, v in dr["routes"].items()]),
+                     hide_index=True, width="stretch")
+        st.caption("Direct reduction absorbs heat (2.89 GJ per t of iron), reduction by CO releases a little (0.20). The last card: heat for the reactions when another "
+                   "10 % of the iron is reduced by carbon instead of CO. The furnace needs more than that, because the extra coke also makes more and hotter top gas.",
+                   help=f"Counted per iron, with the FeO that is reduced in the hearth. *Direct reduction* in Overview is another number, {now['rd']:.0f} %: per ore oxygen, "
+                        "above the tuyeres only. Heats at 25 °C, so they differ from the reaction table above. Literature: about 45 % typical, 35 to 40 % the practical "
+                        "minimum (Processes 13 (2025) 1702; basis not stated there). The heat data of 1967 give a higher share than the setting *Corrected*. Ratio, heat and coke rate together: README, list 3o.")
         if true_heat:
             st.markdown("**The whole furnace, from blast and charge to the tap hole**")
             rest, lost = whole["remainder"], whole["outputs"]["Wall loss above the tuyeres"]
