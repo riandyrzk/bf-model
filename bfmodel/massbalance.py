@@ -316,10 +316,26 @@ def sankey_data(b: MassBalance):
 
 
 def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBalance:
+    """``_outputs`` with the iron that ``outputs: slag_FeO`` (mass fraction of the slag, default 0) keeps in the slag."""
+    feo = mb["outputs"].get("slag_FeO", 0.0)
+    if not 0.0 <= feo <= 0.2:
+        raise ValueError("FeO of the slag must be 0 to 20 %")
+    lost, res = 0.0, _outputs(S, mb, eta_H2)
+    for _ in range(50 if feo else 0):           # less hot metal leaves a little more Si and Mn, so more slag, to the slag
+        new = next(s.elements["Fe"] for s in res.streams if s.name == "Slag") if lost else 0.0
+        if lost and abs(new - lost) < 1e-9 * lost:
+            break
+        lost = new or next(s.mass for s in res.streams if s.name == "Slag") * feo / (1.0 - feo) * frac("FeO", "Fe")
+        res = _outputs(S, mb, eta_H2, feo, lost)
+    return res
+
+
+def _outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0, feo: float = 0.0, Fe_slag: float = 0.0) -> MassBalance:
     """Outputs from the inputs by element balances (used when the inputs are varied).
 
     Fixed by the data file (Table 3, Table 1, Table 5): dust rate and analysis, hot metal analysis.
-      hot metal  = (Fe in - Fe in dust) / Fe fraction of the hot metal (no FeO in slag)
+      hot metal  = (Fe in - Fe in dust - Fe in slag) / Fe fraction of the hot metal; feo: FeO of the slag [mass fraction],
+                   Fe_slag: the iron that goes with it [kg/hr]
       slag       = CaO, MgO, Al2O3, TiO2 from Ca, Mg, Al, Ti in - dust;
                    SiO2 and MnO from Si, Mn in - hot metal - dust;
                    S from S in - hot metal, if the charge analyses contain S;
@@ -343,7 +359,7 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
     unan -= dust - sum(dust_el.values())     # the dust also carries part of the unanalysed mass
 
     hmc = comp["hot_metal"]
-    hm = max(rest["Fe"], 0.0) / hmc["Fe"]
+    hm = max(rest["Fe"] - Fe_slag, 0.0) / hmc["Fe"]
     hm_el = {e: hm * f for e, f in hmc.items() if e in ELEMENTS}
     hm = sum(hm_el.values())                 # the printed analysis sums to 1.002, keep the mass consistent
     # P and S are not analysed in the charge: they come from its unanalysed part
@@ -363,6 +379,11 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
     if tot["S"] > 0:            # sulphur analysed in the charge: what is not in the hot metal goes to the slag
         slag_ox["S"] = slag_el["S"] = max(rest["S"], 0.0)
     slag = sum(slag_ox.values()) + max(unan, 0.0)
+    if feo:
+        slag_ox["FeO"] = slag * feo / (1.0 - feo)
+        for e in FORMULA["FeO"]:
+            slag_el[e] += slag_ox["FeO"] * frac("FeO", e)
+        slag += slag_ox["FeO"]
     slag_comp = {k: v / slag for k, v in slag_ox.items() if v > 0} if slag > 0 else {}
 
     nC = (rest["C"]) / M["C"]
@@ -392,7 +413,7 @@ def _predict_outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0) -> MassBala
             Stream("Hot metal", "out", hm, hm_el, "computed: Fe balance, analysis of Table 3",
                    compounds=metal_compounds(hm_el)),
             Stream("Slag", "out", slag, slag_el, "computed: oxide balance + unanalysed part of the charge",
-                   compounds={k: v for k, v in slag_ox.items() if k in SLAG_OXIDES}),
+                   compounds={k: v for k, v in slag_ox.items() if k in SLAG_OXIDES or k == "FeO"}),
             Stream("Dust", "out", dust, dust_el, "Table 3 (fixed)",
                    compounds={k: dust * v for k, v in oxide_compounds(comp["dust"]).items()})]
     return MassBalance(inputs + outs, mb.get("source", ""), g, slag_comp,

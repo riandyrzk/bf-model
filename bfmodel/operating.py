@@ -9,6 +9,7 @@ Everything is scaled from the furnace file: a quantity of the paper's operating 
 therefore exactly the validated case. Assumptions: README lists 3e and 3f.
 Separate ores: ``inputs["materials"]`` (see ores.separate) gives sinter, lump ore and pellet their own analysis (``compositions``) and
 their own size, porosity and reducibility (``ores``). The file's own operating point stays the reference (README list 3i).
+FeO of the slag: ``inputs["slag_FeO"]`` (mass fraction, default 0), only for the element balance (production.py, list 3p).
 Moisture: ``inputs["moisture"]`` {material: share of the wet mass}; the t/h stay dry and the water comes on top (moisture.py, list 3j).
 The gas temperature at the tuyeres follows from hot blast, oxygen, moisture, oil and coal (raceway.py).
 """
@@ -107,6 +108,8 @@ def balance_case(case: dict, inputs: dict) -> dict:
     mb["compositions"]["pci"] = {k: v for k, v in case["raceway"]["coal"].items() if k in ("C", "H", "O", "N")}
     mb["compositions"].update(copy.deepcopy(inputs.get("materials", {}).get("compositions", {})))
     mb["ore_split"] = {k: inputs[k] for k in ORES}
+    if inputs.get("slag_FeO"):
+        mb["outputs"]["slag_FeO"] = inputs["slag_FeO"]
     water = water_of(inputs)
     if water:
         mb["inputs"]["burden_water"] = water
@@ -119,7 +122,10 @@ def predicted_balance(case: dict, inputs: dict) -> MassBalance:
 
 
 def model_overrides(case: dict, inputs: dict) -> dict:
-    """Overrides for ``simulate`` / ``simulate2d``. Empty when the inputs are those of the file."""
+    """Overrides for ``simulate`` / ``simulate2d``. Empty when the inputs are those of the file.
+
+    FeO in the slag counts only in the element balance: the models reduce all iron (README list 3p)."""
+    inputs = {k: v for k, v in inputs.items() if k != "slag_FeO"}
     out, water = _dry_overrides(case, inputs), water_of(inputs)
     if water:
         out.setdefault("operation", {})["burden_water"] = water

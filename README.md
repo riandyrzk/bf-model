@@ -90,6 +90,8 @@ bfmodel/energy.py        energy use and CO2 of the furnace per t hot metal
 scripts/validate_co2.py  CO2 against Muchi (1967), Table 4, and the effect of the inputs
 bfmodel/cokerate.py      coke and blast the ore needs, from carbon and heat balance of the 2D model
 bfmodel/directreduction.py  iron reduced directly by carbon or indirectly by gas: share, heat, carbon
+bfmodel/production.py    elements, blast that really enters, use of heat and carbon from the measured top gas
+scripts/validate_production.py  the same for the furnaces of Muchi (1967), effect of measurement errors
 scripts/validate_coke_rate.py  calculated against measured coke rate, effect of the inputs
 bfmodel/enthalpy.py      corrected heat contents of gas, burden, metal and slag
 bfmodel/raceway.py       tuyere zone: hot blast, oxygen, coal -> flame temperature and gas
@@ -586,7 +588,7 @@ top gas dust. It is another view of the mass balance that was already there, so 
 | Iron oxides | each has no closure of its own; the table shows what is used up and formed (out - in) | they are reduced; only total iron must balance |
 | FeO inside the furnace | not in the table: it forms and is reduced again before the outlet | the stages along the height are in the tab Reduction. The 1D and 2D models charge all ore iron as Fe2O3 (Muchi 1967), so they do not start from the Fe3O4 of this table |
 | Si and Mn of the hot metal | given as SiO2 and MnO | so that these rows balance |
-| Iron in the slag | none (list 7, item 8) | not analysed in the journal. Harvey, *ISIJ Int.* 60 (2020) 1159 uses 0.3 % Fe in slag: about 0.15 t/h here, 0.1 % of the iron |
+| Iron in the slag | none (list 7, item 8) unless FeO in slag is typed in (list 3p) | not analysed in the journal. Harvey, *ISIJ Int.* 60 (2020) 1159 uses 0.3 % Fe in slag: about 0.15 t/h here, 0.1 % of the iron |
 | CaO and MgO of the limestone | the oxide only; the CO2 goes to the gas | carbonates decompose (R4) |
 | Top gas | carries these compounds only as dust; amount and analysis of the dust fixed (list 7, item 9) | no dust model |
 | Coke and coal ash | Al2O3 of the coke and all coal ash borrowed from the literature (list 3g); iron in the ash not included | the journal gives no Al2O3 and no iron for the coke |
@@ -768,6 +770,39 @@ How much of the iron is reduced directly by carbon, and what that does to the en
 
 ![Tab Heat balance](docs/figures/app_direct_reduction.png)
 
+**3p. Figures of a running furnace (`bfmodel/production.py`, page Model, tab *Production*, Dec 25, 2026)**
+
+What a plant works out from its weights, its blast and its top gas analysis: where every element goes, the blast that really enters, the use of heat, carbon and hydrogen. No result of the 1D and 2D
+models changes. Two columns: the measured top gas (typed in; start values of Muchi (1967): Table 4 observed, 209 C from Table 1) and the top gas of the 2D model.
+
+| Item | Choice | Reason |
+|---|---|---|
+| Top gas volume | carbon charged - hot metal - dust = CO + CO2 of the gas | nothing else holds carbon; CH4 is not counted |
+| Blast that enters | N2 of that volume - N2 of the coal, divided by the N2 share of the blast; N2 of the gas = 100 - CO - CO2 - H2 | N2 does not react. Leakage = 1 - this blast / blast of the blower. No N2 in coke and no nitrogen blown elsewhere (**ASSUMED**: bell or hopper nitrogen would hide leakage) |
+| Hydrogen use | H2 of blast moisture, oil and coal that is not in the dry gas has become H2O | hydrogen balance; H2 from coke is not counted |
+| Heat used | (heat in - top gas - heat losses) / heat in | Definition of the Chinese heat balance, effective heat / heat in; about 90 % when all oxides count as split into their elements, as here (encyclopedia of the China Association for Science and Technology, kepuchina.cn, "高炉热量有效利用系数"; **no journal read for it**). Left empty if the heat in does not cover the needs |
+| Heat of the carbon used | heat the oxidised carbon gave / heat if all of it became CO2 = 0.281 + 0.719 x CO2 share | heats of formation (list 3l); CO2 of the limestone left out. **No source read**: definition written out here |
+| Heat balance | first and last state of every material, above 25 C. In: carbon to CO and CO2, hydrogen to H2O, hot blast, charge. Out: iron oxides, Si, Mn, P and C of the metal, limestone, steam, coal, metal, slag, drying, top gas; the rest is heat loss | the path inside the furnace does not matter, so the 2D model is not needed. Data of list 3l; ore FeO as Fe3O4 (list 3k); slag 30 K hotter than the metal (Muchi 1967, Table 5) |
+| Left out | cracking heat of oil, heat of the dust, sulphur, heat of slag formation | small or no data; they end up in the heat losses |
+| Iron in the slag | typed in as FeO in slag (page Model, *Hot metal and sulphur*), start value 0 | the journal does not analyse it. Example: 0.41 %, Song et al., *High Temp. Mater. Processes* 39 (2020) 10, Table 4. Changes hot metal and slag of the element balance only; the 2D model and the calculated coke rate still reduce all iron |
+| Dust | fixed amount and analysis of the journal | list 7, item 9 |
+
+**Result with the measured gas of the journal** (`python scripts/validate_production.py`, results/production.csv):
+
+| | Blast given [Nm3/min] | Blast from the gas | Leakage | Heat used | Heat of the carbon used | Hydrogen use | Heat losses |
+|---|---|---|---|---|---|---|---|
+| Furnace A | 2942 | 3054 | -3.8 % | 90.0 % | 58.7 % | 22 % | 5.3 % of the heat in |
+| Furnace D | 2837 | 2844 | -0.2 % | 92.1 % | 58.7 % | 5.5 % | 3.0 % |
+
+- **The journal data show no leakage.** A negative value means the gas analysis, blast and coke do not fit exactly.
+- **Good: the heat closes with 3 to 5 % losses** without any fitting, and the heat used is near the 90 % of the source.
+- **How exact it is**: 0.5 points more CO or CO2 raise the leakage by 2 points, 1 % more coke lowers it by 1 point, 0.5 points H2 change it by 1 point. So a leakage below about 3 % cannot be told from zero.
+- **Hydrogen use is weak**: 0.5 points H2 change it by 9 points (A) and about 16 (D). The 2D model gives only 1 to 3 %. For A that is too low against the 22 % of the measured gas; for D the measurement is too uncertain to tell.
+- With the gas of the 2D model and the heat data of 1967, 77 GJ/h are missing in A: the heat from nowhere of list 3l, seen from outside.
+- Charge at 25 C instead of 178 C (Table 6) raises the heat used to 92.3 % (A) and 94.7 % (D) and leaves 2.9 and 0.3 % for losses.
+
+![Tab Production](docs/figures/app_production.png)
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -815,6 +850,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 12 | Energy and CO2: furnace only, all CO of the top gas counted as burnt in the total, heating value of the oil from IPCC, all hydrogen as H2 | list 3m |
 | 13 | Calculated coke rate (optional): heat losses from Eq. (106) of Muchi (1967), ore given, coke and blast calculated, no cracking heat of oil | list 3n |
 | 14 | Iron reduced directly (display only): carbon takes oxygen only from FeO; FeO left at the tuyeres is reduced completely by carbon in the hearth | list 3o |
+| 15 | Production figures (display only): no nitrogen blown in besides the blast, FeO in slag 0 until typed in, definitions of heat and carbon use without a journal | list 3p |
 
 Approved by yann on Dec 25, 2026: ore share across the radius of Shen et al. (2015) as start setting of the page *Model* (list 3e).
 
@@ -900,7 +936,7 @@ fluidity (Chang, Jiao, Zhang, Ning, *ISIJ Int.* 59 (2019) 39-45).
 | 5 | Limestone CaO is charged as CaCO3 | Table 5 gives CaO; R4 decomposes CaCO3 |
 | 6 | Top gas H2O is not in Table 4 (dry analysis); the H balance uses H2 only | paper gives dry gas; explains D H at 88% |
 | 7 | Charge moisture is 0 unless given (list 3j); coke volatiles are not included | not given in the paper |
-| 8 | Computed mode: no FeO in the slag (all Fe not in dust goes to the hot metal) | Table 1 slag analysis has no FeO |
+| 8 | Computed mode: no FeO in the slag (all Fe not in dust goes to the hot metal), unless typed in on page Model (list 3p) | Table 1 slag analysis has no FeO |
 | 9 | Computed mode of the tab on page Details: hot metal analysis and dust (rate, analysis) stay as in Tables 1, 3, 5 when inputs change | the paper gives one operating point; change them in the panel if you have data |
 | 10 | Computed mode: the unanalysed part of the charge (coke ash not analysed, LOI, ...) goes to the slag as "not analysed" | it is mostly ash; keeps the total at 100 % |
 | 11 | Computed mode: H leaves as H2 unless eta_H2 > 0 | Table 4 is a dry analysis |
@@ -1319,7 +1355,7 @@ The single list of what is still to be done; keep it current together with the a
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the thirteen assumptions in list 6.**
+9. **Decide the fifteen assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.
@@ -1340,6 +1376,7 @@ The single list of what is still to be done; keep it current together with the a
 26. **Energy and CO2** (list 3m, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant.
 27. **Calculated coke rate** (list 3n, Dec 25, 2026). Left: why hydrogen (oil, coal) saves too much coke and the hot blast too little; cracking heat of oil; heat losses and coke rate of a plant; blast given and ore calculated; the setting Burden flow and liquid.
 28. **Iron reduced directly** (list 3o, Dec 25, 2026). Left: measured share of a furnace from its own gas and heat data; basis (iron or oxygen) of the literature values.
+29. **Production figures** (list 3p, Dec 25, 2026). Left: gas analysis, blower blast, FeO in slag and dust of a plant; a journal for the two coefficients; why the 2D model uses so little hydrogen; table of what moves the coke rate; design of a furnace for a given hot metal.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 
