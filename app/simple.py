@@ -13,6 +13,7 @@ import furnace3d as f3
 import furnacefig as ff
 import layerfig as lf
 from bfmodel import available_furnaces, load_case, simulate, simulate2d
+from bfmodel.cokerate import solve_coke_rate
 from bfmodel.composition import assumed_point, charge_impurities, composition, limestone_for_basicity, modern_data
 from bfmodel.compounds import IRON, compound_balance, measured_check
 from bfmodel.config import deep_merge, display_name
@@ -57,6 +58,14 @@ def solve(furnace: str, overrides: str, settings: str, kinetics: str = "{}", _st
             math.isfinite(v) for v in f.meta["top_gas"].values()):
         f = simulate2d(*args)
     return f
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def coke_rate(furnace: str, key: str, _build, _metal, _prepare, _start, _callback):
+    """Coke and blast from the 2D model. ``key``: everything typed in that the functions depend on."""
+    q = json.loads(key)
+    r = solve_coke_rate(furnace, q["inputs"], q["loss"], build=_build, metal=_metal, prepare=_prepare, init=_start, callback=_callback)
+    return dict(coke=r.inputs["coke"], Fb=r.inputs["Fb"], field=r.field, converged=r.converged, loss=r.loss, history=r.history)
 
 
 @st.cache_data(show_spinner="Running the 1D model...", max_entries=20)
@@ -105,12 +114,12 @@ with left, st.container(border=True, height=760, key="p_in"):
         "heat and leaves out the melting of the ore.\n\n**Corrected**: heat contents of gas, coke, ore, metal and slag each by itself, with melting, and a heat "
         "balance of the whole furnace. The ore has its measured size and the FeO of its analysis. README list 3l.")) != "Muchi (1967)"
 
-    def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None, hide=False):
+    def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None, hide=False, off=False):
         """Number box; returns the exact file value until the user changes the (rounded) number shown."""
         shown = float(fmt % v0)
         if pre + key not in st.session_state:
             st.session_state[pre + key] = shown
-        v = col.number_input(label, float(lo), float(hi), step=float(step), format=fmt, key=pre + key, help=help,
+        v = col.number_input(label, float(lo), float(hi), step=float(step), format=fmt, key=pre + key, help=help, disabled=off,
                              label_visibility="collapsed" if hide else "visible")
         return v0 if abs(v - shown) < 1e-9 else v
 
@@ -145,12 +154,31 @@ with left, st.container(border=True, height=760, key="p_in"):
                        help="RI, sinter and lump ore: Zeng et al., ISIJ Int. 65 (2025) 1803; their FeO: Guo et al., Metals 16 (2026) 12; pellet: Deng et al., Metalurgija 60 (2021) 185; porosity: Barustan et al., "
                             "ISIJ Int. 64 (2024) 1517; size of sinter and lump ore: Muchi (1967). All assumed for this furnace: replace with plant data.")
 
+    ck = pre + "coke_by"
+    st.session_state.setdefault(ck, "Typed in")
+    calc = st.segmented_control("Coke and blast", ["Typed in", "Calculated"], key=ck, required=True, help=(
+        "**Typed in**: the boxes Coke and Dry blast below; the page warns when they do not fit the ore.\n\n**Calculated**: the 2D model looks for the coke and the "
+        "blast this ore needs, so that carbon balance and heat balance of the whole furnace both close. The boxes Coke and Dry blast are then not "
+        "used. It takes 3 to 5 runs, usually about half a minute, one to two minutes with calculated layers, and needs the corrected heat data. README list 3n.")) == "Calculated"
+    loss = None
+    if calc:
+        g_ = case0["geometry"]
+        eq106 = (400.0 * g_["Db"] + 1000.0 * g_["D1"] + 100.0) * 4.1868e-3 if g_.get("Db") and g_.get("D1") else 55.0
+        loss = num(st, "loss", "Heat losses of the furnace (GJ/h)", eq106, 0, 500, 5, help=(
+            "Wall and hearth together. Start value: Eq. (106) of Muchi (1967) for this furnace size. 10 GJ/h more costs about 5 kg/t of coke. "
+            "Replace it with the cooling water data of a plant."))
+        size_ = [st.session_state.get(pre + k, g_.get(k)) for k in ("Db", "D1")]
+        if all(size_) and abs((own_ := (400.0 * size_[0] + 1000.0 * size_[1] + 100.0) * 4.1868e-3) - eq106) > 0.5:
+            st.caption(f"Eq. (106) gives {own_:.0f} GJ/h for the furnace size you typed in.")
+        if not true_heat:
+            true_heat = True
+            st.caption("Calculated with *Heat data: Corrected*: with the data of 1967 the furnace gets about 19 % too much heat.")
     st.markdown("**Charge** (t/h, dry)")
     c = st.columns(2)
     inp = {}
     for i, (k, lab, step) in enumerate([("sinter", "Sinter", 5), ("lump_ore", "Lump ore", 5), ("pellet", "Pellet", 5),
                                         ("coke", "Coke", 1), ("limestone", "Limestone", 1)]):
-        inp[k] = num(c[i % 2], k, lab, base[k], 0.0 if k != "coke" else 1.0, 2000, step)
+        inp[k] = num(c[i % 2], k, lab, base[k], 0.0 if k != "coke" else 1.0, 2000, step, off=calc and k == "coke")
     hold = None
     if three:
         inp["materials"] = materials
@@ -177,7 +205,7 @@ with left, st.container(border=True, height=760, key="p_in"):
                    "charge temperature too.")
     st.markdown("**Blast**")
     c = st.columns(2)
-    inp["Fb"] = num(c[0], "Fb", "Dry blast (Nm³/min)", base["Fb"], 200, 12000, 50, "%.0f")
+    inp["Fb"] = num(c[0], "Fb", "Dry blast (Nm³/min)", base["Fb"], 200, 12000, 50, "%.0f", off=calc)
     inp["humidity"] = num(c[1], "hum", "Moisture (g/Nm³)", base["humidity"], 0, 100, 1)
     inp["T_blast"] = K0 + num(c[0], "Tb", "Hot blast temp. (°C)", base["T_blast"] - K0, 700, 1400, 10, "%.0f")
     inp["O2_enrichment"] = num(c[1], "o2", "Added oxygen (%)", base["O2_enrichment"], 0, 15, 0.5,
@@ -267,9 +295,10 @@ with left, st.container(border=True, height=760, key="p_in"):
 start = ore_profile()
 settings = ore_profile(rel)
 if true_heat and flowing:
-    true_heat = False
+    true_heat = calc = False
     with left:
-        st.warning("Corrected heat data do not work with *Burden flow and liquid* yet: this run uses the data of 1967.")
+        st.warning("Corrected heat data and a calculated coke rate do not work with *Burden flow and liquid* yet: this run uses the data of 1967 and "
+                   "the coke and blast typed in.")
 if true_heat:
     settings["heat_data"] = "corrected"
 if race:
@@ -289,32 +318,59 @@ try:
                 raise ValueError(f"the analysis of {h.lower()} is not possible: Fe must be 20 to 70 % and all oxides together at most 100 %")
             if inp[k] > 0 and not (materials["ores"][k]["size"] > 0 and 0.02 <= materials["ores"][k]["porosity"] <= 0.7):
                 raise ValueError(f"size or porosity of {h.lower()} is out of range")
-    if hold is not None:
-        inp["limestone"] = limestone_for_basicity(case_hm, inp, hold, ref=ref_hm, **chem)
-    comp0 = composition(case_hm, base, ref=ref_hm, **chem0)
-    comp = composition(case_hm, inp, None if T_hm is None else T_hm + K0, ref=ref_hm, **chem)
-    over = corrected_overrides(case0, inp) if true_heat else model_overrides(case0, inp)
     changed_geo = {k: v for k, v in geo.items() if v != float(geo0[k])}
     if changed_geo:
         g = {**geo0, **changed_geo}
         if g["Db"] < max(g["D0"], g["D1"]):
             raise ValueError("the belly must be at least as wide as the throat and the hearth")
-        over["geometry"] = changed_geo
-    for block, key, v, v0 in (("top", "t0", t0 + K0, case0["top"]["t0"]), ("top", "p0_gauge", p0, case0["top"]["p0_gauge"])):
-        if abs(v - v0) > 1e-6:
-            over.setdefault(block, {})[key] = v
-    if explicit:
-        ch = charge_layers(deep_merge(case0, over))
-        settings.update(gas_flow="explicit", dz=0.1, layer_stack=dict(pair_height=round(ch["h_ore"] + ch["h_coke"], 4)))
-    if flowing:
-        settings = burden_flow_settings(settings)
+
+    def prepare(i):
+        """Limestone that follows the slag."""
+        return i if hold is None else {**i, "limestone": limestone_for_basicity(case_hm, i, hold, ref=ref_hm, **chem)}
+
+    def metal_of(i):
+        return composition(case_hm, i, None if T_hm is None else T_hm + K0, ref=ref_hm, **chem)
+
+    def build(i):
+        """Inputs -> overrides and settings of the 2D run, without those of the equations of Shen et al."""
+        o, s_ = corrected_overrides(case0, i) if true_heat else model_overrides(case0, i), dict(settings)
+        if changed_geo:
+            o["geometry"] = changed_geo
+        for block, key, v, v0 in (("top", "t0", t0 + K0, case0["top"]["t0"]), ("top", "p0_gauge", p0, case0["top"]["p0_gauge"])):
+            if abs(v - v0) > 1e-6:
+                o.setdefault(block, {})[key] = v
+        if explicit:
+            ch = charge_layers(deep_merge(case0, o))
+            s_.update(gas_flow="explicit", dz=0.1, layer_stack=dict(pair_height=round(ch["h_ore"] + ch["h_coke"], 4)))
+        return o, burden_flow_settings(s_) if flowing else s_
+
+    def with_equations(i):
+        o, s_ = build(i)
+        return (deep_merge(o, eq_over) if shen else o), kin_over, s_
+
+    comp0 = composition(case_hm, base, ref=ref_hm, **chem0)
+    with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
+        f0 = solve(furnace, "{}", json.dumps(start, sort_keys=True))
+    found = None
+    if calc:
+        asked = {k: v for k, v in inp.items() if k not in ("coke", "Fb")}
+        key = json.dumps(dict(inputs={**asked, "coke": base["coke"], "Fb": base["Fb"]}, loss=loss, settings=settings, geo=changed_geo, t0=t0, p0=p0, shen=shen,
+                              explicit=explicit, hold=hold, T_hm=T_hm, chem=chem, modern=modern), sort_keys=True)
+        with mid, st.spinner("Looking for the coke rate: 3 to 5 runs of the 2D model, about half a minute..."):
+            found = coke_rate(furnace, key, with_equations, metal_of, prepare, f0, None)
+        inp.update(coke=found["coke"], Fb=found["Fb"])
+    inp = prepare(inp)
+    comp = metal_of(inp)
+    over, settings = build(inp)
     is_base = not over and settings == start
     if shen:
         over = deep_merge(over, eq_over)
     over_s, set_s = json.dumps(over, sort_keys=True), json.dumps(settings, sort_keys=True)
-    with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
-        f0 = solve(furnace, "{}", json.dumps(start, sort_keys=True))
-        f = f0 if is_base else solve(furnace, over_s, set_s, json.dumps(kin_over), _start=f0)
+    if found:
+        f = found["field"]
+    else:
+        with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
+            f = f0 if is_base else solve(furnace, over_s, set_s, json.dumps(kin_over), _start=f0)
     if not all(math.isfinite(v) for v in f.meta["top_gas"].values()):
         raise ValueError("the calculation did not find a stable furnace state")
 except Exception as exc:  # noqa: BLE001  (any failure of the solver is shown, not raised)
@@ -418,6 +474,16 @@ with right, st.container(border=True, height=760, key="p_out"):
                         rd=100 * zn["rd"], dp=(fld.meta["p_bottom"] - float(case["top"]["p0_gauge"] + 1.0332) * 1e4) / 1e4,
                         wall=100 * heat["wall_share"], b2=q.basicity["B2"], Si=100 * q.hot_metal["Si"])
         now = values(comp, f, inp, hb, zz, case)
+        if found:
+            hm_, dc_ = stream(bal, "Hot metal"), 1e6 * base["coke"] / stream(comp0.balance, "Hot metal")
+            st.markdown(f"**Calculated coke rate: {now['coke']:.0f} kg/t hot metal** ({inp['coke']:.1f} t/h) with {inp['Fb']:,.0f} Nm³/min of dry blast "
+                        f"({6e4 * inp['Fb'] / hm_:,.0f} Nm³/t). Start case, from the journal: {dc_:.0f} kg/t.", help=(
+                            "Both balances of the furnace, carbon and heat, close with these numbers. Nothing is fitted. Test on the two furnaces of Muchi (1967): 7 % more "
+                            "coke than measured with an even burden, 9 to 10 % with the ore share of this page. Use it to compare cases more than as an exact number. The model "
+                            "overrates what oil and coal replace and underrates the hot blast: README list 3n."))
+            if not found["converged"]:
+                h_ = found["history"][-1]
+                st.warning(f"The search did not settle fully: carbon {100 * h_['carbon']:+.1f} %, heat {100 * h_['heat']:+.1f} %. Read the coke rate as approximate.")
         ref = None
         if not is_base:
             ref = values(comp0, f0, base, heat_balance(*load_case(furnace), f0), zones(f0), case0)
@@ -441,7 +507,9 @@ with right, st.container(border=True, height=760, key="p_out"):
                        "150 °C (Rustagi et al., Tata Steel). The model does not calculate condensation.")
         c0 = carbon_check(case0, base, f0)["ratio"]
         rr = carbon["ratio"] / c0
-        if rr > 1.05:
+        if found:
+            pass                                    # coke and blast fit the ore by construction
+        elif rr > 1.05:
             st.warning(f"Too little coke for this blast and ore: the furnace would burn {carbon['used'] / 1e3:.0f} t/h of "
                        f"carbon, coke and injected fuel supply {carbon['supplied'] / 1e3:.0f} t/h. Add coke or lower the blast.")
         elif rr < 0.95:
@@ -590,7 +658,7 @@ with right, st.container(border=True, height=760, key="p_out"):
         st.caption("Per t of hot metal, blast furnace only. Net energy use = energy in - heating value of the top gas.", help=(
             "Calculated from the inputs by the element balance (tab Mass balance): all coke, coal and oil charged is counted as used. Coke making, "
             "sintering, stoves, oxygen making and electricity are not counted. Assumptions: README, list 3m."))
-        if not 0.95 <= carbon["ratio"] / carbon_check(case0, base, f0)["ratio"] <= 1.05:
+        if not found and not 0.95 <= carbon["ratio"] / carbon_check(case0, base, f0)["ratio"] <= 1.05:
             st.warning("Coke, blast and ore do not fit together here (see Overview), so do not compare the net energy or the CO2 in the top gas with the "
                        "start. More coke with the same blast makes more CO instead of CO2: both numbers then fall although more fuel is used.")
         c = st.columns(2)
