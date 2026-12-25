@@ -13,14 +13,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 M = {"C": 12.011, "O": 15.999, "Fe": 55.845, "H": 1.008, "N": 14.007, "Si": 28.086, "Ca": 40.078,
-     "Mg": 24.305, "Mn": 54.938, "Al": 26.982, "Ti": 47.867, "P": 30.974, "S": 32.06}
+     "Mg": 24.305, "Mn": 54.938, "Al": 26.982, "Ti": 47.867, "P": 30.974, "S": 32.06, "V": 50.942, "Nb": 92.906}
 FORMULA = {"FeO": {"Fe": 1, "O": 1}, "Fe2O3": {"Fe": 2, "O": 3}, "Fe3O4": {"Fe": 3, "O": 4}, "SiO2": {"Si": 1, "O": 2},
            "CaO": {"Ca": 1, "O": 1}, "MgO": {"Mg": 1, "O": 1}, "MnO": {"Mn": 1, "O": 1},
            "Al2O3": {"Al": 2, "O": 3}, "TiO2": {"Ti": 1, "O": 2}, "CaCO3": {"Ca": 1, "C": 1, "O": 3}, "MgCO3": {"Mg": 1, "C": 1, "O": 3},
            "CO": {"C": 1, "O": 1}, "CO2": {"C": 1, "O": 2}, "N2": {"N": 2}, "H2": {"H": 2},
-           "H2O": {"H": 2, "O": 1}, "O2": {"O": 2}}
-ELEMENTS = ["Fe", "C", "O", "N", "H", "Si", "Ca", "Mg", "Mn", "Al", "Ti", "P", "S"]
-SLAG_OXIDES = {"CaO": "Ca", "MgO": "Mg", "SiO2": "Si", "Al2O3": "Al", "MnO": "Mn", "TiO2": "Ti"}
+           "H2O": {"H": 2, "O": 1}, "O2": {"O": 2},
+           "P2O5": {"P": 2, "O": 5}, "V2O5": {"V": 2, "O": 5}, "Nb2O5": {"Nb": 2, "O": 5}}
+ELEMENTS = ["Fe", "C", "O", "N", "H", "Si", "Ca", "Mg", "Mn", "Al", "Ti", "P", "S", "V", "Nb"]
+SLAG_OXIDES = {"CaO": "Ca", "MgO": "Mg", "SiO2": "Si", "Al2O3": "Al", "MnO": "Mn", "TiO2": "Ti", "V2O5": "V", "Nb2O5": "Nb"}
 VM = 22.4   # Nm3/kgmol
 WATER = "Moisture of the charge"
 
@@ -339,7 +340,10 @@ def _outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0, feo: float = 0.0, F
       slag       = CaO, MgO, Al2O3, TiO2 from Ca, Mg, Al, Ti in - dust;
                    SiO2 and MnO from Si, Mn in - hot metal - dust;
                    S from S in - hot metal, if the charge analyses contain S;
-                   plus the unanalysed part of the solid charge (coke ash, LOI, ...), shown as "not analysed"
+                   P as P2O5, if more P is charged than the hot metal takes;
+                   plus the unanalysed part of the solid charge (coke ash, LOI, ...), shown as "not analysed".
+                   ``outputs: slag_analysed_only`` keeps that part out of the slag, in a stream of its own;
+                   ``outputs: S_to_gas`` is the share of the charged S that leaves with the top gas (default 0)
       top gas    = C in - hot metal - dust; all N and H; O in - slag - dust.
                    CO/CO2 follow from the C and O balances; H2O = eta_H2 * H.
     The total then closes by construction; a negative stream (inputs that cannot make the hot
@@ -376,9 +380,16 @@ def _outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0, feo: float = 0.0, F
     for sp, m in slag_ox.items():
         for e in FORMULA[sp]:
             slag_el[e] += m * frac(sp, e)
+    S_gas = out.get("S_to_gas", 0.0) * tot["S"]
     if tot["S"] > 0:            # sulphur analysed in the charge: what is not in the hot metal goes to the slag
+        rest["S"] -= S_gas
         slag_ox["S"] = slag_el["S"] = max(rest["S"], 0.0)
-    slag = sum(slag_ox.values()) + max(unan, 0.0)
+    if rest["P"] > 1e-6 * tot["P"]:
+        slag_ox["P2O5"] = rest["P"] / frac("P2O5", "P")
+        for e in FORMULA["P2O5"]:
+            slag_el[e] += slag_ox["P2O5"] * frac("P2O5", e)
+    apart = bool(out.get("slag_analysed_only"))
+    slag = sum(slag_ox.values()) + (0.0 if apart else max(unan, 0.0))
     if feo:
         slag_ox["FeO"] = slag * feo / (1.0 - feo)
         for e in FORMULA["FeO"]:
@@ -405,6 +416,7 @@ def _outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0, feo: float = 0.0, F
         gm += water
         for e in ("H", "O"):
             gel[e] += water * frac("H2O", e)
+    gm, gel["S"] = gm + S_gas, S_gas
     ndry = nCO + nCO2 + nN2 + n["H2"]
     g = {k: n[k] / ndry for k in ("CO", "CO2", "N2", "H2")}
     F0 = ndry * VM
@@ -412,10 +424,12 @@ def _outputs(S: list[Stream], mb: dict, eta_H2: float = 0.0, feo: float = 0.0, F
     outs = [Stream("Top gas", "out", gm, gel, f"computed from the inputs ({F0:.0f} Nm3/hr dry)"),
             Stream("Hot metal", "out", hm, hm_el, "computed: Fe balance, analysis of Table 3",
                    compounds=metal_compounds(hm_el)),
-            Stream("Slag", "out", slag, slag_el, "computed: oxide balance + unanalysed part of the charge",
+            Stream("Slag", "out", slag, slag_el, "computed: oxide balance" + ("" if apart else " + unanalysed part of the charge"),
                    compounds={k: v for k, v in slag_ox.items() if k in SLAG_OXIDES or k == "FeO"}),
             Stream("Dust", "out", dust, dust_el, "Table 3 (fixed)",
                    compounds={k: dust * v for k, v in oxide_compounds(comp["dust"]).items()})]
+    if apart and unan > 0:
+        outs.append(Stream("Not analysed", "out", unan, {}, "loss on ignition and other parts of the charge without an analysis"))
     return MassBalance(inputs + outs, mb.get("source", ""), g, slag_comp,
                        meta=dict(F0=F0, observed=False, model_top_gas=False, predicted=True, warnings=warn,
                                  top_gas_wet_H2O=(nH2O + water / mw("H2O")) * VM, slag_not_analysed=max(unan, 0.0)))

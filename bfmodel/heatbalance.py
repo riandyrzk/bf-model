@@ -117,8 +117,9 @@ def burden_at_tuyeres(m: Furnace2D, field: Field2D) -> dict:
 
 
 # heat contents of hot metal and slag as tapped come from enthalpy.py; reductions at 25 C from standard heats of formation [kJ/mol]
-SIDE = {"Si": (28.086, 910.7), "Mn": (54.938, 385.2), "P": (30.974, 0.5 * 1505.0)}     # SiO2, MnO, 1/2 P2O5 -> element + O2
-SIDE_CO = {"Si": 2.0, "Mn": 1.0, "P": 2.5}                                              # kmol CO made per kmol
+SIDE = {"Si": (28.086, 910.7), "Mn": (54.938, 385.2), "P": (30.974, 0.5 * 1505.0),      # SiO2, MnO, 1/2 P2O5 -> element + O2
+        "Ti": (47.867, 944.7), "V": (50.942, 0.5 * 1550.6), "Nb": (92.906, 0.5 * 1899.5)}         # TiO2, 1/2 V2O5, 1/2 Nb2O5; only on the page Design
+SIDE_CO = {"Si": 2.0, "Mn": 1.0, "P": 2.5, "Ti": 2.0, "V": 2.5, "Nb": 2.5}                                              # kmol CO made per kmol
 DISSOLVE_C = 22.6                                                                       # MJ/kmol, graphite into liquid iron
 
 
