@@ -1,0 +1,17 @@
+# Start values of the page Design (bfmodel/design.py, README list 3r). No plant data: every value is ASSUMED unless a source is given; replace them.
+# Ore analyses come from data/ores.yaml, coke and limestone from furnace A (Muchi 1967, Table 5), S and P of the charge from data/modern_assumed.yaml.
+production: 5000.0            # t hot metal per day  # ASSUMED
+mix: {sinter: 50.0, lump_ore: 25.0, pellet: 25.0}      # % of the ore burden, so that these ores need only little limestone  # ASSUMED
+hot_metal: {C: 0.0464, Si: 0.0044, S: 0.00029}         # data/modern_assumed.yaml. Mn and P follow from the charge
+blast: {T: 1373.15, humidity: 15.0, O2_enrichment: 0.0, pci: 100.0, oil: 0.0}   # K, g/Nm3, points above 21 %, kg/t, kg/t  # ASSUMED
+process:
+  basicity: 1.20              # slag CaO/SiO2: middle of the furnaces used here (1.18 and 1.25 Muchi 1967; 1.18 mean of 21 furnaces, Jiao et al. 2017)
+  r_d: 0.45                   # share of the iron reduced directly: typical, Processes 13 (2025) 1702; basis (iron or oxygen) not stated there
+  eta_H2: 0.30                # hydrogen use: Yagi & Muchi (1970) use 0.20, 0.30 and 0.42
+  Mn_to_metal: 0.5            # Wang et al., Metals 14 (2024) 465, Table A5
+  slag_FeO: 0.0041            # Song et al., High Temp. Mater. Processes 39 (2020) 10, Table 4
+  dust: 15.0                  # kg/t; furnaces A and D: 29 and 17 kg/t  # ASSUMED
+  T_top: 473.15               # K, top gas; Muchi (1967): 209 C  # ASSUMED
+  T_hot_metal: 1773.15        # K  # ASSUMED (1504 C mean of 19 furnaces, Zhou et al. 2015)
+  T_charge: 298.15            # K
+  heat_loss: 400.0            # MJ/t, wall and hearth; Eq. (106) of Muchi (1967) gives 377 (A) and 477 (D)  # ASSUMED
