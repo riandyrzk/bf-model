@@ -88,7 +88,7 @@ with left, st.container(border=True, key="d_in"):
         c, h = st.columns(3), start["hot_metal"]
         metal = dict(C=num(c[0], "C (%)", "C", 100 * h["C"], 3, 6, 0.05, "%.2f") / 100, Si=num(c[1], "Si (%)", "Si", 100 * h["Si"], 0, 3, 0.05, "%.2f") / 100,
                      S=num(c[2], "S (%)", "S", 100 * h["S"], 0, 0.3, 0.005, "%.3f") / 100)
-        st.caption("Mn and P follow from the charge: half of the manganese and all phosphorus go to the hot metal. Fe is the rest.")
+        st.caption("Mn, P, V, Ti and Nb follow from the charge and the element distribution below. Fe is the rest.")
     with st.expander("Ores, coke and limestone"):
         c = st.columns(3)
         mix = {k: num(c[j], f"{NAMES[k]} (%)", "mix_" + k, start["mix"][k], 0, 100, 5) for j, k in enumerate(ORES)}
@@ -103,13 +103,17 @@ with left, st.container(border=True, key="d_in"):
         analyses = {k: {e: float(v) / 100 for e, v in edited[NAMES[k]].items() if pd.notna(v)} for k in (*ORES, "coke", "limestone")}
         st.session_state.setdefault(PRE + "wet", False)
         wet = st.checkbox("Typical moisture of the charge (assumed)", key=PRE + "wet", help="Amounts stay dry; the water is added and has to be evaporated.")
-    with st.expander("Slag and dust"):
+    with st.expander("Element distribution and dust"):
+        st.caption("Share that goes to the hot metal, after the dust. The rest goes to the slag. All are assumptions; V and Nb count only if the ores hold V2O5 and Nb2O5 (table above).")
+        c, shares = st.columns(3), start["to_metal"]
+        to_metal = {e: num(c[j % 3], f"{e} (%)", "to_" + e, 100 * v, 90 if e == "Fe" else 0, 100, 0.05 if e == "Fe" else 1, "%.2f" if e == "Fe" else "%.1f") / 100
+                    for j, (e, v) in enumerate(shares.items())}
         c = st.columns(2)
-        FeO = num(c[0], "FeO in slag (%)", "FeO", 100 * p0["slag_FeO"], 0, 5, 0.1, "%.2f") / 100
+        S_gas = num(c[0], "S to the top gas (%)", "S_gas", 100 * p0["S_to_gas"], 0, 50, 1, help="The S of the hot metal is given above; what is left goes to the slag.") / 100
         dust = num(c[1], "Dust (kg/t)", "dust", p0["dust"], 0, 100, 1)
 
-spec = {**start, "production": output, "mix": mix, "hot_metal": metal, "blast": blast, "analyses": analyses, "moisture": moisture_data() if wet else {},
-        "process": {**p0, "r_d": r_d, "eta_H2": eta, "basicity": basic, "heat_loss": loss, "T_top": T_top + 273.15, "T_hot_metal": T_hm + 273.15, "slag_FeO": FeO, "dust": dust}}
+spec = {**start, "production": output, "mix": mix, "hot_metal": metal, "blast": blast, "analyses": analyses, "to_metal": to_metal, "moisture": moisture_data() if wet else {},
+        "process": {**p0, "r_d": r_d, "eta_H2": eta, "basicity": basic, "heat_loss": loss, "T_top": T_top + 273.15, "T_hot_metal": T_hm + 273.15, "S_to_gas": S_gas, "dust": dust}}
 
 with right, st.container(border=True, key="d_out"):
     try:
@@ -143,7 +147,7 @@ with right, st.container(border=True, key="d_out"):
         text = f"Coke rate and r_d fit together: the indirect reduction needs {100 * d.eta_w:.1f} % of the CO and hydrogen, at 950 °C {100 * d.eta_eq:.1f} % can react."
         st.markdown(text + (f" Heat left for the losses: {d.losses:.0f} MJ/t (furnaces A and D of Muchi 1967: 377 and 477)." if typed else ""))
 
-    t1, t2, t3, t4 = st.tabs(["Materials", "Products", "Heat and carbon", "Coke rate and r_d"])
+    t1, t2, t5, t3, t4 = st.tabs(["Materials", "Products", "Elements", "Heat and carbon", "Coke rate and r_d"])
     with t1:
         table([(NAMES[k], round(v, 1), round(v * day)) for k, v in d.rates.items() if v > 0], ["Material", "kg/t hot metal", "t/day"])
         st.markdown(f"Dry blast **{d.blast * output / 1440:.0f} Nm³/min** at {blast['T'] - 273.15:.0f} °C. Flame temperature about {d.T_flame - 273.15:.0f} °C.")
@@ -159,6 +163,14 @@ with right, st.container(border=True, key="d_out"):
             st.markdown(f"**Top gas**, {gas_nm3 * output / 24:,.0f} Nm³/h dry")
             table([(k, round(100 * v, 1)) for k, v in b.top_gas.items()], ["Gas", "% dry"])
             st.markdown(f"CO use {100 * u['eta_CO']:.1f} %, dust {dust:.0f} kg/t.")
+        lost = next((s.mass for s in b.streams if s.name == "Not analysed"), 0.0)
+        st.caption(f"Slag counts only the analysed oxides and sulphur. {lost:.0f} kg/t of the charge has no analysis (loss on ignition and others) and is left out.")
+    with t5:
+        rows, share = d.distribution(), lambda v, r: round(100 * v / r["charge"], 1) if r["charge"] else None
+        table([(r["element"], round(r["charge"], 2), round(r["metal"], 2), round(r["slag"], 2), round(r["gas"], 2), round(r["dust"], 2), share(r["metal"], r), share(r["slag"], r))
+               for r in rows], ["Element", "Charge (kg/t)", "Hot metal", "Slag", "Top gas", "Dust", "To metal (%)", "To slag (%)"])
+        S, S_slag = d.hot_metal["S"], b.slag_comp.get("S", 0.0)
+        st.markdown((f"Sulphur in slag / hot metal: **{S_slag / S:.0f}**. " if S else "") + "Shares are of the charge, so the dust is included.")
     with t3:
         c = st.columns(2)
         with c[0]:
@@ -179,4 +191,4 @@ with right, st.container(border=True, key="d_out"):
         st.plotly_chart(fig, width="stretch")
         st.caption("A design must lie on or above both lines. Where they cross is the lowest coke rate for these inputs."
                    + (f" Red line: heat losses of {loss:.0f} MJ/t." if typed else ""))
-    st.caption("Element and heat balances only, basis 1 t of hot metal. For furnaces A and D of Muchi (1967) the coke rate comes out 7 % too low and 4 % too high (README list 3r).")
+    st.caption("Element and heat balances only, basis 1 t of hot metal. For furnaces A and D of Muchi (1967) the coke rate comes out 9 % too low and 3 % too high (README list 3r).")

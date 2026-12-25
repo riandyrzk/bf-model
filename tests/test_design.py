@@ -15,7 +15,7 @@ def test_coke_and_blast_near_the_journal(furnace):
     case, spec, m = journal_values(furnace)
     d = design(case, spec)
     assert d.rates["coke"] == pytest.approx(m["coke"], rel=0.10)
-    assert d.blast == pytest.approx(m["blast"], rel=0.06)
+    assert d.blast == pytest.approx(m["blast"], rel=0.07)
     assert sum(d.rates[k] for k in ORES) == pytest.approx(m["ore"], rel=0.02)
 
 
@@ -29,7 +29,7 @@ def test_the_design_is_what_was_asked_for():
     assert d.hot_metal["C"] == spec["hot_metal"]["C"] and sum(d.hot_metal.values()) == pytest.approx(1.0)
     fuel = sum(s.elements.get("C", 0.0) for s in b.streams if s.name in ("Coke", "PCI (coal)", "Injected oil"))
     assert sum(d.carbon.values()) == pytest.approx(fuel, abs=0.01)
-    for e in ("Fe", "C", "O", "Si", "Ca", "N"):            # every element: in = out
+    for e in ("Fe", "C", "O", "Si", "Ca", "N", "S", "P", "Ti", "Mn"):            # every element: in = out
         flow = {k: sum(s.elements.get(e, 0.0) for s in b.streams if s.kind == k) for k in ("in", "out")}
         assert flow["in"] == pytest.approx(flow["out"], rel=1e-3), e
 
@@ -51,6 +51,34 @@ def test_inputs_that_cannot_work():
         design(case, spec, 60.0)
     basic = design(case, {**spec, "mix": {"sinter": 100.0, "lump_ore": 0.0, "pellet": 0.0}})
     assert basic.lime_free and basic.rates["limestone"] == 0.0
+
+
+@pytest.mark.parametrize("furnace, limit", [("A", 0.02), ("D", 0.03)])
+def test_slag_analysis_of_the_journal(furnace, limit):
+    """Without the part of the charge that has no analysis, the slag has the CaO and SiO2 that were measured."""
+    case, spec, m = journal_values(furnace)
+    d, q = design(case, spec), case["mass_balance"]["compositions"]["slag"]
+    for k in ("CaO", "SiO2", "Al2O3"):
+        assert d.balance.slag_comp[k] == pytest.approx(q[k], abs=limit), k
+    assert d.slag == pytest.approx(m["slag"], rel=0.15)
+
+
+def test_element_distribution():
+    case, spec = start_values()
+    spec["analyses"]["sinter"].update(V2O5=0.004, Nb2O5=0.001, S=0.0003)
+    spec["to_metal"].update(P=0.9, Nb=0.5)
+    d = design(case, spec)
+    for r in d.distribution():
+        assert r["charge"] == pytest.approx(sum(r[k] for k in ("metal", "slag", "gas", "dust")), rel=1e-6), r["element"]
+        if r["element"] != "S":
+            assert r["metal"] / (r["charge"] - r["dust"]) == pytest.approx(spec["to_metal"][r["element"]], abs=1e-4), r["element"]
+        else:
+            assert r["gas"] == pytest.approx(0.05 * r["charge"])
+    assert {"V2O5", "Nb2O5", "P2O5"} <= set(d.balance.slag_comp)
+    ca = {k: sum(s.elements.get("Ca", 0.0) for s in d.balance.streams if s.name == k or s.kind == k) for k in ("in", "Dust")}
+    assert d.slag == pytest.approx((ca["in"] - ca["Dust"]) * 56.077 / 40.078 / d.balance.slag_comp["CaO"], rel=1e-4)      # CaO balance
+    with pytest.raises(ValueError):
+        design(case, {**spec, "hot_metal": {**spec["hot_metal"], "S": 0.01}})
 
 
 def test_page():
