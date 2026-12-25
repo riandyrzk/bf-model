@@ -32,6 +32,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
+from . import enthalpy as en
 from . import kinetics as kn
 from . import kinetics_vec as kv
 from . import moisture as mo
@@ -83,6 +84,8 @@ DEFAULTS_2D = dict(
     # factor_hot between the two temperatures of t_range. The defaults are Eq. 81 of Muchi (1967); Shen et al. (2015): 0.2, 9, 0.02
     # fusion_of: "all": factor_hot holds for the whole bed; "ore": only for the share of the ore, coke keeps `factor` (burden_flow != "plug")
     # factor_coke: own factor for the share of the coke, at every temperature (with fusion_of = "ore"); None: `factor`
+    heat_data="1967",     # "1967": specific heats and heats of reaction as printed by Muchi (1967); "corrected": heat contents above 25 C, see
+                          # enthalpy.py (contains the heat of fusion over latent_range, latent_heat is then not used)
     latent_heat=False,    # True: melting the ore takes operation.sum_latent [kcal/hr], evenly over latent_range (enthalpy method)
     latent_range=[1473.0, 1673.0],
     heat_exchange=dict(factor=1.0, Re_factor=1.0, factor_hot=None, t_range=[1473.0, 1673.0], fusion_of="all", factor_coke=None),
@@ -173,6 +176,13 @@ class Furnace2D:
         fusion = s["heat_exchange"].get("fusion_of", "all")
         if fusion not in ("all", "ore") or (fusion == "ore" and s["burden_flow"] == "plug"):
             raise ValueError('heat_exchange.fusion_of must be "all" or "ore"; "ore" needs burden_flow = "columns" or "potential"')
+        if s["heat_data"] not in ("1967", "corrected"):
+            raise ValueError(f'heat_data must be "1967" or "corrected", not {s["heat_data"]!r}')
+        self.true_heat = s["heat_data"] == "corrected"
+        if self.true_heat:
+            if s["burden_flow"] != "plug":
+                raise ValueError('heat_data = "corrected" works with burden_flow = "plug" only')
+            self.kin = {**kin, "heats": {**kin["heats"], **en.reaction_heats()}}
         self.m1 = Furnace1D(case, kin)          # shared constants: env, psi, U, top state
         self.geo = ShaftGeometry.from_dict(case["geometry"])
         self.opts = self.m1.opts
@@ -201,7 +211,8 @@ class Furnace2D:
             raise ValueError("layered_voids works with one coke size only; use gas_flow = 'layers' with coke_size_profile")
         sauter = lambda po, pc, dc: po / d_ore + pc / dc + phiL / bu["dL"]  # noqa: E731
         dp_j = bu["dp"] * sauter(phiO, phiC, bu["dc"]) / sauter(phiO * m, phiC_j, dc_j)
-        rho_coke_bulk = (1 - void) * asu["rho_coke"] * phiC
+        # the coke mass matters for the corrected heat balance: 479 kg/m3 of coke layer (Table 1), not the assumed 700
+        rho_coke_bulk = (en.coke_bulk(case) if self.true_heat else (1 - void) * asu["rho_coke"]) * phiC
         rho_b0_j = rho_coke_bulk * phiC_j / phiC + (op["rho_b0"] - rho_coke_bulk) * m
         self.m_ore, self.dp_j, self.phiC_j = m, dp_j, phiC_j
         self._layer_factors(d_ore, bu["dc"], phiO * m, phiC_j, phiL, phiO, phiC, void, bu["dp"])
@@ -224,6 +235,12 @@ class Furnace2D:
         self.cH0_j = op["cH0"] * m
         self.cL0_j = op["cL0"] * np.ones(nr)
         self.rho_b0_j = rho_b0_j
+        if self.true_heat:
+            share_C = case["mass_balance"]["compositions"]["coke"]["C"]
+            C = rho_coke_bulk * phiC_j / phiC * self.Fs_j * share_C
+            fe2, lime = self.cH0_j * self.Fs_j, self.cL0_j * self.Fs_j
+            rest = rho_b0_j * self.Fs_j - C - fe2 * 159.70 - lime * 100.09
+            self.stock = en.Burden(fe2, lime, C, rest, en.gangue_shares(case), s["latent_range"])
         self.void = void
         self.Pr = asu["Pr"]
         self.Cs_ab = self.m1.Cs_ab
@@ -282,14 +299,15 @@ class Furnace2D:
     def _drying_heat(self, st: dict, add, bvec: np.ndarray):
         """Heat of drying in the energy equations: out of the solids, with the steam into the gas; linearised at the old t."""
         N, nr, ii, d, t = self.N, self.nr, np.arange(self.N), self.dry, st["t"]
-        L = (self.W_j[None, :] * mo.drying_heat(t)).ravel()
+        steam = (lambda a: en.h_gas("H2O", a) / mo.M_H2O) if self.true_heat else mo.steam_heat
+        L = (self.W_j[None, :] * (mo.LATENT + steam(t) - steam(mo.T_REF))).ravel()
         ds, s0 = d["ds"].ravel(), d["s0"].ravel()
         up = ii[nr:]
         add(ii + N, ii + N, L * ds)
         bvec[N:2 * N] -= L * s0
         add(up + N, up - nr + N, -L[up] * ds[up - nr])
         bvec[up + N] += L[up] * s0[up - nr]
-        bvec[:N] += (d["steam"] * mo.steam_heat(t)).ravel()
+        bvec[:N] += (d["steam"] * steam(t)).ravel()
 
     def _h2o(self, st: dict):
         """All water vapour: v (takes part in the reactions) + s (steam from the charge)."""
@@ -1086,6 +1104,10 @@ class Furnace2D:
         T, t = st["T"], st["t"]
         rho = pr.gas_density_std(st["y"], st["w"], self._h2o(st))
         C, _ = pr.gas_cp(T, st["x"], st["y"], st["w"], self._h2o(st))
+        if self.true_heat:
+            hv, cv = en.gas_mix(T, st["x"], st["y"], st["w"], self._h2o(st))      # heat content, linearised at the old T
+            C = cv / rho
+            gas_rest = self._upwind_matrix(flows) @ (hv - cv * T).ravel()
         e = (rho * C).ravel()                                 # kcal/Nm3 K (h = e T)
         Ag = self._upwind_matrix(flows, e)
         # gas-solid heat transfer coefficient per m3 bed (Eq. 81)
@@ -1152,15 +1174,30 @@ class Furnace2D:
         bvec[bot] += np.maximum(flows["bot"], 0.0) * self.gas_in_e * self.T_in
         for (c1, c2, g) in ((rI, rO, cond_g), (rI + N, rO + N, cond_s)):
             add(c1, c1, g), add(c2, c2, g), add(c1, c2, -g), add(c2, c1, -g)
-        # solid: Mout Cs t_c - Min Cs_up t_up - V ah (T - t) = V q4
-        add(ii + N, ii + N, Mout * Cs + Vah)
+        add(ii + N, ii + N, Vah)
         add(ii + N, ii, -Vah)
         up = ii[nr:]
-        add(up + N, up - nr + N, -Min[up] * Cs[up - nr])
         topc = self.idx[0]
-        bvec[topc + N] += Min[topc] * (a_ + b_ * self.t0) * self.t0
         bvec[N:] += (self.V * q4).ravel()
-        if self.s["latent_heat"]:
+        if self.true_heat:
+            # solid: E(t_c) - E_up(t_up) - V ah (T - t) = V (q4 - heat content of the gas made), E linearised at the old t
+            E, Wcap = (a.ravel() for a in self.stock.heat(t, st["fs_sol"], st["fl_sol"], st["carbon"]))
+            E0 = self.stock.heat(np.full(nr, self.t0), np.full(nr, self.fs0), np.zeros(nr), self.stock.carbon)[0]
+            add(ii + N, ii + N, Wcap), add(up + N, up - nr + N, -Wcap[up - nr])
+            rest = E - Wcap * t.ravel()
+            bvec[N:] -= rest
+            bvec[up + N] += rest[up - nr]
+            bvec[topc + N] += E0
+            moved = (self.V * st["gas_heat"]).ravel()
+            bvec[N:] -= moved
+            bvec[:N] += moved - gas_rest
+        else:
+            # solid: Mout Cs t_c - Min Cs_up t_up - V ah (T - t) = V q4
+            Wcap = Mout * Cs
+            add(ii + N, ii + N, Wcap)
+            add(up + N, up - nr + N, -Min[up] * Cs[up - nr])
+            bvec[topc + N] += Min[topc] * (a_ + b_ * self.t0) * self.t0
+        if self.s["latent_heat"] and not self.true_heat:
             # heat of fusion carried by the burden, L s(t) with s from 0 to 1 over latent_range, linearised at the old t
             lo, hi = self.s["latent_range"]
             L = np.tile(self.case["operation"]["sum_latent"] * self.Fs_j * self.cH0_j / np.sum(self.Fs_j * self.cH0_j), nz)
@@ -1176,7 +1213,7 @@ class Furnace2D:
         if dq4 is not None:
             # implicit part of the reaction heat: q4(t) ~ q4 + dq4/dt (t - t_old); a positive slope
             # (exothermic, speeding up with t) is capped so that the matrix stays diagonally dominant
-            D = np.minimum((self.V * dq4).ravel(), 0.5 * Mout * Cs)
+            D = np.minimum((self.V * dq4).ravel(), 0.5 * Wcap)
             add(ii + N, ii + N, -D)
             bvec[N:] += -D * t.ravel()
         A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(2 * N, 2 * N))
@@ -1367,6 +1404,11 @@ class Furnace2D:
             self.gas_in_e = rho_in * C_in
             st_e = dict(st)
             st_e.update(comp)
+            if self.true_heat:
+                self.gas_in_e = en.gas_mix(self.T_in, gi["x"], gi["y"], gi["w"], gi["v"])[0] / self.T_in
+                st_e.update(fs_sol=fs if fs_o is None else [(a, f_) for a, f_ in zip(self.ore_share, fs_o)], fl_sol=fl,
+                            carbon=self.stock.carbon - 12.0 * np.cumsum(self.V * (R["R2"] + R["R3"] + R["R6"]), axis=0),
+                            gas_heat=en.reaction_gas_heat(R, st["T"], st["t"]))
             Tn, tn, ah = self._energy(st_e, flows, q1, q4, rho_top * self.Fs_j[None, :], rho_bot * self.Fs_j[None, :],
                                       np.where(capped, 0.0, dq4) + self._dq4_closure)
             # 7) update state
@@ -1430,6 +1472,8 @@ class Furnace2D:
                                   coke=float(np.sum(s_["C"][-1] * bd.leave)), H=float(bd.H0.sum()), melting=bd.q["melting"],
                                   volume_error=float(np.sum(self.Fs_j) - np.sum(bd.sink) - np.sum(bd.fl["bot"])) / float(np.sum(self.Fs_j)),
                                   oxygen_out=float(np.sum(s_["H"][-1] * bd.leave * s_["fs_solid"][-1] + s_["Hl"][-1] * s_["fs_liquid"][-1])))
+        if self.true_heat:
+            meta["iron_flow"] = self.stock.fe2.tolist()                    # Fe2O3 charged per column [kmol/hr]
         if self.W_j is not None:
             meta["water"] = dict(charged=float(self.W_j.sum()), evaporated=float(self.dry["steam"].sum()))      # kg/hr
         if self.fo_cell is not None:

@@ -20,13 +20,14 @@ python scripts/run_mass_balance.py A     # mass balance: tables (CSV) + Sankey/p
 python scripts/validate_yagi1970.py      # stage-by-stage check against Yagi & Muchi (1970)
 python scripts/validate_yagi1982.py      # 2D gas flow and heat transfer against Yagi et al. (1982)
 python scripts/validate_shen2015.py      # 2D model against the maps of Shen et al. (2015)
+python scripts/validate_heat.py          # corrected heat data against those of Muchi (1967) and measured values
 python -m pytest -q tests               # checks
 ```
 
 **The app has three pages.** *Model* is one screen in three parts: left the inputs (t/h of sinter, lump ore,
 pellet, coke and limestone, blast with its temperature, added oxygen, PCI and oil, furnace size, radial burden), middle the 2D furnace in the layout of Shen et al. (2015) (solid and
 gas temperature, CO, gas utilisation, reduction; also layers and zones), right the results (key figures, height profiles, mass and heat
-balance). It starts from the *Base case*, which you change freely. *Ores: Separate ores* gives sinter, lump ore and pellet their own analysis and reduction (list 3i). *Moisture of the charge: Wet* adds free water (list 3j). *Validation* compares the model with Muchi (1967), Yagi & Muchi (1970), Yagi et al. (1982) and Shen et al. (2015),
+balance). It starts from the *Base case*, which you change freely. *Ores: Separate ores* gives sinter, lump ore and pellet their own analysis and reduction (list 3i). *Moisture of the charge: Wet* adds free water (list 3j). *Heat data: Corrected* uses corrected heat contents and adds a heat balance of the whole furnace (list 3l). *Validation* compares the model with Muchi (1967), Yagi & Muchi (1970), Yagi et al. (1982) and Shen et al. (2015),
 variable by variable, with the error (see below). *Details* has every slider and model option and the
 reaction checks; it has its own inputs.
 
@@ -84,7 +85,8 @@ data/ores.yaml           sinter, lump ore and pellet: analysis, reducibility, po
 bfmodel/ores.py          separate ores: rate factor from the reducibility test, one reduction degree per ore
 scripts/check_ores_literature.py  separate ores against Deng et al. (2021) and Heikkila et al. (2020)
 scripts/compare_ores.py  one ore against separate ores, 0 to 60 % pellet, CSV + PNG
-bfmodel/heatbalance.py   heat balance of a 2D result
+bfmodel/heatbalance.py   heat balance of a 2D result, and of the whole furnace with the corrected heat data
+bfmodel/enthalpy.py      corrected heat contents of gas, burden, metal and slag
 bfmodel/raceway.py       tuyere zone: hot blast, oxygen, coal -> flame temperature and gas
 scripts/run_case_2d.py   2D run from the command line, CSV + PNG
 scripts/run_mass_balance.py  overall mass balance (Tables 1, 3, 4, 5), CSV + HTML
@@ -593,6 +595,46 @@ So the ore and slag analyses of the journal do not agree with each other in MgO.
 
 ![Balance of each compound](docs/figures/app_compounds.png)
 
+**3l. Corrected heat data (`bfmodel/enthalpy.py`, page Model, setting *Heat data: Corrected*, Dec 25, 2026)**
+
+Optional: the start setting keeps the heat data of Muchi (1967), and all earlier results and validations stay as they were. Until now the heat balance closed, but only from stock line to tuyere level, so it could not show that the furnace got about 19 % more heat with the tuyere gas than the burning zone gives.
+
+| Item | Choice | Reason |
+|---|---|---|
+| Heat of the gas | integral of Eq. (78), from 25 C; CO with 0.10 x instead of the printed 0.60 x | The coefficients of Eq. (78) are those of the true specific heat, but the paper calls it a mean and uses C T in Eq. (66), so the part that grows with temperature counts twice. The integral is what its own Eq. (91) has, also with 6.60 (= 6.50 + 0.10) for CO. Result at 2200 K, furnace A: 654 GJ/h; Eq. (91) 653; as printed 778 |
+| Heat of the burden | Fe2O3, Fe3O4, FeO, Fe, CaCO3, coke carbon and gangue each by itself, Yagi & Muchi (1970) Eqs. (18)-(38) | Eq. (79) is one mean for the whole burden. The gangue has the oxide shares of the ore in Table 5; ash and everything not analysed count as gangue |
+| Melting | from solid to molten iron, FeO and slag evenly between 1473 and 1673 K; pig iron and slag expressions of 1970 taken as total heat above 0 C; FeO + 80 kcal/kg (NIST-JANAF) | They give 1.26 MJ/kg metal and 1.73 MJ/kg slag at 1500 C, the usual tapping values, so they contain the heat of fusion. 51 GJ/h for A; the sum of pure oxides of Eq. (103) gives 80 |
+| Heats of reaction | at 25 C, from standard heats of formation (NIST-JANAF) | The heat contents start at 25 C. Muchi: R2, R4, R6, R7 within 1 %; R1 and R3 differ more |
+| Heat of gas made or used | travels with it between burden and gas | needed for the balance to close |
+| Coke mass | 479 kg/m3 of coke layer (Table 1), 89.4 % C | The assumed 1000 kg/m3 apparent density gives 101 t/h; charged are 68 t/h |
+| Ore size and number | mean size of Table 1 (A 1.94, D 1.77 cm); number per m3 from ore volume, void 0.30 and that size (A 8.1e4, D 1.2e5) | **Departure**: the paper prints N = 4.49e4 (A). With it and 2.10 cm, which was fitted with the heat data of 1967, too little ore is reduced by gas (see the table). Nothing is fitted here |
+| Ore as charged | degree of reduction from its FeO: A 0.049, D 0.045 | The FeO of Table 5 needs less oxygen removed; the 1967 case starts from pure Fe2O3 |
+| Tuyere gas | 2200 K as before (list 3f) | not changed |
+| Hearth | metal at tapping temperature, slag 30 K hotter (Table 5: 30 K in both furnaces); FeO that is left is reduced by coke; Si, Mn, P and C of the metal; no oil cracking heat | gives the heat left for losses below the tuyeres: a result, not an input |
+| Not with | setting *Burden flow and liquid*, the 1D model and the pages Validation and Details | these keep the data of 1967 |
+
+**Result, 2D, mixed bed** (`python scripts/validate_heat.py`, results/heat_comparison.csv). *Heat only*: corrected heat data with the ore particles of 1967. Measured: Table 1.
+
+|  | A 1967 | A heat only | A corrected | A measured | D 1967 | D heat only | D corrected | D measured |
+|---|---|---|---|---|---|---|---|---|
+| Heat of the tuyere gas [GJ/h] | 778 | 654 | 654 |  | 736 | 617 | 617 |  |
+| Top gas [C] | 343 | 242 | **252** | 209 | 326 | 241 | **249** | 209 |
+| CO2, dry [%] | 17.2 | 15.4 | 18.4 | 18.4 | 18.6 | 16.8 | 20.2 | 18.6 |
+| CO, dry [%] | 25.5 | 24.5 | 21.5 | 23.6 | 25.1 | 25.1 | 21.3 | 23.6 |
+| Gas utilisation CO [%] | 40.3 | 38.6 | 46.1 | 43.8 | 42.5 | 40.1 | 48.8 | 44.1 |
+| Ore reduced at the tuyeres [%] | 94.7 | 75.5 | 85.1 |  | 97.3 | 83.2 | 91.9 |  |
+| Burden at the tuyeres [C] | 1656 | 1455 | 1499 |  | 1749 | 1503 | 1589 |  |
+| All heat losses [GJ/h] |  | -52 | 3 | 11 (from the data) |  | -24 | 35 | 44 (from the data) |
+| Gas temperature against Figs. 6-7 [K] | 28 | 122 | 108 |  | 26 | 106 | 95 |  |
+
+![Corrected heat data](docs/figures/app_heat.png)
+
+- **Better**: the top gas is 43 and 40 C too hot instead of 134 and 117 C. With typical moisture (list 3j, assumed values) it is 193 and 209 C. The CO2 of furnace A agrees with the measurement. The heat losses agree within about 10 GJ/h with those that the operating data of the journal leave without any model.
+- **Not better**: gas utilisation of furnace D is 4.7 points too high (before 1.6 too low), and CO is about 2 points too low in both. The temperature curves of Figs. 6-7 fit worse, 108 and 95 K instead of 28 and 26 K; those curves were calculated with the heat data of 1967, not measured, so they cannot decide which data are right.
+- **The heat data alone are not enough** (column heat only): the ore size fitted in 1967 mode had made up for the surplus heat.
+- 8 to 15 % of the ore oxygen reaches the hearth as FeO. The balance of the whole furnace charges the heat and the carbon for it.
+- Eq. (106) asks for heat losses of 55 (A) and 60 GJ/h (D), more than the operating data leave. So the balance of furnace A is about 30 GJ/h short below the tuyeres (2 % of the heat of the burnt carbon and blast), and a small negative rest on the page is within the accuracy of the data.
+
 **4. Additions and interpretations of the paper's equations**
 
 | Item | What the model does | Why |
@@ -636,6 +678,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 8 | Separate ores (optional): analyses, RI, porosity and size from different literature samples; one factor on k1 and k5 from the RI; same melting point and void for all ores | list 3i |
 | 9 | Moisture of the charge (optional): typical values from the literature (sinter without a source), evaporation between 50 and 100 C burden temperature, steam does not react, no feedback to the coke rate | list 3j |
 | 10 | Balance of each compound: FeO of the ores shown as Fe3O4, no iron in the slag, fixed dust | list 3k |
+| 11 | Corrected heat data (optional): ore number per m3 from volume and size instead of the printed N, FeO of the ore as charged, specific heats of 1970, melting evenly between 1473 and 1673 K | list 3l |
 
 ## Mass balance (neraca massa), Dec 2026
 
@@ -1138,7 +1181,7 @@ The single list of what is still to be done; keep it current together with the a
 6. **Cohesive-zone permeability** (Dec 20): layer voids (Dong et al. 2010) are in (`layered_voids`); the softening of ore layers in the CZ (`cz_softening`) is experimental: make it converge robustly and recalibrate the void so the tuyere pressure matches again. Also a radial ore/coke profile from plant data (journals give it only qualitatively).
 7. **Indonesian burden and furnace data**: ore/pellet/coke properties and the geometry and operating data of an Indonesian blast furnace (needs plant data).
 8. **Reduce the 2D gas-temperature gap** (mean error A 28 K, D 26 K vs 25 K and 34 K in 1D): radial heat dispersion, wall loss distribution, solution-loss temperature.
-9. **Decide the ten assumptions in list 6.**
+9. **Decide the eleven assumptions in list 6.**
 10. **Mass balance: full coke-ash and slag analysis, top-gas H2O** so that the minor elements and H close (needs plant data).
 11. **Mass balance for Indonesian operation**: pellet, PCI and dolomite streams exist (each with its own analysis); the analyses and rates must come from the plant.
 12. **Hot metal and slag**: composition is in since Dec 23, 2026 (list 3g). Si and S improved Dec 24, 2026. Left: Si and S against plant data (Si tested on one furnace pair only, S limited by the calculated slag), effect of basicity on Si and Mn, hot metal temperature from a hearth heat balance, slag viscosity / liquidus check.
@@ -1155,6 +1198,7 @@ The single list of what is still to be done; keep it current together with the a
 22. **Separate ores** (list 3i, Dec 24, 2026). Left: analysis, RI, porosity and size of the ores of an Indonesian plant; softening and melting temperature of each ore; bed void of a mix with small pellets; fluxed pellet; a furnace or test with the reduction of each ore measured apart.
 23. **Moisture of the charge** (list 3j, Dec 25, 2026). Left: measured moisture of each material by season; crystal water of lump ore; a drying rate per material; coke rate from the heat balance, so that a wet charge costs coke.
 24. **Balance of each compound** (list 3k, Dec 25, 2026). Left: measured mineral phases (Fe3O4) of the ores, FeO of the slag, amount and analysis of the dust, full ash analyses from the plant; ore and slag analysed for MgO at the same time.
+25. **Corrected heat data** (list 3l, Dec 25, 2026). Left: the setting Burden flow and liquid and the 1D model; gas utilisation of furnace D; the gas temperature at the tuyeres from the balance of the hearth instead of 2200 K; coke rate from the heat balance; measured temperatures inside a furnace to test the profiles.
 
 ## 2D axisymmetric model (r, z), Dec 2026
 
