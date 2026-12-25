@@ -208,12 +208,13 @@ function labels(g,v){
   text(g,"m",36,v.Y(0)-16,{c:INK2,a:"right",z:11.5});
   for(let z=0;z<=D.H;z+=5){text(g,String(z),36,v.Y(z),{c:INK2,a:"right",z:11.5});g.fillStyle="#6b7583";g.fillRect(39,v.Y(z)-.5,5,1)}
   const lx=v.X(RMAX)+.95*v.s+14,min=30,items=[];
-  const short=["Charging","Lumpy","Direct red.","Softening","Soft + melt","Molten","Dripping","Tuyeres","Hearth"];let ni=0;
+  const short=["Charging","Lumpy","Mixed red.","Direct red.","Softening","Soft + melt","Molten","Dripping","Tuyeres","Hearth"];let ni=0;
   const add=(z0,z1,s,c)=>{if(v.narrow)s=short[ni];ni++;if(z1-z0>.03)items.push({z:(z0+z1)/2,z0,z1,s,c})};
-  const d=cut(D.direct),a=cut(D.iso[0]),b=cut(D.iso[1]),c=cut(D.iso[2]),e=cut(D.iso[3]);
+  const x=cut(D.mixed),d=cut(D.direct),a=cut(D.iso[0]),b=cut(D.iso[1]),c=cut(D.iso[2]),e=cut(D.iso[3]);
   add(-1.1,0,"Charging bell (schematic)",null);
-  add(0,Math.min(d,a),"Lumpy zone: ore and coke layers\nreduction by gas (CO, H₂)","#9ecae1");
-  add(Math.min(d,a),a,"Lumpy zone: CO₂ used up,\ndirect reduction with coke","#c7e9c0");
+  add(0,Math.min(x,a),"Lumpy zone: ore and coke layers\nreduction by gas (CO, H₂)","#9ecae1");
+  add(Math.min(x,a),Math.min(d,a),"Lumpy zone, mixed: reduction\nby gas and with coke","#c7e9c0");
+  add(Math.min(d,a),a,"Lumpy zone: CO₂ used up,\ndirect reduction with coke","#74c476");
   add(a,b,`Cohesive: softens, from ${D.temps[0].toFixed(0)} K (dashed)`,D.zone_colors[0]);add(b,c,"Cohesive: softens and melts",D.zone_colors[1]);add(c,e,`Cohesive: molten, to ${D.temps[3].toFixed(0)} K (solid line)`,D.zone_colors[2]);
   add(e,D.H,"Dripping zone: coke only,\niron and slag drip","#fff0b0");
   add(D.H,D.H+.02+.02,"Tuyeres and raceway","#ffd66e");add(D.H+.5,D.H+HEARTH,"Hearth: slag above hot metal\n(schematic, not modelled)",null);

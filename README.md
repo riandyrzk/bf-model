@@ -282,7 +282,7 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Permeability of the layered flow | 5 % of the change taken over per iteration | the cohesive zone and the temperature feed back on each other (numerical) |
 | Ore share floor | at least 1 % of the mean ore share in every column | a column with no ore divides by zero in the conversion (numerical) |
 | Sh* versus temperature | linear, Sh* = 0 at 1473 K and 1 at 1673 K | Dong et al. state a linear relation (their Fig. 9a) but print no equation: the end points are assumed |
-| Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions. With the equations of Shen et al. (2015) there is no such switch and both kinds overlap from about 1200 to 1670 K; the zones are then drawn with the same 1273 K (until Dec 25, 2026 the whole furnace was drawn as indirect reduction) |
+| Indirect / mixed / direct reduction zones | mixed from the solid temperature where carbon removes 10 % of the ore oxygen until it removes 90 % (`reduction_limits`); indirect above it, direct below it and in the dripping zone. Calculated from each result, not set | The two shares are ours; no journal we could read prints limits for a mixed zone. The start agrees with coke gasification from about 950 C, Nicolle (2023) |
 | Split of reduction per cell | direct = R3 + min(R1 + R5, max(R2 + R6 - R4, 0)); indirect = the rest of R1 + R5; rd = direct / all over the furnace | CO2/H2O from ore reduction regasified by coke = FeO + C -> Fe + CO overall; limestone CO2 (R4) is not ore oxygen |
 
 **3c. Layer view (drawing only, `bfmodel/layers.py`; no model result uses it)**
@@ -1244,8 +1244,19 @@ draws the zone map with the cohesive-zone boundaries and the two reduction-rate 
 | B.F. (A), default data | uniform burden | less ore at the centre (0.4 / 1.1 / 1.1) |
 |---|---|---|
 | Degree of direct reduction rd | 0.42 | 0.43 |
-| Volume: lumpy indirect / lumpy direct / cohesive (soft., soft.+melt., molten) / dripping | 82 / 9 / 6 (3, 1, 2) / 3 % | 80 / 9 / 6 (3, 1, 2) / 5 % |
+| Volume: lumpy indirect / mixed / direct / cohesive (soft., soft.+melt., molten) / dripping | 75 / 8 / 7 / 6 (3, 1, 2) / 3 % | 74 / 8 / 7 / 6 (3, 1, 2) / 5 % |
 | Cohesive-zone shape | nearly flat, 22.4-23.8 m, dips at the wall | inverted V, apex at 15 m |
+
+**Mixed zone (Dec 25, 2026).** Between indirect and direct reduction both run side by side. Its limits follow from the calculation:
+
+| Case | mixed zone, solid temperature | shape |
+|---|---|---|
+| Shen et al. (2015), burden flow and liquid | 957 to 1370 °C | wide; ends inside the cohesive zone |
+| Shen et al. (2015), settings of the journal | 974 to 1406 °C | wide; ends at the end of the cohesive zone |
+| B.F. (A), equations of Shen et al. (2015) | 1032 to 1403 °C | wide; ends at the end of the cohesive zone |
+| B.F. (A), equations of Muchi (1967) | 976 to 1014 °C | thin band: this model gasifies all CO2 above 1000 °C at once (assumed switch) |
+
+Nicolle, *Metall. Res. Technol.* 120 (2023) 108, doi:10.1051/metal/2022098: coke gasification starts at about 950 °C, and above it the reduction is partly or entirely direct. Shen et al. (2015) print the reactions but no map or share of indirect and direct reduction, so the zone cannot be checked against them.
 
 **Sources for the cohesive zone (peer-reviewed):**
 - Dong, X., Yu, A., Chew, S., et al. (2010). Modeling of blast furnace with layered cohesive zone.

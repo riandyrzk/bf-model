@@ -24,7 +24,7 @@ import numpy as np
 
 from .config import display_name
 from .geometry import ShaftGeometry
-from .zones2d import SH_LIMITS, T_SOFT, ZONE_COLORS, boundary_depth, solution_loss_start
+from .zones2d import SH_LIMITS, T_SOFT, ZONE_COLORS, boundary_depth, reduction_limits
 
 TEMPLATE = Path(__file__).resolve().parent / "assets" / "layers.html"
 ORES = ("sinter", "lump_ore", "pellet")
@@ -81,8 +81,7 @@ def payload(case: dict, result, mix: dict | None = None) -> dict:
         z, xi = np.asarray(result.z), np.asarray(result.xi)
         fields = {k: np.asarray(result[k]) for k in keys}
         iso = [np.nan_to_num(boundary_depth(result, T), nan=NEVER).tolist() for T in temps]
-        t_sl = solution_loss_start(result)
-        direct = np.nan_to_num(boundary_depth(result, t_sl), nan=NEVER).tolist()
+        mixed, direct = (np.nan_to_num(boundary_depth(result, T), nan=NEVER).tolist() for T in reduction_limits(result))
         rel = np.asarray(result.meta["m_ore"], float)       # ore share of each column / mean
     else:
         z_all = np.asarray(result["z"], float)
@@ -93,13 +92,14 @@ def payload(case: dict, result, mix: dict | None = None) -> dict:
         iso = [[_isotherm(z_all, t_all, T)] for T in temps]
         gone = np.nonzero(np.asarray(result["y"], float) <= 1e-3)[0]      # CO2 used up: solution loss
         direct = [float(z_all[gone[0]])] if len(gone) else [NEVER]
+        mixed = direct                                      # the 1D model gasifies all CO2 at once: no mixed zone
     dec = {"T": 0, "t": 0, "fs": 3, "x": 3, "y": 3}
     f_ore = np.clip(ch["v_ore"] * rel / ch["v_charge"], 0.0, 1.0 - ch["v_flux"] / ch["v_charge"])
     return dict(
         name=display_name(case), model="2D" if is2d else "1D", H=g.H, Lh=g.Lh,
         zp=g.zp.tolist(), Rp=(g.Dp / 2).tolist(), z=np.round(z, 3).tolist(), xi=np.round(xi, 4).tolist(),
         fields={k: np.round(v, dec[k]).tolist() for k, v in fields.items()},
-        iso=iso, direct=direct, temps=temps, zone_colors=list(ZONE_COLORS[2:5]),
+        iso=iso, mixed=mixed, direct=direct, temps=temps, zone_colors=list(ZONE_COLORS[3:6]),
         ore_share=[float(v / ch["v_ore"]) for v in ch["vol"].values()], ore_names=list(ORES),
         f_ore=f_ore.tolist(), f_flux=ch["v_flux"] / ch["v_charge"], charge=ch,
         Fs=float(case["operation"]["Fs"]), custom_mix=mix is not None)

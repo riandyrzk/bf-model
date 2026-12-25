@@ -117,7 +117,7 @@ def plot_zones(field, path=None, t_soft=None, t_melt=None, title=None):
               (zz["indirect"], "Indirect reduction (gas)\n[kgmol O/m3 hr]", dict(cmap="YlOrRd", vmin=0, vmax=vmax)),
               (zz["direct"], "Direct reduction (carbon)\n[kgmol O/m3 hr]", dict(cmap="YlOrRd", vmin=0, vmax=vmax))]
     r_col = field.xi[None, :] * field.R[:, None]
-    lines = [(zz["t_soft"], "--"), (zz["t_melt"], "-"), (zz["t_sl"], ":")]
+    lines = [(zz["t_soft"], "--"), (zz["t_melt"], "-"), (zz["t_mix"], ":"), (zz["t_direct"], "-.")]
     for ax, (v, ttl, kw) in zip(axes, panels):
         for sign in (1, -1):
             pm = ax.pcolormesh(sign * X, Z, v, shading="flat", **kw)
@@ -137,7 +137,7 @@ def plot_zones(field, path=None, t_soft=None, t_melt=None, title=None):
     handles = [Patch(color=c, label=n) for c, n in zip(colors, ZONE_NAMES)]
     handles += [plt.Line2D([], [], color="k", ls=ls, label=lab) for (_, ls), lab in zip(lines, [
         f"cohesive zone top ({zz['t_soft']:.0f} K)", f"cohesive zone bottom ({zz['t_melt']:.0f} K)",
-        f"solution loss starts ({zz['t_sl']:.0f} K)"])]
+        f"mixed zone starts ({zz['t_mix']:.0f} K)", f"mixed zone ends ({zz['t_direct']:.0f} K)"])]
     fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=8, frameon=False)
     fig.suptitle(title or f"{field.meta['name']} 2D zones  |  degree of direct reduction rd = {zz['rd']:.2f}",
                  fontsize=10)

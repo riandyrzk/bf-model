@@ -58,20 +58,21 @@ def zones_section(f):
                          help="1673 K: Dong et al. (2010), Yu et al. (2022); also Muchi's (1967) melting point. "
                               "The model's own switch R1 -> R3 stays at the sidebar melting temperature.")
     zz = zones(f, t_soft=t_soft, t_melt=t_melt)
-    m = st.columns(5)
+    m = st.columns(6)
     m[0].metric("Degree of direct reduction rd", f"{zz['rd']:.2f}",
                 help="Share of the ore oxygen removed by carbon (R3, and R1/R5 whose CO2/H2O is regasified "
                      "by coke via R2/R6) over all oxygen removed.")
     vs = zz["volume_share"]
     for col, (lab, v) in zip(m[1:], [("Lumpy: indirect reduction", vs[ZONE_NAMES[0]]),
-                                     ("Lumpy: direct reduction", vs[ZONE_NAMES[1]]),
+                                     ("Lumpy: mixed", vs[ZONE_NAMES[1]]),
+                                     ("Lumpy: direct reduction", vs[ZONE_NAMES[2]]),
                                      ("Cohesive zone (3 layers)", zz["volume_share_cohesive"]),
-                                     ("Dripping zone", vs[ZONE_NAMES[5]])]):
+                                     ("Dripping zone", vs[ZONE_NAMES[6]])]):
         col.metric(lab, f"{100 * v:.0f} % of volume")
 
     # maps: zone classes from the interpolated solid temperature, rates, with the cohesive-zone boundaries
     xs, tt = regular_grid(f, "t", 1.0)
-    code = classify(tt, zz["t_sl"], t_soft, t_melt)
+    code = classify(tt, zz["t_mix"], zz["t_direct"], t_soft, t_melt)
     _, ind = regular_grid(f, zz["indirect"], 1.0)
     _, dr = regular_grid(f, zz["direct"], 1.0)
     fig = make_subplots(rows=1, cols=3, shared_yaxes=True, horizontal_spacing=0.06,
@@ -91,7 +92,8 @@ def zones_section(f):
     r_col = f.xi[None, :] * f.R[:, None]
     for temp, name, dash in ((t_soft, f"cohesive zone top ({t_soft:.0f} K)", "dash"),
                              (t_melt, f"cohesive zone bottom ({t_melt:.0f} K)", "solid"),
-                             (zz["t_sl"], f"solution loss starts ({zz['t_sl']:.0f} K)", "dot")):
+                             (zz["t_mix"], f"mixed zone starts ({zz['t_mix']:.0f} K)", "dot"),
+                             (zz["t_direct"], f"mixed zone ends ({zz['t_direct']:.0f} K)", "dashdot")):
         zb = boundary_depth(f, temp)
         rb = np.array([np.interp(z, f.z, r_col[:, j]) if np.isfinite(z) else np.nan for j, z in enumerate(zb)])
         xline, yline = np.r_[-rb[::-1], rb], np.r_[zb[::-1], zb]
@@ -108,9 +110,9 @@ def zones_section(f):
     fig.update_yaxes(autorange="reversed", title_text="z below stock line [m]", row=1, col=1)
     fig.update_layout(height=720, margin=dict(t=50, l=60, r=20), legend=dict(orientation="h", y=-0.12))
     st.plotly_chart(fig, width="stretch", key="zones2d")
-    st.caption("Zones follow the solid temperature t. Indirect reduction by CO/H2 below the solution-loss start "
-               "(CO2 survives); direct reduction above it (coke regasifies the CO2/H2O, net FeO + C -> Fe + CO) and "
-               "by molten FeO + coke (R3) in the dripping zone. Cohesive zone: 1473-1673 K, split by the normalised "
+    st.caption("Zones follow the solid temperature t. Indirect reduction by CO/H2; mixed zone where carbon removes "
+               "10 to 90 % of the oxygen (coke regasifies part of the CO2/H2O); direct reduction above it (net FeO + C -> Fe + CO) "
+               "and by molten FeO + coke (R3) in the dripping zone. Cohesive zone: 1473-1673 K, split by the normalised "
                "shrinkage Sh* = (t - 1473)/(1673 - 1473) into softening (Sh* <= 0.5), softening + melting "
                "(0.5-0.7) and molten (0.7-1.0), the layered-CZ method of Dong et al. (2010). The model has no "
                "softening physics: the CZ is shown from temperature only (no layer structure or extra pressure "

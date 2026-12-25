@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 
 from bfmodel.combined import iron_phases
 from bfmodel.geometry import ShaftGeometry
-from bfmodel.zones2d import T_SOFT, ZONE_COLORS, ZONE_NAMES, boundary_depth, classify, reduction_split, solution_loss_start
+from bfmodel.zones2d import T_SOFT, ZONE_COLORS, ZONE_NAMES, boundary_depth, classify, reduction_limits, reduction_split
 
 INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
@@ -23,7 +23,7 @@ def eta_co(f):
     return 100.0 * y / np.maximum(x + y, 1e-9)
 
 
-ZONE_SHORT = ["Indirect reduction", "Direct reduction", "Softening", "Softening + melting", "Molten", "Dripping"]
+ZONE_SHORT = ["Indirect reduction", "Mixed reduction", "Direct reduction", "Softening", "Softening + melting", "Molten", "Dripping"]
 assert len(ZONE_SHORT) == len(ZONE_NAMES)
 
 
@@ -56,9 +56,8 @@ def furnace(f, case: dict, view: str, notes: dict, height: int = 640) -> go.Figu
     zones_view = view == "Zones"
     if zones_view:
         t_melt = float(f.meta["t_melt"])
-        t_sl = solution_loss_start(f)
         xs, zs, tt = _section_grid(f, f["t"], 281, 480)
-        val = classify(tt, t_sl, T_SOFT, t_melt)
+        val = classify(tt, *reduction_limits(f), T_SOFT, t_melt)
         n = len(ZONE_COLORS)
         scale = [[(k + d) / n, c] for k, c in enumerate(ZONE_COLORS) for d in (0, 1)]
         fig.add_trace(go.Heatmap(x=xs, y=zs, z=val, zmin=-0.5, zmax=n - 0.5, colorscale=scale, showscale=False,

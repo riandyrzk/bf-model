@@ -95,6 +95,7 @@ def test_zones_split_and_order():
     assert np.allclose(ind + dr, f["R1"] + f["R3"] + f["R5"])
     zz = zones(f)
     assert 0.0 < zz["rd"] < 1.0
+    assert 1200.0 < zz["t_mix"] < 1273.0 < zz["t_direct"] < 1323.0          # thin band around the switch at 1273 K
     assert sum(zz["volume_share"].values()) == pytest.approx(1.0)
     top, bot = boundary_depth(f, 1473.0), boundary_depth(f, 1673.0)
     ok = np.isfinite(top) & np.isfinite(bot)

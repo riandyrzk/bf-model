@@ -27,7 +27,7 @@ from bfmodel.plotmass import sankey_figure
 from bfmodel.raceway import summary as raceway_summary
 from bfmodel.shen2015 import burden_flow_settings, simulator_options
 from bfmodel.validation import load_paper_points
-from bfmodel.zones2d import zones
+from bfmodel.zones2d import T_SOFT, reduction_limits, zones
 
 K0 = 273.15
 CONFIG = {"displayModeBar": False}
@@ -348,8 +348,15 @@ with mid, st.container(border=True, height=760, key="p_mid"):
                      blast=f"Blast {inp['Fb']:,.0f} Nm³/min, {inp['T_blast'] - K0:.0f} °C, {21 + inp['O2_enrichment']:.1f} % O2"
                            + (f", coal {inp['pci']:,.0f} t/h" if inp["pci"] > 0 else ""))
         st.plotly_chart(ff.furnace(f, case, view, notes), width="stretch", theme=None, config=CONFIG, key="furnace")
-        st.caption("Calculated from the stock line to the tuyeres; top and hearth are schematic. "
-                   "Point at the furnace to read the values.")
+        t1, t2 = (T - K0 for T in reduction_limits(f)) if view == "Zones" else (math.inf, math.inf)
+        if not math.isfinite(t1):
+            st.caption("Calculated from the stock line to the tuyeres; top and hearth are schematic. "
+                       "Point at the furnace to read the values.")
+        else:
+            st.caption(f"Mixed reduction, by gas and by carbon side by side: solid from {t1:.0f} " + (
+                f"to {t2:.0f} °C" if math.isfinite(t2) else "°C") + (", so it goes on inside the cohesive zone." if t2 > T_SOFT - K0 else "."),
+                help="Calculated: from where carbon removes 10 % of the oxygen until it removes 90 %. With the equations of Muchi (1967) the "
+                     "model gasifies all CO2 above 1000 °C at once, so the mixed zone is only a thin band.")
     if not f.meta["converged"]:
         h = f.meta["history"][-1]
         st.caption(f"Not fully settled: the temperature still moves by up to {max(h['dT'], h['dt']):.0f} K per step in one "
