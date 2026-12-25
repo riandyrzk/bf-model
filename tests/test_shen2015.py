@@ -88,12 +88,15 @@ def test_page():
     assert any("Shen, Guo" in c.value for c in at.caption)
 
 
-def test_zones_without_solution_loss_switch(field):
-    """The equations of 2015 have no temperature switch: the zones must still show the cohesive and dripping zones."""
-    from bfmodel.zones2d import ZONE_NAMES, zones
+def test_mixed_reduction_zone(field):
+    """Rate equation for coke gasification: indirect and direct reduction overlap over a wide range that ends in or below the cohesive zone."""
+    from bfmodel.zones2d import MIXED, ZONE_NAMES, zones
     zz = zones(field)
-    assert zz["t_sl"] == 1273.0
-    assert all(zz["volume_share"][n] > 0.0 for n in ZONE_NAMES)
-    ore = field["V"] * (zz["indirect"] + zz["direct"])
-    cold = zz["code"] == 0
-    assert np.sum((field["V"] * zz["direct"])[cold]) < 0.02 * np.sum(ore)       # hardly any direct reduction above the 1273 K line
+    assert 1173.0 < zz["t_mix"] < 1323.0 and zz["t_direct"] > 1473.0       # coke gasification from about 950 C, Nicolle (2023)
+    vs = zz["volume_share"]
+    assert vs[ZONE_NAMES[1]] > 0.1 and vs[ZONE_NAMES[2]] == 0.0 and vs[ZONE_NAMES[6]] > 0.0
+    assert sum(vs.values()) == pytest.approx(1.0)
+    V, t = field["V"], field["t"]
+    for m, low in ((t < zz["t_mix"] - 25, True), (t > zz["t_direct"] + 25, False)):
+        share = np.sum((V * zz["direct"])[m]) / np.sum((V * (zz["direct"] + zz["indirect"]))[m])
+        assert share < MIXED[0] if low else share > MIXED[1]
