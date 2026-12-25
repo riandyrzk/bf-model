@@ -11,7 +11,9 @@ From the paper:
     -> every charge keeps its volume Vs, so its height at depth z is Vs / A(z)
 From other journals:
   * cohesive zone 1473 K to the melting point, three stages by Sh*         (Dong et al. 2010, see zones2d)
-Assumed for the drawing (not in the paper): flat layers; ore sub-layers in the order sinter, lump ore,
+  * layers that dip towards the axis and flatten on the way down           (Yagi et al. 1982, Table 3 and model2d.LAYER_BED)
+From the 2D result: gas streamlines and speed, raceway, deadman (gasflow.py). A 1D result has no radial flow: straight lines.
+Assumed for the drawing (not in the paper): ore sub-layers in the order sinter, lump ore,
 pellet; fluxes and Mn ore mixed into the ore layer; pellet diameter; only coke below the melting level.
 """
 from __future__ import annotations
@@ -23,13 +25,16 @@ from pathlib import Path
 import numpy as np
 
 from .config import display_name
+from .gasflow import deadman_top, raceway_edge, streamlines, velocity
 from .geometry import ShaftGeometry
+from .model2d import LAYER_BED
 from .zones2d import SH_LIMITS, T_SOFT, ZONE_COLORS, boundary_depth, reduction_limits
 
 TEMPLATE = Path(__file__).resolve().parent / "assets" / "layers.html"
 ORES = ("sinter", "lump_ore", "pellet")
 FLUXES = ("limestone", "mn_ore", "silica")
 PELLET_DIA_CM = 1.2      # ASSUMED: Table 1 gives no pellet diameter; drawing only
+DIP = 32.5               # deg, slope of the layers at the stock line: mean of ore 35 and coke 30, Yagi et al. (1982), Table 3; drawing only
 NEVER = 1e3              # depth [m] used when a temperature is not reached above the tuyeres
 
 
@@ -101,8 +106,22 @@ def payload(case: dict, result, mix: dict | None = None) -> dict:
         fields={k: np.round(v, dec[k]).tolist() for k, v in fields.items()},
         iso=iso, mixed=mixed, direct=direct, temps=temps, zone_colors=list(ZONE_COLORS[3:6]),
         ore_share=[float(v / ch["v_ore"]) for v in ch["vol"].values()], ore_names=list(ORES),
+        gas=_gas(result, is2d), dip=dict(tan=math.tan(math.radians(DIP)), f_equal=LAYER_BED["f_equal"], f_flat=LAYER_BED["f_flat"], low=math.tan(math.radians(30.0))),
         f_ore=f_ore.tolist(), f_flux=ch["v_flux"] / ch["v_charge"], charge=ch,
         Fs=float(case["operation"]["Fs"]), custom_mix=mix is not None)
+
+
+def _gas(result, is2d: bool, n: int = 7) -> dict:
+    """Streamlines (r/R at depths z), upward speed on them relative to the mean, inner end of the raceway and top of the deadman."""
+    if not is2d or "void" not in getattr(result, "data", {}):
+        return dict(z=[0.0, NEVER], q=[[(k + 0.5) / n] * 2 for k in range(n)], u=[[1.0, 1.0]] * n, raceway=None, deadman=None)
+    z, q = streamlines(result, n)
+    up = np.maximum(velocity(result)[0], 0.0)
+    up = np.vstack([up[:1], up, up[-1:]])
+    u = np.array([np.interp(q[i], result.xi, up[i]) for i in range(len(z))]) / float(np.mean(up))
+    top = deadman_top(result)
+    return dict(z=np.round(z, 3).tolist(), q=np.round(q.T, 4).tolist(), u=np.round(np.clip(u.T, 0.2, 3.0), 3).tolist(), raceway=raceway_edge(result),
+                deadman=None if top is None else np.nan_to_num(top, nan=NEVER).tolist())
 
 
 def build_html(data: dict, autoplay: bool = True, phase: float = 0.0, compact: int | None = None) -> str:

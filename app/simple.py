@@ -20,6 +20,7 @@ from bfmodel.composition import assumed_point, charge_impurities, composition, l
 from bfmodel.compounds import IRON, compound_balance, measured_check
 from bfmodel.config import deep_merge, display_name
 from bfmodel.energy import IPCC_IRON, energy_and_co2, journal_co2, model2d_co2
+from bfmodel.gasflow import raceway_edge
 from bfmodel.geometry import ShaftGeometry
 from bfmodel.directreduction import ROUTES, iron_reduction
 from bfmodel.heatbalance import furnace_balance, heat_balance
@@ -290,15 +291,15 @@ with left, st.container(border=True, height=760, key="p_in"):
                            help="Depth measured at Baosteel No. 3 BF: Wei & Chen, ISIJ Int. 55 (2015) 586. "
                                 "Off: gas enters over the whole section, as in Muchi (1967).")
         lk = pre + "bed"
-        st.session_state.setdefault(lk, BEDS[0])
+        st.session_state.setdefault(lk, BEDS[3])
         bed = st.selectbox("Ore and coke in the calculation", BEDS, key=lk,
-                           help="**Mixed**: one uniform bed, as in Muchi (1967), which fits that journal best. With the equations of Shen et al. "
+                           help="**Mixed**: one uniform bed, as in Muchi (1967); gas enters over the whole section. With the equations of Shen et al. "
                                 "(2015): the average of flat layers, as in that journal.\n\n**Sloping layers, averaged**: Yagi et al., Trans. ISIJ 22 "
                                 "(1982) 884.\n\n**Every layer**: each ore layer and coke layer calculated by itself; thickness from the charge. "
                                 "The cohesive zone forms in the ore layers and gas passes through the coke between them, as in Dong et al., "
                                 "Metall. Mater. Trans. B 41 (2010) 330.\n\n**Burden flow and liquid**: averaged flat layers; ore and coke flow to the raceway "
                                 "around the deadman, liquid iron and slag drip down with their own temperature, after Shen et al. (2015). Always with "
-                                "the raceway.\n\nVoids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. Both "
+                                "the raceway. The start setting: it fits the profiles of 1967 as well as *Mixed*.\n\nVoids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. Both "
                                 "layer options work best together with the raceway.")
         layered, explicit = bed == BEDS[1], bed == BEDS[2]
         flowing = bed == BEDS[3]
@@ -311,13 +312,13 @@ with left, st.container(border=True, height=760, key="p_in"):
                       for i, (k, lab, v) in enumerate([("ore", "Ore", 35.0), ("coke", "Coke", 30.0)])}
 
 # ----------------------------------------------------------------------------- model
-start = ore_profile()
+if true_heat and flowing:                                                   # not possible together yet
+    flowing = False
+    with mid:
+        st.caption("With corrected heat data or a calculated coke rate the burden is one *Mixed* bed: gas enters over the whole section, without raceway and "
+                   "deadman. *Burden flow and liquid* works with the data of 1967 only.")
+start = burden_flow_settings(ore_profile()) if flowing else ore_profile()
 settings = ore_profile(rel)
-if true_heat and flowing:
-    true_heat = calc = False
-    with left:
-        st.warning("Corrected heat data and a calculated coke rate do not work with *Burden flow and liquid* yet: this run uses the data of 1967 and "
-                   "the coke and blast typed in.")
 if true_heat:
     settings["heat_data"] = "corrected"
 if race:
@@ -410,7 +411,7 @@ dry_gas = 1.0 - tg.get("s", 0.0)                                           # gas
 
 # ----------------------------------------------------------------------------- 2. furnace
 with mid, st.container(border=True, height=760, key="p_mid"):
-    views = ["Layers", *f3.VIEWS, "Zones"] + (["Burden flow"] if flowing else [])
+    views = ["Layers", "Gas flow", *f3.VIEWS, "Zones"] + (["Burden flow"] if flowing else [])
     if st.session_state.get("in_view") not in views:
         st.session_state["in_view"] = "Solid temp."
     st.session_state.setdefault("in_view", "Solid temp.")
@@ -433,17 +434,24 @@ with mid, st.container(border=True, height=760, key="p_mid"):
             st.iframe(build_html(payload(case, f), compact=600), height=650)
         st.caption("These are the layers of the calculation, at one moment. Strokes: direction of the gas, the dot is where it comes from."
                    if explicit else "Layer heights follow the charge. " + (
-                       "The model calculates with layers too, but sloping ones; the drawing shows them flat. " if layered else
-                       "Layers are a drawing: the model calculates with a mixed bed. ") + "Colours follow the solid temperature.")
+                       "" if layered else "The slope is a drawing: the model calculates with " + (
+                           "the average of flat layers. " if flowing or shen else "a mixed bed. ")) + "Gas lines are calculated. Yellow drops: iron, pink: slag.",
+                       help="Slope at the stock line: mean of ore 35° and coke 30°, Yagi et al. (1982), Table 3. The hearth below the tuyeres is schematic.")
     else:
+        lower = view == "Gas flow" and st.toggle("Enlarge the lower furnace", key="in_lower")
         notes = dict(charge=f"Charge<br>{charge:,.0f} t/h" + (f", water {water:.1f}" if water else ""),
                      gas=f"Top gas {tg['T'] - K0:.0f} °C<br>CO {100 * tg['x'] / dry_gas:.1f} %, CO2 {100 * tg['y'] / dry_gas:.1f} %"
                          + (f"<br>H2O {100 * (tg['v'] + tg['s']):.1f} %" if water else ""),
                      blast=f"Blast {inp['Fb']:,.0f} Nm³/min, {inp['T_blast'] - K0:.0f} °C, {21 + inp['O2_enrichment']:.1f} % O2"
                            + (f", coal {inp['pci']:,.0f} t/h" if inp["pci"] > 0 else ""))
-        st.plotly_chart(ff.furnace(f, case, view, notes), width="stretch", theme=None, config=CONFIG, key="furnace")
+        st.plotly_chart(ff.furnace(f, case, view, notes, height=560 if view == "Gas flow" else 640, lower=lower), width="stretch", theme=None, config=CONFIG, key="furnace")
         t1, t2 = (T - K0 for T in reduction_limits(f)) if view == "Zones" else (math.inf, math.inf)
-        if not math.isfinite(t1):
+        if view == "Gas flow":
+            st.caption("Calculated gas streamlines: the same amount of gas flows between two neighbouring lines. " + (
+                "Gas enters from the raceway." if raceway_edge(f) is not None else "Here gas enters over the whole section, as in Muchi (1967); for a raceway choose "
+                "*Burden flow and liquid* under *Across the radius*."), help="Speed between the particles at the local temperature and pressure. "
+                "Compared with Fig. 9(b) of Shen et al. (2015) on the page Validation. The part below the tuyeres is schematic.")
+        elif not math.isfinite(t1):
             st.caption("Calculated from the stock line to the tuyeres; top and hearth are schematic. "
                        "Point at the furnace to read the values.")
         else:

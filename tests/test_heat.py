@@ -79,4 +79,5 @@ def test_page_with_corrected_heat():
     at.session_state["in_A_bed"] = "Burden flow and liquid"
     at.run()
     assert not at.exception and not at.error
-    assert any("do not work with" in w.value for w in at.warning)
+    assert any("corrected heat data" in c.value for c in at.caption)               # one mixed bed instead
+    assert any("whole furnace" in m.value for m in at.markdown)

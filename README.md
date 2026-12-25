@@ -1445,6 +1445,34 @@ The comparison of contact surfaces below was made before this change (one specif
 | 9 | Works with the averaged layers only, not with every layer calculated | the layers would have to be followed along curved paths |
 | 10 | Only ore loses heat exchange with the gas when it softens; coke has the factor 0.3 | coke does not fuse; the paper prints one factor for the bed, Dong et al. (2010) a constant 0.3; see above |
 
+### Gas flow, raceway and zones (Dec 26, 2026)
+
+![Gas speed](docs/figures/app_validation_2015_gas.png)
+
+Asked by yann: do the gas flow and the zones agree with the journal and with a furnace drawing (V-shaped layers, inverted-V cohesive zone, raceway, dripping iron and slag, deadman)?
+New: `bfmodel/gasflow.py` (gas speed, streamlines), view **Gas flow** on the page *Model*, view *Gas flow* on *Validation* > Shen et al. (2015).
+
+Gas speed against Fig. 9(b), 89 points read from the colours of nine slices (`validation/shen2015_gas_speed.csv`). Nothing was fitted to it:
+
+| Setting | Typical error | of the journal's range | above the cohesive zone (to 15 m) |
+|---|---|---|---|
+| Burden flow and liquid | 0.68 m/s | 16 % | 0.46 m/s |
+| Every layer calculated | 1.13 m/s | 26 % | 0.34 m/s |
+| Settings of this journal | 1.26 m/s | 29 % | 0.39 m/s |
+| Muchi (1967), mixed bed, no raceway | 1.19 m/s | 28 % | 0.99 m/s |
+
+- Agrees: faster in the centre than at the wall, slower on the way down the shaft, twice as fast right below the cohesive zone (20 m, axis: 7.1 m/s, journal 7.1).
+- Weak: about 6-15 % too slow in the shaft; 17.5 m, axis: 2.2 instead of 3.6 m/s, because our cohesive zone begins too high there; 22.5 m, axis: 2.1 instead of 6.4 m/s, because our deadman reaches higher.
+- The journal's colours carry its own gas volume at a void of about 0.43, so the figure shows the speed between the particles, not over the empty section.
+
+**Start setting of the page *Model* since Dec 26, 2026, chosen by yann: *Burden flow and liquid*** (gas from a raceway of 1.35 m, deadman, separate liquid; equations of Muchi 1967 otherwise). Mean of the errors
+against Muchi (1967), *Mixed* -> *Burden flow and liquid*: A 14.7 -> 14.3 %, D 14.7 -> 14.6 % (gas temperature A 3.5 -> 4.7 %, D 6.1 -> 4.8 %). The cohesive zone of furnace A then lies lower: on the axis 21.3-22.6 m
+instead of 18.5-20.8 m. With only a raceway added to the mixed bed the inverted V disappears. Corrected heat data and a calculated coke rate still need *Mixed*; the page switches to it by itself and says so.
+`simulate2d`, the scripts and the pages *Validation*, *Design* and *Details* are unchanged.
+
+**Drawing (view Layers).** Gas lines, raceway and deadman come from the calculation now (before: strokes at random places). The V-shape of the layers is drawn only: 32.5 degrees at the stock line, mean of ore 35 and coke 30
+(Yagi et al. 1982, Table 3), flat from 83 % of the height   # ASSUMED. The hearth with deadman, slag and iron below the tuyeres is schematic: the model ends at the tuyeres.
+
 ## Combined panels: heat transfer and reduction along the height (Dec 2026)
 
 ![B.F. (A)](docs/figures/combined_A.png)
@@ -1647,7 +1675,7 @@ softening, layer structure and pressure drop are not in the model (future work 4
 ![B.F. (A), Table 1 materials](docs/figures/layers_A.png)
 
 The app tab **Ore and coke layers** draws every charge as a coke layer and an ore layer. The layers descend,
-soften and melt where the calculated solid temperature says so. Move the pointer over the furnace for a magnified
+soften and melt where the calculated solid temperature says so. Gas lines come from the 2D result. Move the pointer over the furnace for a magnified
 view (particles to scale) and the model values at that point. Temperatures come from the 1D model or from the
 last 2D result. Without the app:
 
