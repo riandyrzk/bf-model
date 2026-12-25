@@ -282,7 +282,7 @@ This is the one list to keep up to date. Values are in `data/*.yaml` (marked `# 
 | Permeability of the layered flow | 5 % of the change taken over per iteration | the cohesive zone and the temperature feed back on each other (numerical) |
 | Ore share floor | at least 1 % of the mean ore share in every column | a column with no ore divides by zero in the conversion (numerical) |
 | Sh* versus temperature | linear, Sh* = 0 at 1473 K and 1 at 1673 K | Dong et al. state a linear relation (their Fig. 9a) but print no equation: the end points are assumed |
-| Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions |
+| Indirect / direct reduction zones | indirect below the solution-loss start (1273 K), direct above it and in the dripping zone (R3) | Follows the model's own reactions. With the equations of Shen et al. (2015) there is no such switch and both kinds overlap from about 1200 to 1670 K; the zones are then drawn with the same 1273 K (until Dec 25, 2026 the whole furnace was drawn as indirect reduction) |
 | Split of reduction per cell | direct = R3 + min(R1 + R5, max(R2 + R6 - R4, 0)); indirect = the rest of R1 + R5; rd = direct / all over the furnace | CO2/H2O from ore reduction regasified by coke = FeO + C -> Fe + CO overall; limestone CO2 (R4) is not ore oxygen |
 
 **3c. Layer view (drawing only, `bfmodel/layers.py`; no model result uses it)**
