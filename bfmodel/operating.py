@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import math
 
+from .config import deep_merge
 from .massbalance import MassBalance, compute
 from .moisture import water_of
 from .ores import rate_factor
@@ -192,6 +193,34 @@ def _dry_overrides(case: dict, inputs: dict) -> dict:
     return out
 
 
+def corrected_base(case: dict) -> dict:
+    """Overrides of the furnace file that go with heat_data = "corrected" (README list 3l). Nothing is fitted:
+
+    * ore size: mean of the charge table (A 1.94 cm) instead of the 2.10 cm that was fitted with the heat data of 1967;
+    * number of ore particles: from the ore share of the bed volume, the void and that size, so number and size fit together."""
+    bu, d = case["burden"], _mean_ore_size(case)
+    po = 1.0 - bu["vol_frac_coke"] - bu["vol_frac_limestone"]
+    return {"burden": dict(d_ore=d, N_ore=6.0 * (1.0 - case["assumed"]["void"]) * po / (math.pi * d ** 3))}
+
+
+def charged_reduction(case: dict, inputs: dict | None = None) -> float:
+    """Degree of reduction of the ore as charged, from its FeO: oxygen missing against Fe2O3 (A 0.049)."""
+    i = inputs or default_inputs(case)
+    comp = {**case["mass_balance"]["compositions"], **(i.get("materials") or {}).get("compositions", {})}
+    fe = feo = 0.0
+    for k in ORES:
+        a = comp.get(k, comp["ore"])
+        fe, feo = fe + i[k] * a["TFe"] / 55.845, feo + i[k] * a.get("FeO", 0.0) / 71.844
+    return 0.5 * feo / (1.5 * fe)
+
+
+def corrected_overrides(case: dict, inputs: dict | None = None) -> dict:
+    """``model_overrides`` for heat_data = "corrected"."""
+    corr = corrected_base(case)
+    out = deep_merge(corr, model_overrides(deep_merge(case, corr), inputs or default_inputs(case)))
+    return deep_merge(out, {"top": {"fs0": charged_reduction(case, inputs)}})
+
+
 def carbon_check(case: dict, inputs: dict, field) -> dict:
     """Carbon the 2D run gasifies against the carbon the inputs supply [kg/h].
 
@@ -206,4 +235,6 @@ def carbon_check(case: dict, inputs: dict, field) -> dict:
     tg = field.meta["top_gas"]
     limestone = 12.011 * float((field["R4"] * field["V"]).sum())
     used = 12.011 * tg["F"] * (tg["x"] + tg["y"]) / 22.4 - limestone
+    if "iron_flow" in field.meta:       # corrected heat: the FeO left at the tuyeres is reduced by carbon in the hearth (heatbalance.furnace_balance)
+        used += 12.011 * 3.0 * sum(a * (1.0 - b) for a, b in zip(field.meta["iron_flow"], field["fs"][-1]))
     return dict(supplied=supplied, used=used, ratio=used / supplied if supplied > 0 else float("inf"))

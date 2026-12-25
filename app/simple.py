@@ -17,9 +17,9 @@ from bfmodel.composition import assumed_point, charge_impurities, composition, l
 from bfmodel.compounds import IRON, compound_balance, measured_check
 from bfmodel.config import deep_merge, display_name
 from bfmodel.geometry import ShaftGeometry
-from bfmodel.heatbalance import heat_balance
+from bfmodel.heatbalance import furnace_balance, heat_balance
 from bfmodel.layers import build_html, charge_layers, payload
-from bfmodel.operating import ORES, carbon_check, default_inputs, model_overrides
+from bfmodel.operating import ORES, carbon_check, corrected_overrides, default_inputs, model_overrides
 from bfmodel.massbalance import oxide_elements
 from bfmodel.moisture import moisture_data, water_of
 from bfmodel.ores import ore_data, rate_factor, separate
@@ -96,6 +96,13 @@ with left, st.container(border=True, height=760, key="p_in"):
         "**Muchi (1967)**: the start setting; fits the profiles of that journal best.\n\n**Shen et al. (2015)**: the settings of the "
         "2D validation against that journal: gas flow through ore and coke layers and a raceway, slower heat transfer, "
         "coke gasification by its rate equation, reaction rates that depend on pressure, and heat for melting the ore.")) != "Muchi (1967)"
+
+    hk_ = pre + "heat"
+    st.session_state.setdefault(hk_, "Muchi (1967)")
+    true_heat = st.segmented_control("Heat data", ["Muchi (1967)", "Corrected"], key=hk_, required=True, help=(
+        "**Muchi (1967)**: specific heats as printed; the start setting, for comparison with that journal. It gives the tuyere gas about 19 % too much "
+        "heat and leaves out the melting of the ore.\n\n**Corrected**: heat contents of gas, coke, ore, metal and slag each by itself, with melting, and a heat "
+        "balance of the whole furnace. The ore has its measured size and the FeO of its analysis. README list 3l.")) != "Muchi (1967)"
 
     def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None, hide=False):
         """Number box; returns the exact file value until the user changes the (rounded) number shown."""
@@ -252,6 +259,12 @@ with left, st.container(border=True, height=760, key="p_in"):
 
 # ----------------------------------------------------------------------------- model
 settings = {}
+if true_heat and flowing:
+    true_heat = False
+    with left:
+        st.warning("Corrected heat data do not work with *Burden flow and liquid* yet: this run uses the data of 1967.")
+if true_heat:
+    settings["heat_data"] = "corrected"
 if len(set(rel)) > 1:
     settings["ore_profile"] = {"r": [0.0, 0.5, 1.0], "rel": rel}
 if race:
@@ -275,7 +288,7 @@ try:
         inp["limestone"] = limestone_for_basicity(case_hm, inp, hold, ref=ref_hm, **chem)
     comp0 = composition(case_hm, base, ref=ref_hm, **chem0)
     comp = composition(case_hm, inp, None if T_hm is None else T_hm + K0, ref=ref_hm, **chem)
-    over = model_overrides(case0, inp)
+    over = corrected_overrides(case0, inp) if true_heat else model_overrides(case0, inp)
     changed_geo = {k: v for k, v in geo.items() if v != float(geo0[k])}
     if changed_geo:
         g = {**geo0, **changed_geo}
@@ -307,7 +320,7 @@ if error:
     st.stop()
 
 case, kin = load_case(furnace, over, kin_over)
-bal = comp.balance
+bal, metal = comp.balance, comp
 stream = lambda b, n: next(s.mass for s in b.streams if s.name == n)     # noqa: E731
 tg, mean, mk = f.meta["top_gas"], f.mean_profile(), ff.marks(f)
 water = sum(water_of(inp).values()) / 1e3                                  # t/h
@@ -539,13 +552,30 @@ with right, st.container(border=True, height=760, key="p_out"):
     with tabs[6]:
         cards([("Heat in", f"{hb['total_in']:,.0f}", "GJ/h", ""), ("Heat out", f"{hb['total_out']:,.0f}", "GJ/h", ""),
                ("Closure", f"{100 * hb['closure']:.2f}", "%", "")])
+        if true_heat:
+            whole = furnace_balance(case, kin, f, {k: v * stream(bal, "Hot metal") for k, v in metal.hot_metal.items()}, metal.T, slag=stream(bal, "Slag"))
+            st.markdown("**From the stock line to the tuyeres**")
         chart(ff.heat_sankey(hb), "hb")
         st.dataframe(pd.DataFrame([{"Reaction": k, "Heat absorbed [GJ/h]": round(v, 1),
                                     "% of heat in": round(100 * v / hb["total_in"], 1)}
                                    for k, v in hb["reactions"].items()]), hide_index=True, width="stretch")
         st.caption("Percentages are shares of the total heat input. Between stock line and tuyere level, above 25 °C. "
                    "Negative: the reaction releases heat. Combustion at "
-                   "the tuyeres and the hearth are outside the model" + ("." if shen else ", and so is the heat of fusion."))
+                   "the tuyeres and the hearth are outside the model" + ("." if shen or true_heat else ", and so is the heat of fusion."))
+        if true_heat:
+            st.markdown("**The whole furnace, from blast and charge to the tap hole**")
+            rest, lost = whole["remainder"], whole["outputs"]["Wall loss above the tuyeres"]
+            cards([("Heat in", f"{whole['total_in']:,.0f}", "GJ/h", ""), ("Left for losses below the tuyeres", f"{rest:,.0f}", "GJ/h", ""),
+                   ("All heat losses", f"{100 * (rest + lost) / whole['total_in']:.1f}", "% of heat in", "")])
+            rows_ = [{"": side, "Heat": k, "GJ/h": round(v, 1), "MJ/t hot metal": round(1e6 * v / whole["hot_metal"]), "% of heat in": round(100 * v / whole["total_in"], 1)}
+                     for side, d in (("In", whole["inputs"]), ("Out", {**whole["outputs"], "Left for losses below the tuyeres": rest})) for k, v in d.items()]
+            st.dataframe(pd.DataFrame(rows_), hide_index=True, width="stretch", height=36 * len(rows_) + 38)
+            if rest < -0.06 * whole["total_in"]:
+                st.warning(f"This furnace is {-rest:,.0f} GJ/h short of heat: the coke, blast and gas use calculated here cannot bring metal and slag to tapping "
+                           "temperature. More coke, a hotter blast or a better use of the gas would be needed.")
+            st.caption("What is left is a result, not an input. It should be positive and a few % of the heat in; a shortage of up to about 5 % is within the accuracy of the data.",
+                       help="With the operating data of Muchi (1967) it is slightly negative: his own data leave less heat for losses than his formula for the wall "
+                            "loss, Eq. (106), asks for. README, list 3l.")
     if three:
         with tabs[7]:
             used = [k for k in ORES if k in f.meta["ores"]]
