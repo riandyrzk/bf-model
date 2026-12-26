@@ -660,9 +660,34 @@ Start setting of the page *Model* since Dec 26, 2026; the pages *Validation* and
 | Gas temperature against the curves of Figs. 6-7 [K] | 37 | 90 |  | 38 | 68 |  |
 
 - **Better, against measured values**: top gas 50-58 C too hot instead of 124-138 C, and within 9 C with typical moisture; CO2 and gas utilisation of furnace A within 1 point; heat losses within 15-17 GJ/h (2 % of the heat in) of what the operating data of the journal leave.
-- **Not better**: the gas utilisation of furnace D is 3.8 points too high, and the cohesive zone lies 0.8 (A) to 1.5 m (D) lower on the axis.
+- **Not better**: the gas utilisation of furnace D is 3.8 points too high, and the cohesive zone lies 0.8 (A) to 1.5 m (D) lower on the axis (corrected later that day, next paragraph).
 - **Furnace A stays 34 GJ/h (5 % of the heat in) short below the tuyeres.** Most of it is in the data of the journal: they leave only 11 GJ/h for all losses, where Eq. (106) asks for 55. With calculated coke (list 3n) the balance closes completely.
 - The flame temperature instead of 2200 K gives A 10 C more in the top gas, 7 GJ/h less missing and a cohesive zone 0.9 m higher.
+
+**Coke gasification at its own speed: the cohesive zone (added Dec 26, 2026, start setting of the page *Model*).**
+
+With the corrected heat data the cohesive zone lay about 1 m too low. Cause: above an assumed 1273 K coke gasified all CO2 and steam at once. That takes much heat in a thin layer and holds the burden near 1000 C. The switch was needed because Muchi (1967) prints k2 = 2.99x10^3; Yagi & Muchi (1970, p. 392) print 10^13 with the same other numbers. In Dec 23 tests 10^13 without the switch fitted the curves of 1967 worse, but that was with the heat data of 1967. With the corrected data it fits better. So with *Corrected* heat data gasification now follows the rate equations: R2 with 10^13, R6 as printed. Nothing is fitted.
+
+|  | A switch | A rate equation | A reference | D switch | D rate equation | D reference |
+|---|---|---|---|---|---|---|
+| Cohesive zone on the axis [m] | 22.0-23.0 | **20.8-22.7** |  | 21.3-22.0 | **19.9-21.4** |  |
+| Mean burden passes 1200 C at [m] | 23.7 | **23.1** | 22.8 (Muchi, calculated) | 23.9 | **23.1** | 23.6 (Muchi, calculated) |
+| Gas temperature against Figs. 6-7 [K] | 90 | **53** |  | 68 | **47** |  |
+| All heat losses [GJ/h] | -4 | **13** | 11 (operating data) | 27 | **38** | 44 (operating data) |
+| Calculated coke rate, page settings [kg/t] | 510 | **490** | 467 (measured) | 604 | **590** | 556 (measured) |
+| Top gas, dry charge [C] | 267 | 270 | 209 (measured) | 259 | 261 | 209 (measured) |
+| Gas utilisation CO [%] | **44.7** | 47.5 | 43.8 (measured) | **47.9** | 49.9 | 44.1 (measured) |
+
+- **Better**: position of the zone, gas temperature, heat losses and coke rate, in both furnaces. The heat missing below the tuyeres of furnace A falls from 34 to 19 GJ/h.
+- **Worse**: the gas utilisation is now 3.7 (A) and 5.8 points (D) too high, before 0.9 and 3.8; CO2 of furnace A 19.2 instead of 18.2 % (measured 18.4).
+- The zone hardly depends on the uncertain constant: k2 = 10^12 to 10^14 moves its start by 0.6 m (A) and 0.8 m (D) in all. Rows of 0.1 m: 0.3 to 0.5 m lower; 16 columns: 0.2 (A) and 0.9 m (D) higher.
+- **Shen et al. (2015)**: their case already used the rate equation, so nothing changes there. With corrected heat data its zone still starts at 19.3 m on the axis, journal 16.2 m; the reason is the heat that their map lacks (audit below). It is another furnace, so its depth is no target for A and D; its thickness, about 2.3 m, is closer to the new 1.9 and 1.5 m than to the old 1.0 and 0.8 m.
+- The zone stays lower than the 18.5 m that the page showed for furnace A before Dec 26: that came with a gas that entered over the whole section and with about 19 % too much heat.
+- The columns *corrected* of the other tables of this list are with the switch.
+
+![Cohesive zone before and after](docs/figures/cohesive_zone_gasification.png)
+
+Measured or calculated by the journal: see the column. Zones without the switch: `python scripts/validate_heat.py`, results/heat_comparison.csv, rows *rate equation*.
 
 **Against Shen et al. (2015)** (`python scripts/validate_heat.py --shen`, results/heat_comparison_shen2015.csv). The data of 1967 fit the maps better; the furnace gets 228 K colder on average with the corrected data. The heat exchange of the liquid, the one fitted value, does not help: 0.005 and 1 give 17.3 and 19.6 %.
 
@@ -730,7 +755,7 @@ For the blast furnace only (yann): no coke making, sintering, stove losses, oxyg
 | Journal, calculated | 667 (+3.2 %) | 1533 (+4.0 %) | 768 (+7.2 %) | 1636 (+0.7 %) |
 | Element balance | 673 (+4.2 %) | 1529 (+3.7 %) | 780 (+8.9 %) | 1648 (+1.4 %) |
 | 2D model | 604 (-6.4 %) | 1540 (+4.5 %) | 711 (-0.7 %) | 1737 (+6.9 %) |
-| 2D model, corrected heat data | 613 (-5.1 %) | 1577 (+7.0 %) | 755 (+5.4 %) | 1707 (+5.1 %) |
+| 2D model, corrected heat data | 652 (+1.0 %) | 1537 (+4.3 %) | 779 (+8.8 %) | 1682 (+3.6 %) |
 
 - Energy A / D [GJ/t]: in 17.7 / 17.9, left in top gas 6.6 / 6.2, net 11.0 / 11.6.
 - The element balance uses the same charge as the journal, so its agreement tests the arithmetic more than a prediction. The 2D rows are the test of the model.
@@ -752,7 +777,8 @@ Optional; the start setting keeps the coke and blast that are typed in, and all 
 | Item | Choice | Reason |
 |---|---|---|
 | Unknowns | coke [t/h] and dry blast [Nm3/min]; the ore stays | Two balances give two unknowns. The coke rate is per t of hot metal, and the ore sets the hot metal. The coke and blast typed in are not used, not even as a first guess |
-| Heat losses, wall and hearth | input; start value Eq. (106) of Muchi (1967): A 55, D 60 GJ/h | **ASSUMED** for any other furnace: replace with cooling water data. 10 GJ/h more costs 5 kg/t |
+| Heat losses, wall and hearth | input; start value Eq. (106) of Muchi (1967): A 55, D 60 GJ/h | **ASSUMED** for any other furnace: replace with cooling water data. 10 GJ/h more costs 4 kg/t |
+| Coke gasification | rate equations (list 3l) | since Dec 26, 2026; before, all CO2 at once above 1273 K |
 | Heat data | always *Corrected* (list 3l) | With the data of 1967 the tuyere gas brings about 19 % too much heat, so the furnace would seem to need too little coke |
 | Water of the charge | its evaporation is in the heat balance (list 3j) | The coke for a wet charge is therefore included |
 | Not included | cracking heat of oil, heat of slag formation, burnout of coal below 100 % | no data in the journal |
@@ -764,27 +790,27 @@ Optional; the start setting keeps the coke and blast that are typed in, and all 
 | | A coke [kg/t] | A blast [Nm3/t] | D coke [kg/t] | D blast [Nm3/t] |
 |---|---|---|---|---|
 | Measured, Muchi (1967) | 467 | 1212 | 556 | 1364 |
-| Calculated, even burden, losses Eq. (106) | **500 (+7.0 %)** | 1317 (+8.7 %) | **595 (+7.0 %)** | 1437 (+5.4 %) |
-| Calculated, even burden, losses that the operating data leave (A 11, D 44 GJ/h) | 488 (+4.5 %) | 1234 (+1.8 %) | 590 (+6.1 %) | 1404 (+2.9 %) |
-| Calculated, ore share of the page Model, Eq. (106) | 515 (+10.2 %) | 1350 (+11.4 %) | 607 (+9.1 %) | 1464 (+7.3 %) |
-| The same with *Burden flow and liquid*, the start setting | 510 (+9.2 %) | 1347 (+11.1 %) | 604 (+8.6 %) | 1463 (+7.3 %) |
+| Calculated, even burden, losses Eq. (106) | **480 (+2.8 %)** | 1276 (+5.2 %) | **583 (+4.8 %)** | 1412 (+3.5 %) |
+| Calculated, even burden, losses that the operating data leave (A 11, D 44 GJ/h) | 471 (+0.8 %) | 1197 (-1.2 %) | 579 (+4.0 %) | 1379 (+1.1 %) |
+| Calculated, ore share of the page Model, Eq. (106) | 493 (+5.5 %) | 1304 (+7.6 %) | 593 (+6.7 %) | 1435 (+5.2 %) |
+| The same with *Burden flow and liquid*, the start setting | 490 (+4.9 %) | 1304 (+7.6 %) | 590 (+6.0 %) | 1433 (+5.1 %) |
 
 **Effect of the inputs**, furnace A, ore share of the page Model:
 
 | Change | Coke, model | Literature |
 |---|---|---|
-| Hot blast + 100 K | -5.6 kg/t (-1.1 %) | -2.8 % (Kornilov et al., J. Chem. Technol. Metall. 61 (2026) 887) |
-| Blast moisture + 10 g/Nm3 | +4.4 kg/t | no value found that we could check |
-| Heat losses + 10 GJ/h (2.8 MW) | +5.1 kg/t (+1.0 %) | +0.6 % (same paper, 0.21 % per MW; another furnace size) |
-| Oil 52 kg/t instead of none | 1.73 kg coke per kg oil | 1.17 (Geerdes, cited by Suopajarvi et al., Resources 2 (2013) 58) |
-| Coal 103 kg/t instead of nothing | 1.31 kg coke per kg coal | below 1.0 (Ariyama, cited in the same paper) |
-| Typical moisture of the charge, 56 kg water/t | +1.0 kg/t, top gas 288 -> 232 C | no value found that we could check |
+| Hot blast + 100 K | -4.4 kg/t (-0.9 %) | -2.8 % (Kornilov et al., J. Chem. Technol. Metall. 61 (2026) 887) |
+| Blast moisture + 10 g/Nm3 | +4.8 kg/t | no value found that we could check |
+| Heat losses + 10 GJ/h (2.8 MW) | +4.2 kg/t (+0.9 %) | +0.6 % (same paper, 0.21 % per MW; another furnace size) |
+| Oil 52 kg/t instead of none | 1.68 kg coke per kg oil | 1.17 (Geerdes, cited by Suopajarvi et al., Resources 2 (2013) 58) |
+| Coal 103 kg/t instead of nothing | 1.25 kg coke per kg coal | below 1.0 (Ariyama, cited in the same paper) |
+| Typical moisture of the charge, 56 kg water/t | +0.7 kg/t, top gas 284 -> 227 C | no value found that we could check |
 
-- **Good**: the level is 7 % too high in both furnaces, and the difference between them (D needs 19 % more than A) is met.
-- **Weak: oil and coal replace too much coke.** Without them the gas holds less hydrogen, and the gas use in the model falls from 43 to 38 %. The model seems to overrate how much hydrogen helps the reduction; the missing cracking heat of oil adds a little. Do not use the calculated coke rate to judge how much PCI pays.
+- **Good**: the level is 3 (A) and 5 % (D) too high with an even burden, and the difference between them (D needs 21 % more than A, measured 19 %) is met. With all CO2 gasified at once above 1273 K, as until Dec 26, 2026, it was 7 % in both.
+- **Weak: oil and coal replace too much coke.** Without them the gas holds less hydrogen, and the gas use in the model falls from 47 to 42 %. The model seems to overrate how much hydrogen helps the reduction; the missing cracking heat of oil adds a little. Do not use the calculated coke rate to judge how much PCI pays.
 - **Weak: the hot blast saves too little.** A hotter blast needs less blast, so less gas is left to reduce the ore, and that takes back much of the gain in the model.
-- **A wet charge costs hardly any coke**, because the water evaporates at the top with heat that the top gas would carry away anyway. That holds while the top gas stays hot enough (it was 288 C); the calculation does not include the higher heat need of a furnace that dries too slowly.
-- With the equations of Shen et al. (2015) furnace A comes to 469 kg/t, with sloping layers to 569: the choice of equations matters more than any of the inputs above. The close agreement of the first is not a proof; it was not tested on furnace D.
+- **A wet charge costs hardly any coke**, because the water evaporates at the top with heat that the top gas would carry away anyway. That holds while the top gas stays hot enough (it was 284 C); the calculation does not include the higher heat need of a furnace that dries too slowly.
+- With the equations of Shen et al. (2015) furnace A comes to 469 kg/t, with sloping layers to 569 (that one still with the 1273 K switch): the choice of equations matters more than any of the inputs above. The close agreement of the first is not a proof; it was not tested on furnace D.
 - Coke and CO2 of the element balance and of the 2D model now belong to the same furnace state (total CO2 within 3 %).
 
 ![Calculated coke rate](docs/figures/app_coke_rate.png)
@@ -812,6 +838,7 @@ How much of the iron is reduced directly by carbon, and what that does to the en
 | **D, base** | **45 %** | **1.29** | **4.86** | **0.67** | **595** |
 | D, 2 x less reducible | 56 % | 1.60 | 5.39 | 0.81 | 666 |
 
+- This table and the points below keep the 1273 K switch. With the rate equations of list 3l the base cases give 50 % and 480 kg/t (A) and 43 % and 583 kg/t (D).
 - **10 % more of the iron reduced directly costs 57 (A) to 66 (D) kg of coke and 0.45 to 0.48 GJ per t of hot metal.** The reaction itself is 0.27 to 0.28 GJ of that; most of the rest leaves with more and hotter top gas.
 - The share is a result, not an input. It was moved here by the reducibility of the ore, so the gas utilisation moves with it (A 53 to 32 %): the slope is not the effect of the share alone.
 - The assumed temperature above which coke gasifies all CO2 (1273 K) matters less: 1173 to 1373 K gives 55 to 52 % and 512 to 491 kg/t for A.
@@ -868,28 +895,28 @@ One factor is changed at a time and coke and blast are solved again (list 3n). T
 | Si of the hot metal | + 0.1 point with everything else the same (**ASSUMED**; in the other rows Si follows from ash and flame temperature) | separates the effect of Si itself |
 | All others | hot blast, blast moisture, oxygen, top pressure, heat losses and coal as on the page | |
 
-**Result**, ore share of the page Model (`python scripts/compare_coke_factors.py`). Base case A 515, D 607 kg/t; change of the coke rate in kg/t:
+**Result**, ore share of the page Model (`python scripts/compare_coke_factors.py`). Base case A 493, D 593 kg/t; change of the coke rate in kg/t:
 
 | Factor | Furnace A | Furnace D | Rule of thumb |
 |---|---|---|---|
-| Coal (PCI) + 20 kg/t | -25.1 (-4.9 %) | -25.1 (-4.1 %) | -18 to -20 |
-| Raw limestone + 50 kg/t | +20.9 (+4.1 %) | +18.4 (+3.0 %) | +12 to +16 |
-| Fe of the ore + 1 point | -18.7 (-3.6 %) | -19.7 (-3.2 %) | -0.8 to -1.2 % |
-| Ash of the coke + 1 point | +12.2 (+2.4 %) | +12.7 (+2.1 %) | +1 to +1.5 % |
-| Slag + 100 kg/t | +12.1 (+2.3 %) | +12.7 (+2.1 %) | +20 |
-| Added oxygen + 1 point | +8.4 (+1.6 %) | +9.0 (+1.5 %) | no number found |
-| Hot blast + 100 C | -5.6 (-1.1 %) | -3.7 (-0.6 %) | -2 to -2.8 % |
-| Heat losses + 10 GJ/h | +5.2 (+1.0 %) | +3.8 (+0.6 %) | +0.6 % |
-| Blast moisture + 10 g/Nm3 | +4.5 (+0.9 %) | +3.5 (+0.6 %) | no number found |
-| Si of the hot metal + 0.1 point | +2.0 (+0.4 %) | +1.7 (+0.3 %) | +0.5 to +1.5 % |
+| Coal (PCI) + 20 kg/t | -23.3 (-4.7 %) | -24.4 (-4.1 %) | -18 to -20 |
+| Raw limestone + 50 kg/t | +16.6 (+3.4 %) | +15.1 (+2.5 %) | +12 to +16 |
+| Fe of the ore + 1 point | -14.2 (-2.9 %) | -15.5 (-2.6 %) | -0.8 to -1.2 % |
+| Ash of the coke + 1 point | +10.8 (+2.2 %) | +12.4 (+2.1 %) | +1 to +1.5 % |
+| Slag + 100 kg/t | +11.3 (+2.3 %) | +11.9 (+2.0 %) | +20 |
+| Added oxygen + 1 point | +7.5 (+1.5 %) | +8.4 (+1.4 %) | no number found |
+| Hot blast + 100 C | -4.5 (-0.9 %) | -3.6 (-0.6 %) | -2 to -2.8 % |
+| Heat losses + 10 GJ/h | +4.3 (+0.9 %) | +4.3 (+0.7 %) | +0.6 % |
+| Blast moisture + 10 g/Nm3 | +4.8 (+1.0 %) | +3.4 (+0.6 %) | no number found |
+| Si of the hot metal + 0.1 point | +1.9 (+0.4 %) | +2.4 (+0.4 %) | +0.5 to +1.5 % |
 | Top pressure + 0.1 kg/cm2 | 0 | 0 | -0.1 % |
 
 Rules of thumb (`data/coke_factors.yaml`): S. K. Sarna, IspatGuru, "Factors affecting coke rate in a blast furnace" (web article, not a journal); slag and limestone: Bhagat, Proc. EESI-2011, Ranchi (Astier: 100 kg slag about 20 kg coke, 100 kg CO2 of limestone about 75 kg; Bhilai: 4.6 % per 100 kg of limestone); hot blast 2.8 % and heat losses: Kornilov et al. (list 3n). They hold for other furnaces.
 
 - **Good**: every factor with a published direction moves the coke rate that way, except the top pressure, which has no effect. Slag and Si come out lower than the rules, ash higher.
-- **Fe of the ore looks 3 times too strong, mostly because of the limestone**: it falls by 38 kg/t in A, which alone explains about 16 of the 19 kg. With separate ores only 9 kg/t of raw limestone is charged, so there is hardly any to save (slag CaO/SiO2 then rises to 1.44), and 1 point Fe saves 1.1 %, as the rule says.
-- **Weak: raw limestone counts 15 to 75 % too much, coal about 25 % too much, the hot blast half as much as it should or less** (list 3n).
-- **Oxygen raises the coke rate by 8 to 9 kg/t.** Less blast brings less heat, and the hotter flame puts more Si into the metal. No number was found to check it; without more coal this direction is possible, but it is not proven.
+- **Fe of the ore looks 2 to 3 times too strong, mostly because of the limestone**: it falls by 38 kg/t in A, which alone explains about 13 of the 14 kg. With separate ores only 9 kg/t of raw limestone is charged, so there is hardly any to save (slag CaO/SiO2 then rises to 1.44), and 1 point Fe saves 1.1 %, as the rule says.
+- **Weak: raw limestone counts up to 40 % too much, coal about 20 % too much, the hot blast half as much as it should or less** (list 3n).
+- **Oxygen raises the coke rate by 7 to 8 kg/t.** Less blast brings less heat, and the hotter flame puts more Si into the metal. No number was found to check it; without more coal this direction is possible, but it is not proven.
 - **Top pressure has no effect**, because the reaction rates of 1967 are written for 1 atm (future work 15).
 - **Direct reduction** is a result of the model, not an input: 10 % more of the iron costs 57 (A) to 66 kg/t (D), list 3o.
 - The factors do not simply add up: each was changed alone.
@@ -997,7 +1024,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 
 | # | Assumption | Where |
 |---|---|---|
-| 1 | 2D: solution loss and coke + steam happen at once above solid t = 1273 K (`t_solution_loss`); the kinetic R2 route is deferred (see future work) | list 3b |
+| 1 | 2D: solution loss and coke + steam happen at once above solid t = 1273 K (`t_solution_loss`); with the corrected heat data of the page *Model* the rate equations are used instead (Dec 26, 2026) | lists 3b, 3l |
 | 2 | Hearth and throat above the stock line are not modelled; they count only in the inner volume | list 3 |
 | 3 | Operating data (blast, solids flow, burden) are not scaled when the geometry changes | list 3 |
 | 4 | Wall loss Eq. 83 for other shapes uses Db = largest diameter and D1 = diameter at the tuyeres | list 3 |
@@ -1007,7 +1034,7 @@ CO = 0.34 at 22 m in Fig. 7 came from a neighbouring curve (traced value 0.41).
 | 8 | Separate ores (optional): analyses, RI, porosity and size from different literature samples; one factor on k1 and k5 from the RI; same melting point and void for all ores | list 3i |
 | 9 | Moisture of the charge (optional): typical values from the literature (sinter without a source), evaporation between 50 and 100 C burden temperature, steam does not react; coke for it only with a calculated coke rate (list 3n) | list 3j |
 | 10 | Balance of each compound: FeO of the ores shown as Fe3O4, no iron in the slag, fixed dust | list 3k |
-| 11 | Corrected heat data (start setting of the page Model since Dec 26, 2026): gas from the raceway at the flame temperature, ore number per m3 from volume and size instead of the printed N, FeO of the ore as charged, specific heats of 1970, melting evenly between 1473 and 1673 K | list 3l |
+| 11 | Corrected heat data (start setting of the page Model since Dec 26, 2026): gas from the raceway at the flame temperature, ore number per m3 from volume and size instead of the printed N, FeO of the ore as charged, specific heats of 1970, melting evenly between 1473 and 1673 K, coke gasification by the rate equations with k2 of 1970 | list 3l |
 | 12 | Energy and CO2: furnace only, all CO of the top gas counted as burnt in the total, heating value of the oil from IPCC, all hydrogen as H2 | list 3m |
 | 13 | Calculated coke rate (optional): heat losses from Eq. (106) of Muchi (1967), ore given, coke and blast calculated, no cracking heat of oil | list 3n |
 | 14 | Iron reduced directly (display only): carbon takes oxygen only from FeO; FeO left at the tuyeres is reduced completely by carbon in the hearth | list 3o |
@@ -1227,7 +1254,7 @@ Error = RMSE / mean of the journal's values; change = from the first to the last
   supports the choice of Dec 22, 2026 for R1 (T^2; the simulator's 21.0 mm is a fit, 19.35 mm is the journal's value).
 - Eq. (4) prints k2 = 2.99x10^**13** exp(-80000/Rt). Muchi (1967) Eq. (25) prints 10^**3** with the same other numbers. With 10^3
   the reaction practically does not exist at furnace temperatures; 10^13 gives a working solution loss without the 1273 K
-  switch. The 1967 value is therefore most likely a misprint. The simulator still uses 10^3 with the switch.
+  switch. The 1967 value is therefore most likely a misprint. The simulator still uses 10^3 with the switch for the heat data of 1967; with the corrected ones 10^13 without it (list 3l, Dec 26, 2026).
 - Concentrations are at the actual pressure P' and diffusivities are divided by P' (new option `pressure_in_diffusivity`).
   With the simulator's settings (neither) the top pressure has **no effect at all** on W_p and C_r.
 
@@ -1538,7 +1565,7 @@ from this model; their furnace and data are different, so compare shapes only (a
 
 The single list of what is still to be done; keep it current together with the assumptions above.
 
-1. **Kinetic solution loss in 2D** (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed in 1967 is too slow). Dec 23, 2026: Yagi & Muchi (1970, p. 392) print k2 = 2.99x10^13 instead of 10^3; it works in 2D (`data/yagi1970b.yaml`). Checked Dec 23, 2026: not used in the simulator, because the temperature profiles get worse (see the productivity section).
+1. **Kinetic solution loss in 2D**: in use with the corrected heat data since Dec 26, 2026 (list 3l); open for the pages Validation and Details. History (deferred by yann, Dec 18): replace the 1273 K switch by R2/R6 kinetics (k2 as printed in 1967 is too slow). Dec 23, 2026: Yagi & Muchi (1970, p. 392) print k2 = 2.99x10^13 instead of 10^3; it works in 2D (`data/yagi1970b.yaml`). Checked Dec 23, 2026: not used in the simulator, because the temperature profiles get worse (see the productivity section).
 2. **Scale operating data with the geometry** (option): e.g. blast and solids flow per unit volume or hearth area when the furnace size changes.
 3. **Validate the wall heat loss for other shapes**: Eq. 83 was written for the paper's furnaces.
 4. **Cohesive zone physics**: it is now displayed (1473-1673 K, Yu et al. 2022) and, with the layered gas flow, has its own flow resistance. Since Dec 24, 2026 the layers can be calculated one by one, with softening ore layers and coke windows (option). Left: plant data for the softening.
@@ -1563,7 +1590,7 @@ The single list of what is still to be done; keep it current together with the a
 22. **Separate ores** (list 3i, Dec 24, 2026). Left: analysis, RI, porosity and size of the ores of an Indonesian plant; softening and melting temperature of each ore; bed void of a mix with small pellets; fluxed pellet; a furnace or test with the reduction of each ore measured apart.
 23. **Moisture of the charge** (list 3j, Dec 25, 2026). Left: measured moisture of each material by season; crystal water of lump ore; a drying rate per material. The coke for a wet charge is in since Dec 25, 2026 (list 3n).
 24. **Balance of each compound** (list 3k, Dec 25, 2026). Left: measured mineral phases (Fe3O4) of the ores, FeO of the slag, amount and analysis of the dust, full ash analyses from the plant; ore and slag analysed for MgO at the same time.
-25. **Corrected heat data** (list 3l, Dec 25, 2026). Left: the 1D model and the pages Validation and Details; gas utilisation of furnace D; the cohesive zone, which lies low; specific heats of the gases from NIST instead of Eq. (78) (probably a few % higher at 2300 K, to be checked); measured temperatures inside a furnace to test the profiles.
+25. **Corrected heat data** (list 3l, Dec 25, 2026). Left: the 1D model and the pages Validation and Details; gas utilisation, 4 (A) and 6 points (D) too high; specific heats of the gases from NIST instead of Eq. (78) (probably a few % higher at 2300 K, to be checked); measured temperatures inside a furnace to test the profiles.
 26. **Energy and CO2** (list 3m, Dec 25, 2026). Left: measured heating values of coke, coal and oil; top gas flow and analysis of a plant.
 27. **Calculated coke rate** (list 3n, Dec 25, 2026). Left: why hydrogen (oil, coal) saves too much coke and the hot blast too little; cracking heat of oil; heat losses and coke rate of a plant; blast given and ore calculated.
 28. **Iron reduced directly** (list 3o, Dec 25, 2026). Left: measured share of a furnace from its own gas and heat data; basis (iron or oxygen) of the literature values.

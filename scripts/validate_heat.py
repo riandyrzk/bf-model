@@ -5,6 +5,7 @@
     python scripts/validate_heat.py --audit    # heat that the furnaces calculated with the data of 1967 lack with the corrected data, about 1 min
 
 "flow": burden flow and liquid with the ore share of the page Model, the start setting there; the others: mixed bed, even burden.
+"rate equation": coke gasifies CO2 at the speed of its rate equation, as the page Model does with the corrected data; the others: all at once above 1273 K.
 
 Also a heat balance of the whole furnace from the operating data of the journal alone (no model): what it leaves for heat losses.
 """
@@ -23,30 +24,37 @@ from bfmodel import enthalpy as en, load_case, raceway as rw, shen2015 as sh, si
 from bfmodel.heatbalance import DISSOLVE_C, KCAL_TO_GJ, SIDE, furnace_balance, heat_balance  # noqa: E402
 from bfmodel.model2d import Furnace2D  # noqa: E402
 from bfmodel.moisture import moisture_data  # noqa: E402
-from bfmodel.operating import corrected_base, corrected_overrides, default_inputs, model_overrides, ore_profile  # noqa: E402
-from bfmodel.validation import compare  # noqa: E402
+from bfmodel.operating import CORRECTED_2D, CORRECTED_KINETICS, corrected_base, corrected_overrides, default_inputs, model_overrides, ore_profile  # noqa: E402
+from bfmodel.validation import compare, load_paper_points  # noqa: E402
 from bfmodel.zones2d import boundary_depth  # noqa: E402
 
 T_TOP_MEASURED = 209.0          # C, Muchi (1967) Table 1, both furnaces
 
 
+def depth_of(z, t, limit: float) -> float:
+    """Depth [m] where the mean burden temperature of a level passes ``limit``; nan if it never does."""
+    t = np.maximum.accumulate(t)
+    return float(np.interp(limit, t, z)) if t[-1] >= limit else float("nan")
+
+
 def run(name: str, furnace: str):
     case0, _ = load_case(furnace)
     flow = name.startswith("flow, ")
+    kinetics = CORRECTED_KINETICS if "rate equation" in name else {}
     inp, s = default_inputs(case0), sh.burden_flow_settings(ore_profile()) if flow else {}
     true = "corrected" in name.split(", ")
     if "typical moisture" in name:
         inp["moisture"] = moisture_data()
     if true:
-        o, s = corrected_overrides(case0, inp, raceway=flow and "2200 K" not in name), {**s, "heat_data": "corrected"}
+        o, s = corrected_overrides(case0, inp, raceway=flow and "2200 K" not in name), {**s, **(CORRECTED_2D if kinetics else {"heat_data": "corrected"})}
         if "ore as 1967" in name:                # heat data alone, with the ore particles fitted to the heat data of 1967
             o["burden"].update({k: case0["burden"][k] for k in ("d_ore", "N_ore")})
     else:
         o = model_overrides(case0, inp)
         if "ore corrected" in name:
             o = {**o, **corrected_base(case0)}
-    f = simulate2d(furnace, o, settings=s)
-    case, kin = load_case(furnace, o)
+    f = simulate2d(furnace, o, kinetics, s)
+    case, kin = load_case(furnace, o, kinetics)
     h, tg = heat_balance(case, kin, f), f.meta["top_gas"]
     dry = 1.0 - tg["v"] - tg.get("s", 0.0)
     mae = {r["variable"]: r["mae"] for r in compare(f.mean_profile(), furnace)}
@@ -55,7 +63,8 @@ def run(name: str, furnace: str):
            "top_gas_C": tg["T"] - 273.15, "CO_dry_pct": 100 * tg["x"] / dry, "CO2_dry_pct": 100 * tg["y"] / dry,
            "eta_CO_pct": 100 * tg["y"] / (tg["x"] + tg["y"]), "burden_at_tuyeres_C": f.mean("t")[-1] - 273.15,
            "ore_reduced_pct": 100 * f.mean("fs")[-1], "gas_T_vs_journal_K": mae["T"], "shaft_closure": h["closure"],
-           "melting_axis_from_m": up[0], "melting_axis_to_m": low[0], "melting_wall_from_m": up[-1], "melting_wall_to_m": low[-1]}
+           "melting_axis_from_m": up[0], "melting_axis_to_m": low[0], "melting_wall_from_m": up[-1], "melting_wall_to_m": low[-1],
+           "melting_mean_from_m": depth_of(f.z, f.mean("t"), 1473.0), "melting_mean_to_m": depth_of(f.z, f.mean("t"), 1673.0)}
     if true:
         b = furnace_balance(case, kin, f)
         row.update(left_below_tuyeres_GJ_h=b["remainder"], all_losses_GJ_h=b["remainder"] + b["outputs"]["Wall loss above the tuyeres"],
@@ -135,13 +144,15 @@ def main():
                 print(pd.DataFrame(pool.map(audit, ["A", "D", "Shen 2015"], chunksize=1)).round(1).to_string(index=False))
         return
     names = ["1967", "1967, ore corrected", "corrected, ore as 1967", "corrected", "corrected, typical moisture",
-             "flow, 1967", "flow, corrected, 2200 K", "flow, corrected", "flow, corrected, typical moisture"]
+             "corrected, rate equation", "flow, 1967", "flow, corrected, 2200 K", "flow, corrected", "flow, corrected, rate equation", "flow, corrected, rate equation, typical moisture"]
     with Pool(4) as pool:
         d = pd.DataFrame(pool.starmap(run, [(n, f) for f in "AD" for n in names], chunksize=1)).round(3)
     d.to_csv(ROOT / "results" / "heat_comparison.csv", index=False)
     print(d.T.to_string())
     for f in "AD":
         o = load_case(f)[0]["mass_balance"]["outputs"]["top_gas_observed"]
+        q = load_paper_points(f)["t"]
+        print(f"{f}: burden of the journal's curve passes 1473 K at {depth_of(*q, 1473.0):.1f} m and 1673 K at {depth_of(*q, 1673.0):.1f} m")
         print(f"{f}: measured top gas {T_TOP_MEASURED:.0f} C, CO {100 * o['CO']:.1f} %, CO2 {100 * o['CO2']:.1f} %, "
               f"gas use {100 * o['CO2'] / (o['CO'] + o['CO2']):.1f} %; heat losses from the operating data {losses_from_data(f):.0f} GJ/h")
 

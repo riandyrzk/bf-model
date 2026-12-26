@@ -18,7 +18,7 @@ from .cokerate import CokeRate, solve_coke_rate
 from .composition import composition, limestone_for_basicity, reference
 from .config import DATA_DIR, load_case, load_yaml
 from .massbalance import frac
-from .operating import ORES, corrected_overrides, ore_profile
+from .operating import CORRECTED_2D, CORRECTED_KINETICS, ORES, corrected_overrides, ore_profile
 
 FACTORS = {  # key: (label, change)
     "T_blast": ("Hot blast temperature", "+100 °C"), "humidity": ("Blast moisture", "+10 g/Nm³"), "O2": ("Added oxygen", "+1 point"),
@@ -105,7 +105,7 @@ def solve_factor(furnace: str, key: str, base: CokeRate, case_hm: dict | None = 
     case, _ = load_case(furnace)
     case_hm, kw = case_hm or case, dict(kw or {})
     ref = kw.pop("ref", None) or reference(case_hm)
-    build = build or (lambda i: (corrected_overrides(case, i), {}, {**ore_profile(), "heat_data": "corrected"}))
+    build = build or (lambda i: (corrected_overrides(case, i), CORRECTED_KINETICS, {**ore_profile(), **CORRECTED_2D}))
     B2, asked = base.comp.basicity["B2"], base.inputs
     inputs = changed_inputs(case, key, asked, base.hot_metal / 1e3, base.comp.slag)
     if key == "Si":

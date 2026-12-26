@@ -23,7 +23,7 @@ from .composition import Composition, composition
 from .config import load_case
 from .heatbalance import SIDE, SIDE_CO, furnace_balance
 from .model2d import Field2D, simulate2d
-from .operating import ORES, carbon_check, corrected_overrides, default_inputs
+from .operating import CORRECTED_2D, CORRECTED_KINETICS, ORES, carbon_check, corrected_overrides, default_inputs
 
 WALL = "Wall loss above the tuyeres"
 TOL = 5e-4                      # both balances: 0.05 % of the carbon supplied and of the heat input, about 0.3 kg/t of coke
@@ -97,7 +97,7 @@ def solve_coke_rate(furnace: str, inputs: dict | None = None, loss: float | None
     case0, _ = load_case(furnace)
     inputs = dict(default_inputs(case0) if inputs is None else inputs)
     race = bool((settings or {}).get("raceway_depth"))
-    build = build or (lambda i: (corrected_overrides(case0, i, raceway=race), {}, {**(settings or {}), "heat_data": "corrected"}))
+    build = build or (lambda i: (corrected_overrides(case0, i, raceway=race), CORRECTED_KINETICS, {**(settings or {}), **CORRECTED_2D}))
     metal, prepare = metal or (lambda i: composition(case0, i)), prepare or (lambda i: i)
     guess = first_guess(case0, inputs)
     x0, u, J = np.array([guess["coke"], guess["Fb"]]), np.zeros(2), np.array(JACOBIAN)
