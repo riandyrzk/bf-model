@@ -126,7 +126,7 @@ with left, st.container(border=True, height=760, key="p_in"):
     st.session_state.setdefault(hk_, "Corrected")
     true_heat = st.segmented_control("Heat data", ["Muchi (1967)", "Corrected"], key=hk_, required=True, help=(
         "**Corrected**: the start setting. Heat contents of gas, coke, ore, metal and slag each by itself, with melting, and a heat balance of the whole "
-        "furnace. The ore has its measured size and the FeO of its analysis. Coke gasifies CO2 at the speed of its rate equation (Yagi & Muchi 1970). Closest to the measured top gas.\n\n**Muchi (1967)**: specific heats as printed, "
+        "furnace. The ore has its measured size and the FeO of its analysis. Coke gasifies CO2 at the speed of its rate equation, and so does the water-gas shift (Yagi & Muchi 1970). The CO made in the hearth is part of the gas. Closest to the measured top gas.\n\n**Muchi (1967)**: specific heats as printed, "
         "to compare with the curves of that journal. It gives the tuyere gas about 19 % too much heat and leaves out the melting of the ore; all CO2 turns into CO above 1000 °C at once. README list 3l.")) != "Muchi (1967)"
 
     def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None, hide=False, off=False):
@@ -180,7 +180,7 @@ with left, st.container(border=True, height=760, key="p_in"):
         g_ = case0["geometry"]
         eq106 = (400.0 * g_["Db"] + 1000.0 * g_["D1"] + 100.0) * 4.1868e-3 if g_.get("Db") and g_.get("D1") else 55.0
         loss = num(st, "loss", "Heat losses of the furnace (GJ/h)", eq106, 0, 500, 5, help=(
-            "Wall and hearth together. Start value: Eq. (106) of Muchi (1967) for this furnace size. 10 GJ/h more costs about 4 kg/t of coke. "
+            "Wall and hearth together. Start value: Eq. (106) of Muchi (1967) for this furnace size. 10 GJ/h more costs about 6 kg/t of coke. "
             "Replace it with the cooling water data of a plant."))
         size_ = [st.session_state.get(pre + k, g_.get(k)) for k in ("Db", "D1")]
         if all(size_) and abs((own_ := (400.0 * size_[0] + 1000.0 * size_[1] + 100.0) * 4.1868e-3) - eq106) > 0.5:
@@ -404,7 +404,7 @@ stream = lambda b, n: next(s.mass for s in b.streams if s.name == n)     # noqa:
 tg, mean, mk = f.meta["top_gas"], f.mean_profile(), ff.marks(f)
 water = sum(water_of(inp).values()) / 1e3                                  # t/h
 charge = sum(inp[k] for k in (*ORES, "coke", "limestone")) + water
-dry_gas = 1.0 - tg.get("s", 0.0)                                           # gas analyses are given without the steam of the charge
+dry_gas = 1.0 - tg["v"] - tg.get("s", 0.0)                                 # gas analyses are given without steam
 
 # ----------------------------------------------------------------------------- 2. furnace
 with mid, st.container(border=True, height=760, key="p_mid"):
@@ -504,8 +504,8 @@ with right, st.container(border=True, height=760, key="p_out"):
             hm_, dc_ = stream(bal, "Hot metal"), 1e6 * base["coke"] / stream(comp0.balance, "Hot metal")
             st.markdown(f"**Calculated coke rate: {now['coke']:.0f} kg/t hot metal** ({inp['coke']:.1f} t/h) with {inp['Fb']:,.0f} Nm³/min of dry blast "
                         f"({6e4 * inp['Fb'] / hm_:,.0f} Nm³/t). Start case, from the journal: {dc_:.0f} kg/t.", help=(
-                            "Both balances of the furnace, carbon and heat, close with these numbers. Nothing is fitted. Test on the two furnaces of Muchi (1967): 3 to 5 % more "
-                            "coke than measured with an even burden, 5 to 6 % with the settings of this page. Use it to compare cases more than as an exact number. The model "
+                            "Both balances of the furnace, carbon and heat, close with these numbers. Nothing is fitted. Test on the two furnaces of Muchi (1967): 1 to 2 % more "
+                            "coke than measured with an even burden, about 4 % with the settings of this page. Use it to compare cases more than as an exact number. The model "
                             "overrates what oil and coal replace and underrates the hot blast: README list 3n."))
             if not found["converged"]:
                 h_ = found["history"][-1]

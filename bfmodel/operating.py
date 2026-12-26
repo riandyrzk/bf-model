@@ -32,7 +32,9 @@ START_ORE_SHARE = (0.6, 0.9, 1.2)
 # Goes with the corrected heat data (README list 3l): coke gasifies CO2 and steam at the speed of the rate equations, k2 of Yagi & Muchi, Trans. ISIJ 10
 # (1970) 392, Eq. (4), instead of all at once above an assumed 1273 K. Muchi (1967), Eq. (25), prints the same k2 with 10^3, probably a misprint.
 CORRECTED_KINETICS = {"R2": {"k2": {"A": 2.99e13}}}
-CORRECTED_2D = {"heat_data": "corrected", "t_solution_loss": 9999.0, "max_iter": 1200}     # 9999 K: never; the mixed bed settles slowly
+CORRECTED_2D = {"heat_data": "corrected", "t_solution_loss": 9999.0, "hearth_gas": True, "shift": "kinetic", "max_iter": 1200}
+# 9999 K: never; hearth_gas: CO made below the tuyeres joins the gas; shift: rate equation of Yagi & Muchi (1970, p. 181) instead of equilibrium;
+# max_iter: the mixed bed settles slowly
 MIN_LIMESTONE = 1e-3    # share of the file's limestone kept as a floor (the models divide by its concentration)
 
 
@@ -239,7 +241,9 @@ def corrected_overrides(case: dict, inputs: dict | None = None, raceway: bool = 
     Eq. (92), 2200 K for A and D, is one over the whole section, colder middle included, and belongs to a gas that enters everywhere."""
     corr = corrected_base(case)
     out = deep_merge(corr, model_overrides(deep_merge(case, corr), inputs or default_inputs(case)))
-    out = deep_merge(out, {"top": {"fs0": charged_reduction(case, inputs)}})
+    hm = next(s for s in predicted_balance(case, inputs or default_inputs(case)).streams if s.name == "Hot metal")
+    side = sum(hm.elements.get(k, 0.0) / a * n for k, a, n in (("Si", 28.086, 2.0), ("Mn", 54.938, 1.0), ("P", 30.974, 2.5)))      # as heatbalance.SIDE_CO
+    out = deep_merge(out, {"top": {"fs0": charged_reduction(case, inputs)}, "operation": {"side_CO": side}})
     if raceway:
         c = deep_merge(case, out)
         out = deep_merge(out, {"operation": {"T_tuyere_gas": flame_temperature(feed(c["operation"], c["raceway"]), c["raceway"])}})
@@ -261,5 +265,5 @@ def carbon_check(case: dict, inputs: dict, field) -> dict:
     limestone = 12.011 * float((field["R4"] * field["V"]).sum())
     used = 12.011 * tg["F"] * (tg["x"] + tg["y"]) / 22.4 - limestone
     if "oxide_left" in field.meta:       # corrected heat: the FeO left at the tuyeres is reduced by carbon in the hearth (heatbalance.furnace_balance)
-        used += 12.011 * 3.0 * field.meta["oxide_left"]
+        used += 12.011 * (3.0 * field.meta["oxide_left"] - field.meta.get("hearth_CO", 0.0))      # hearth_CO is already in the top gas
     return dict(supplied=supplied, used=used, ratio=used / supplied if supplied > 0 else float("inf"))
