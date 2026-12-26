@@ -68,7 +68,8 @@ def build(cfg: dict | None = None) -> tuple[dict, dict, dict]:
         "operation": dict(Fs=Fs, rho_b0=rho_b, cH0=b["hematite"] / Fs, cL0=1e-9, FmH=b["hematite"], Ws=1000 * op["slag"] * b["hot_metal"],
                           T_tuyere_gas=op["T_gas_in"], sum_latent=1000 * op["heat_of_fusion"] * b["hot_metal"]),
         "burden": dict(dp=dp, d_ore=bu["d_ore"], dc=dcm, N_ore=6 * (1 - void) * phi / (math.pi * bu["d_ore"] ** 3),
-                       vol_frac_coke=1 - phi, vol_frac_limestone=0.0),
+                       vol_frac_coke=1 - phi, vol_frac_limestone=0.0, coke_bulk=bu["rho_coke"] * (1 - void)),
+        "mass_balance": dict(compositions=dict(coke=dict(C=1.0))),            # coke is pure carbon in Table VI; used by heat_data = "corrected"
         "assumed": dict(void=void, rho_coke=bu["rho_coke"]),
         "options": dict(pressure_in_concentration=True, pressure_in_diffusivity=True, wall_loss_factor=cfg["wall_loss_factor"])})
     case = deep_merge(case, cfg.get("case"))

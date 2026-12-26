@@ -8,7 +8,8 @@ from bfmodel.cokerate import WALL, carbon_demand, first_guess, solve_coke_rate
 from bfmodel.energy import energy_and_co2, model2d_co2
 from bfmodel.heatbalance import furnace_balance
 from bfmodel.moisture import moisture_data
-from bfmodel.operating import corrected_overrides, default_inputs
+from bfmodel.operating import corrected_overrides, default_inputs, ore_profile
+from bfmodel.shen2015 import burden_flow_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -73,7 +74,12 @@ def test_page_with_calculated_coke_rate():
     assert not at.exception and not at.error
     text = next(m.value for m in at.markdown if "Calculated coke rate" in m.value)
     assert 480 < float(text.split("rate: ")[1].split(" kg")[0]) < 550
-    at.session_state["in_A_bed"] = "Burden flow and liquid"
-    at.run()
-    assert not at.exception and any("calculated coke rate" in c.value for c in at.caption)      # one mixed bed instead
-    assert any("Calculated coke rate" in m.value for m in at.markdown)
+    assert at.session_state["in_A_bed"] == "Burden flow and liquid"
+
+
+def test_burden_flow_and_liquid_gives_nearly_the_same_coke_rate():
+    """The coke rate follows from the balances of the whole furnace, so the way the burden moves changes it little."""
+    s = ore_profile()
+    flow, mixed = (solve_coke_rate("A", settings=q) for q in (burden_flow_settings(s), s))
+    assert flow.converged and mixed.converged
+    assert flow.coke_rate == pytest.approx(mixed.coke_rate, rel=0.02)

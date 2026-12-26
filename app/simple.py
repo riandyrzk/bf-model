@@ -123,11 +123,11 @@ with left, st.container(border=True, height=760, key="p_in"):
         "coke gasification by its rate equation, reaction rates that depend on pressure, and heat for melting the ore.")) != "Muchi (1967)"
 
     hk_ = pre + "heat"
-    st.session_state.setdefault(hk_, "Muchi (1967)")
+    st.session_state.setdefault(hk_, "Corrected")
     true_heat = st.segmented_control("Heat data", ["Muchi (1967)", "Corrected"], key=hk_, required=True, help=(
-        "**Muchi (1967)**: specific heats as printed; the start setting, for comparison with that journal. It gives the tuyere gas about 19 % too much "
-        "heat and leaves out the melting of the ore.\n\n**Corrected**: heat contents of gas, coke, ore, metal and slag each by itself, with melting, and a heat "
-        "balance of the whole furnace. The ore has its measured size and the FeO of its analysis. README list 3l.")) != "Muchi (1967)"
+        "**Corrected**: the start setting. Heat contents of gas, coke, ore, metal and slag each by itself, with melting, and a heat balance of the whole "
+        "furnace. The ore has its measured size and the FeO of its analysis. Closest to the measured top gas.\n\n**Muchi (1967)**: specific heats as printed, "
+        "to compare with the curves of that journal. It gives the tuyere gas about 19 % too much heat and leaves out the melting of the ore. README list 3l.")) != "Muchi (1967)"
 
     def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None, hide=False, off=False):
         """Number box; returns the exact file value until the user changes the (rounded) number shown."""
@@ -299,7 +299,7 @@ with left, st.container(border=True, height=760, key="p_in"):
                                 "The cohesive zone forms in the ore layers and gas passes through the coke between them, as in Dong et al., "
                                 "Metall. Mater. Trans. B 41 (2010) 330.\n\n**Burden flow and liquid**: averaged flat layers; ore and coke flow to the raceway "
                                 "around the deadman, liquid iron and slag drip down with their own temperature, after Shen et al. (2015). Always with "
-                                "the raceway. The start setting: it fits the profiles of 1967 as well as *Mixed*.\n\nVoids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. Both "
+                                "the raceway. The start setting: with the heat data of 1967 it fits the profiles of 1967 as well as *Mixed*.\n\nVoids of the layers: Ichikawa et al., ISIJ Int. 57 (2017) 254. Both "
                                 "layer options work best together with the raceway.")
         layered, explicit = bed == BEDS[1], bed == BEDS[2]
         flowing = bed == BEDS[3]
@@ -312,15 +312,10 @@ with left, st.container(border=True, height=760, key="p_in"):
                       for i, (k, lab, v) in enumerate([("ore", "Ore", 35.0), ("coke", "Coke", 30.0)])}
 
 # ----------------------------------------------------------------------------- model
-if true_heat and flowing:                                                   # not possible together yet
-    flowing = False
-    with mid:
-        st.caption("With corrected heat data or a calculated coke rate the burden is one *Mixed* bed: gas enters over the whole section, without raceway and "
-                   "deadman. *Burden flow and liquid* works with the data of 1967 only.")
-start = burden_flow_settings(ore_profile()) if flowing else ore_profile()
-settings = ore_profile(rel)
-if true_heat:
-    settings["heat_data"] = "corrected"
+heat_set = {"heat_data": "corrected"} if true_heat else {}
+start = {**(burden_flow_settings(ore_profile()) if flowing else ore_profile()), **heat_set}
+start_over = corrected_overrides(case0, raceway=flowing) if true_heat else {}
+settings = {**ore_profile(rel), **heat_set}
 if race:
     settings["raceway_depth"] = 1.35
 if layered:
@@ -353,7 +348,7 @@ try:
 
     def build(i):
         """Inputs -> overrides and settings of the 2D run, without those of the equations of Shen et al."""
-        o, s_ = corrected_overrides(case0, i) if true_heat else model_overrides(case0, i), dict(settings)
+        o, s_ = corrected_overrides(case0, i, raceway=flowing or "raceway_depth" in settings) if true_heat else model_overrides(case0, i), dict(settings)
         if changed_geo:
             o["geometry"] = changed_geo
         for block, key, v, v0 in (("top", "t0", t0 + K0, case0["top"]["t0"]), ("top", "p0_gauge", p0, case0["top"]["p0_gauge"])):
@@ -370,7 +365,7 @@ try:
 
     comp0 = composition(case_hm, base, ref=ref_hm, **chem0)
     with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
-        f0 = solve(furnace, "{}", json.dumps(start, sort_keys=True))
+        f0 = solve(furnace, json.dumps(start_over, sort_keys=True), json.dumps(start, sort_keys=True))
     found = None
     if calc:
         asked = {k: v for k, v in inp.items() if k not in ("coke", "Fb")}
@@ -382,7 +377,7 @@ try:
     inp = prepare(inp)
     comp = metal_of(inp)
     over, settings = build(inp)
-    same_run = not over and settings == start
+    same_run = over == start_over and settings == start
     is_base = same_run and not inp.get("slag_FeO")
     if shen:
         over = deep_merge(over, eq_over)
@@ -476,7 +471,8 @@ with right, st.container(border=True, height=760, key="p_out"):
         c = st.columns(2)
         one = c[0].checkbox("1D model", key=f"cmp1_{key}", help="Dashed: the 1D model with the same inputs.")
         pts = c[1].checkbox("Points from the paper", key=f"cmpp_{key}", disabled=not paper,
-                            help="Muchi (1967), calculated for an even burden. Only with the start values of this page.")
+                            help="Muchi (1967): calculated curves, not measured, for an even burden and with the heat data of 1967. "
+                                                                                                "Only with the start values of this page.")
         prof = None
         if one:
             try:
@@ -507,14 +503,15 @@ with right, st.container(border=True, height=760, key="p_out"):
             st.markdown(f"**Calculated coke rate: {now['coke']:.0f} kg/t hot metal** ({inp['coke']:.1f} t/h) with {inp['Fb']:,.0f} Nm³/min of dry blast "
                         f"({6e4 * inp['Fb'] / hm_:,.0f} Nm³/t). Start case, from the journal: {dc_:.0f} kg/t.", help=(
                             "Both balances of the furnace, carbon and heat, close with these numbers. Nothing is fitted. Test on the two furnaces of Muchi (1967): 7 % more "
-                            "coke than measured with an even burden, 9 to 10 % with the ore share of this page. Use it to compare cases more than as an exact number. The model "
+                            "coke than measured with an even burden, 9 to 10 % with the settings of this page. Use it to compare cases more than as an exact number. The model "
                             "overrates what oil and coal replace and underrates the hot blast: README list 3n."))
             if not found["converged"]:
                 h_ = found["history"][-1]
                 st.warning(f"The search did not settle fully: carbon {100 * h_['carbon']:+.1f} %, heat {100 * h_['heat']:+.1f} %. Read the coke rate as approximate.")
         ref = None
         if not is_base:
-            ref = values(comp0, f0, base, heat_balance(*load_case(furnace), f0), zones(f0), case0)
+            case_s, kin_s = load_case(furnace, start_over)
+            ref = values(comp0, f0, base, heat_balance(case_s, kin_s, f0), zones(f0), case_s)
             ref["dp"] = (f0.meta["p_bottom"] - (case0["top"]["p0_gauge"] + 1.0332) * 1e4) / 1e4
         spec = [("hm", "Hot metal", "t/h", 1), ("coke", "Coke rate", "kg/t", 0), ("pci", "PCI rate", "kg/t", 0),
                 ("flame", "Flame temp.", "°C", 0), ("Tm", "Gas at tuyeres", "°C", 0), ("eta", "Gas use ηCO", "%", 1),
@@ -815,7 +812,7 @@ with right, st.container(border=True, height=760, key="p_out"):
             d = pd.read_csv(file_)
             d = d[d.furnace == furnace]
             if len(d):
-                st.markdown(f"**Start case**, {d.base.iloc[0]:.0f} kg/t" + (" (calculated before, not from your inputs)" if not is_base or found else ""))
+                st.markdown(f"**Start case**, {d.base.iloc[0]:.0f} kg/t" + (" (calculated before, with one mixed bed" + (", not from your inputs)" if not is_base or found else ")")))
                 factor_table(d.to_dict("records"), d.base.iloc[0])
         st.caption("Fe of the ore and ash of the coke: limestone follows, so the slag keeps its CaO/SiO2. Slag: more of the same slag, without more limestone. Limestone: "
                    "raw stone instead of the same CaO in the ore. Top pressure has no effect because the reaction rates of this setting do not depend on pressure.",

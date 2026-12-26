@@ -76,8 +76,8 @@ def model2d_co2(field, hot_metal: float) -> dict:
     hearth (as in operating.carbon_check); its CO is not in the calculated top gas and is added here."""
     t = field.meta["top_gas"]
     hearth = 0.0
-    if "iron_flow" in field.meta:
-        hearth = 3.0 * rw.VM * sum(a * (1.0 - b) for a, b in zip(field.meta["iron_flow"], field["fs"][-1]))
+    if "oxide_left" in field.meta:
+        hearth = 3.0 * rw.VM * field.meta["oxide_left"]
     return {**top_gas_co2(t["F"] * t["y"], t["F"] * t["x"] + hearth, hot_metal), "eta": t["y"] / (t["x"] + t["y"])}
 
 
