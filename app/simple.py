@@ -126,7 +126,7 @@ with left, st.container(border=True, height=760, key="p_in"):
     st.session_state.setdefault(hk_, "Corrected")
     true_heat = st.segmented_control("Heat data", ["Muchi (1967)", "Corrected"], key=hk_, required=True, help=(
         "**Corrected**: the start setting. Heat contents of gas, coke, ore, metal and slag each by itself, with melting, and a heat balance of the whole "
-        "furnace. The ore has its measured size and the FeO of its analysis. Coke gasifies CO2 at the speed of its rate equation, and so does the water-gas shift (Yagi & Muchi 1970). The CO made in the hearth is part of the gas. Closest to the measured top gas.\n\n**Muchi (1967)**: specific heats as printed, "
+        "furnace. The ore has its measured size and the FeO of its analysis. Coke gasifies CO2 at the speed of its rate equation (Yagi & Muchi 1970), and the water-gas shift runs at its speed on iron and iron oxides. The CO made in the hearth is part of the gas. Closest to the measured top gas.\n\n**Muchi (1967)**: specific heats as printed, "
         "to compare with the curves of that journal. It gives the tuyere gas about 19 % too much heat and leaves out the melting of the ore; all CO2 turns into CO above 1000 °C at once. README list 3l.")) != "Muchi (1967)"
 
     def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None, hide=False, off=False):
@@ -504,8 +504,8 @@ with right, st.container(border=True, height=760, key="p_out"):
             hm_, dc_ = stream(bal, "Hot metal"), 1e6 * base["coke"] / stream(comp0.balance, "Hot metal")
             st.markdown(f"**Calculated coke rate: {now['coke']:.0f} kg/t hot metal** ({inp['coke']:.1f} t/h) with {inp['Fb']:,.0f} Nm³/min of dry blast "
                         f"({6e4 * inp['Fb'] / hm_:,.0f} Nm³/t). Start case, from the journal: {dc_:.0f} kg/t.", help=(
-                            "Both balances of the furnace, carbon and heat, close with these numbers. Nothing is fitted. Test on the two furnaces of Muchi (1967): 1 to 2 % more "
-                            "coke than measured with an even burden, about 4 % with the settings of this page. Use it to compare cases more than as an exact number. The model "
+                            "Both balances of the furnace, carbon and heat, close with these numbers. Nothing is fitted. Test on the two furnaces of Muchi (1967): within 2 % of the "
+                            "measured coke with an even burden, 3 to 4 % too high with the settings of this page. Use it to compare cases more than as an exact number. The model "
                             "overrates what oil and coal replace and underrates the hot blast: README list 3n."))
             if not found["converged"]:
                 h_ = found["history"][-1]

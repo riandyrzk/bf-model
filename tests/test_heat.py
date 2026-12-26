@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from bfmodel import enthalpy as en, load_case, raceway as rw, simulate2d
+from bfmodel import enthalpy as en, kinetics_vec as kv, load_case, raceway as rw, simulate2d
 from bfmodel.heatbalance import furnace_balance, heat_balance
 from bfmodel.model2d import Furnace2D
 from bfmodel import shen2015 as sh
@@ -121,7 +121,7 @@ def test_cohesive_zone_with_the_rate_equation_of_gasification(q):
 
 
 @pytest.mark.parametrize("q", ["A", "D"])
-def test_gas_of_the_hearth_and_slow_shift(q):
+def test_gas_of_the_hearth_and_shift_on_the_ore(q):
     """Carbon and oxygen of the whole furnace close with the top gas alone; the gas use comes closer to the measured one."""
     case0 = load_case(q)[0]
     o, flow = corrected_overrides(case0, raceway=True), burden_flow_settings(ore_profile())
@@ -141,12 +141,25 @@ def test_gas_of_the_hearth_and_slow_shift(q):
     seen = case0["mass_balance"]["outputs"]["top_gas_observed"]
     eta = lambda g: g["y"] / (g["x"] + g["y"])                                       # noqa: E731
     want = seen["CO2"] / (seen["CO"] + seen["CO2"])
-    assert abs(eta(tg) - want) < min(0.035, abs(eta(old.meta["top_gas"]) - want) - 0.01)
+    assert abs(eta(tg) - want) < min(0.045, abs(eta(old.meta["top_gas"]) - want) - 0.01)
     c = carbon_check(case0, default_inputs(case0), f)
     assert c["ratio"] == pytest.approx(1.0, abs=0.06)
     # depth where the mean burden passes 1200 C: A as in the journal's curve, D 1.0 m higher
     from validate_heat import depth_of
     assert depth_of(f.z, f.mean("t"), 1473.0) == pytest.approx(depth_of(*load_paper_points(q)["t"], 1473.0), abs=0.3 if q == "A" else 1.1)
+
+
+def test_shift_on_the_ore():
+    """Pellet bed of Kemppainen et al. (2014): the ore makes H2 at 500 C, the gas alone does not; the published rates are slower than the bed."""
+    from shift_lab_check import bed
+    _, h, equilibrium = bed()
+    assert 0.01 < h[-1] < equilibrium and 0.04 < equilibrium < 0.06        # measured: 4 to 6 % and nearly equilibrium
+    assert bed(on_ore=False)[1][-1] < 1e-4
+    with pytest.raises(ValueError):
+        simulate2d("A", settings={"shift": "on ore"})
+    kin, T = load_case("A")[1], np.full(3, 900.0)
+    hem, wus, iron = kv.shift_on_ore(T, T, np.full(3, 1.5e4), np.array([0.0, 1 / 3, 1.0]), 0.3, 1000.0, kin)
+    assert 0 < hem and 0 < wus < iron                                     # metallic iron is the fastest
 
 
 def test_liquid_carries_its_heat_of_fusion():

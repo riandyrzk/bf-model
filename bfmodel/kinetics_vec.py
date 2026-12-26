@@ -187,3 +187,17 @@ def shift_rate(x, y, w, v, T, p, void, kin: dict):
     fwd = f["A"] * np.exp(-f["Ea"] / (R * T)) * np.sqrt(x) * v * c ** 1.5 * void / np.sqrt(1.0 + f["inhibition"] * w * c)
     bwd = b["A"] * np.exp(-b["Ea"] / (R * T)) * y * np.sqrt(w) * c ** 1.5 * void / (1.0 + b["inhibition"] * x * c)
     return fwd - bwd
+
+
+def shift_on_ore(T, t, p, fs, ore_volume, ore_mass, kin: dict):
+    """Water-gas shift on the ore: k [kgmol/m3 hr] in the net rate k (x v - y w / K7).
+
+    fs: share of the oxygen removed, p [kgf/m2], ore_volume: volume of the ore particles per volume of bed, ore_mass [kg/m3 bed]."""
+    c, pa = kin["R7"]["ore"], p * 9.80665
+    arr = lambda q: q["A"] * np.exp(-q["Ea"] / (8.314 * t))                            # noqa: E731
+    wus = kin["stages"]["mag_wus"]
+    iron = np.clip((fs - wus) / (1.0 - wus), 0.0, 1.0)                                  # metal appears once all ore is wustite
+    K = np.exp(kin["R7"]["K7"]["b"] / T + kin["R7"]["K7"]["a"])
+    oxide = np.where(fs < kin["stages"]["hem_mag"], arr(c["hematite"]), arr(c["magnetite"]))
+    k = ore_volume * arr(c["iron"]) * K * iron * pa ** 2 + c["oxides"] * ore_mass * oxide * (1.0 - iron) * (pa / 1e5) ** 2
+    return 3.6 * k

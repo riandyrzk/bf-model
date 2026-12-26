@@ -32,8 +32,8 @@ START_ORE_SHARE = (0.6, 0.9, 1.2)
 # Goes with the corrected heat data (README list 3l): coke gasifies CO2 and steam at the speed of the rate equations, k2 of Yagi & Muchi, Trans. ISIJ 10
 # (1970) 392, Eq. (4), instead of all at once above an assumed 1273 K. Muchi (1967), Eq. (25), prints the same k2 with 10^3, probably a misprint.
 CORRECTED_KINETICS = {"R2": {"k2": {"A": 2.99e13}}}
-CORRECTED_2D = {"heat_data": "corrected", "t_solution_loss": 9999.0, "hearth_gas": True, "shift": "kinetic", "max_iter": 1200}
-# 9999 K: never; hearth_gas: CO made below the tuyeres joins the gas; shift: rate equation of Yagi & Muchi (1970, p. 181) instead of equilibrium;
+CORRECTED_2D = {"heat_data": "corrected", "t_solution_loss": 9999.0, "hearth_gas": True, "shift": "ore", "max_iter": 1200}
+# 9999 K: never; hearth_gas: CO made below the tuyeres joins the gas; shift: rate equations, in the gas and on the ore, instead of equilibrium;
 # max_iter: the mixed bed settles slowly
 MIN_LIMESTONE = 1e-3    # share of the file's limestone kept as a floor (the models divide by its concentration)
 
