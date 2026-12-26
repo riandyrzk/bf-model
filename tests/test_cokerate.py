@@ -8,7 +8,7 @@ from bfmodel.cokerate import WALL, carbon_demand, first_guess, solve_coke_rate
 from bfmodel.energy import energy_and_co2, model2d_co2
 from bfmodel.heatbalance import furnace_balance
 from bfmodel.moisture import moisture_data
-from bfmodel.operating import corrected_overrides, default_inputs, ore_profile
+from bfmodel.operating import CORRECTED_2D, CORRECTED_KINETICS, corrected_overrides, default_inputs, ore_profile
 from bfmodel.shen2015 import burden_flow_settings
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,7 +28,7 @@ def test_both_balances_close_and_agree_with_the_measured_coke_rate(result):
     assert c["used"] / c["supplied"] == pytest.approx(1.0, abs=1e-3)
     assert q.balance["remainder"] + q.balance["outputs"][WALL] == pytest.approx(q.balance["loss_journal"], abs=1.0)
     measured = 1e6 * default_inputs(case0)["coke"] / case0["mass_balance"]["outputs"]["hot_metal_observed"]
-    assert q.coke_rate == pytest.approx(measured, rel=0.10)               # nothing fitted; 7 % too high in both
+    assert q.coke_rate == pytest.approx(measured, rel=0.07)               # nothing fitted; 3 and 5 % too high
     # element balance and 2D model now give the same carbon, so the same total CO2 (the 2D one leaves out Si, Mn, P and the hearth)
     e = energy_and_co2(q.case, q.comp.balance)
     assert model2d_co2(q.field, q.hot_metal)["total"] == pytest.approx(e["total"], rel=0.03)
@@ -38,10 +38,10 @@ def test_a_run_from_the_beginning_gives_the_same_balances(result):
     """The search starts every run from the one before; that must not decide the answer."""
     furnace, q = result
     over = corrected_overrides(load_case(furnace)[0], q.inputs)
-    f = simulate2d(furnace, over, settings={"heat_data": "corrected"})
+    f = simulate2d(furnace, over, CORRECTED_KINETICS, CORRECTED_2D)
     hm = {k: v * q.hot_metal for k, v in q.comp.hot_metal.items()}
     slag = next(s.mass for s in q.comp.balance.streams if s.name == "Slag")
-    b = furnace_balance(*load_case(furnace, over), f, hm, q.comp.T, slag=slag)
+    b = furnace_balance(*load_case(furnace, over, CORRECTED_KINETICS), f, hm, q.comp.T, slag=slag)
     assert b["remainder"] + b["outputs"][WALL] == pytest.approx(q.loss, abs=2.0)
 
 

@@ -29,6 +29,10 @@ PELLET_BULK = 2.0       # t/m3 bed: Muchi (1967) Table 1, furnace A (0.20 t / 0.
 # Start values of the simulator (page Model): ore share at the centre, half radius and wall, relative to the mean. The straight line from 0.4 to 0.8
 # of Shen et al., Metall. Mater. Trans. B 46 (2015) 432, Fig. 4, divided by its mean over the section, 0.667.   # ASSUMED for any other furnace
 START_ORE_SHARE = (0.6, 0.9, 1.2)
+# Goes with the corrected heat data (README list 3l): coke gasifies CO2 and steam at the speed of the rate equations, k2 of Yagi & Muchi, Trans. ISIJ 10
+# (1970) 392, Eq. (4), instead of all at once above an assumed 1273 K. Muchi (1967), Eq. (25), prints the same k2 with 10^3, probably a misprint.
+CORRECTED_KINETICS = {"R2": {"k2": {"A": 2.99e13}}}
+CORRECTED_2D = {"heat_data": "corrected", "t_solution_loss": 9999.0, "max_iter": 1200}     # 9999 K: never; the mixed bed settles slowly
 MIN_LIMESTONE = 1e-3    # share of the file's limestone kept as a floor (the models divide by its concentration)
 
 

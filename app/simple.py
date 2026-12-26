@@ -25,7 +25,7 @@ from bfmodel.geometry import ShaftGeometry
 from bfmodel.directreduction import ROUTES, iron_reduction
 from bfmodel.heatbalance import furnace_balance, heat_balance
 from bfmodel.layers import build_html, charge_layers, payload
-from bfmodel.operating import ORES, START_ORE_SHARE, carbon_check, corrected_overrides, default_inputs, model_overrides, ore_profile
+from bfmodel.operating import CORRECTED_2D, CORRECTED_KINETICS, ORES, START_ORE_SHARE, carbon_check, corrected_overrides, default_inputs, model_overrides, ore_profile
 from bfmodel.massbalance import oxide_elements
 from bfmodel.moisture import moisture_data, water_of
 from bfmodel.ores import ore_data, rate_factor, separate
@@ -126,8 +126,8 @@ with left, st.container(border=True, height=760, key="p_in"):
     st.session_state.setdefault(hk_, "Corrected")
     true_heat = st.segmented_control("Heat data", ["Muchi (1967)", "Corrected"], key=hk_, required=True, help=(
         "**Corrected**: the start setting. Heat contents of gas, coke, ore, metal and slag each by itself, with melting, and a heat balance of the whole "
-        "furnace. The ore has its measured size and the FeO of its analysis. Closest to the measured top gas.\n\n**Muchi (1967)**: specific heats as printed, "
-        "to compare with the curves of that journal. It gives the tuyere gas about 19 % too much heat and leaves out the melting of the ore. README list 3l.")) != "Muchi (1967)"
+        "furnace. The ore has its measured size and the FeO of its analysis. Coke gasifies CO2 at the speed of its rate equation (Yagi & Muchi 1970). Closest to the measured top gas.\n\n**Muchi (1967)**: specific heats as printed, "
+        "to compare with the curves of that journal. It gives the tuyere gas about 19 % too much heat and leaves out the melting of the ore; all CO2 turns into CO above 1000 °C at once. README list 3l.")) != "Muchi (1967)"
 
     def num(col, key, label, v0, lo, hi, step, fmt="%.1f", help=None, hide=False, off=False):
         """Number box; returns the exact file value until the user changes the (rounded) number shown."""
@@ -180,7 +180,7 @@ with left, st.container(border=True, height=760, key="p_in"):
         g_ = case0["geometry"]
         eq106 = (400.0 * g_["Db"] + 1000.0 * g_["D1"] + 100.0) * 4.1868e-3 if g_.get("Db") and g_.get("D1") else 55.0
         loss = num(st, "loss", "Heat losses of the furnace (GJ/h)", eq106, 0, 500, 5, help=(
-            "Wall and hearth together. Start value: Eq. (106) of Muchi (1967) for this furnace size. 10 GJ/h more costs about 5 kg/t of coke. "
+            "Wall and hearth together. Start value: Eq. (106) of Muchi (1967) for this furnace size. 10 GJ/h more costs about 4 kg/t of coke. "
             "Replace it with the cooling water data of a plant."))
         size_ = [st.session_state.get(pre + k, g_.get(k)) for k in ("Db", "D1")]
         if all(size_) and abs((own_ := (400.0 * size_[0] + 1000.0 * size_[1] + 100.0) * 4.1868e-3) - eq106) > 0.5:
@@ -312,15 +312,17 @@ with left, st.container(border=True, height=760, key="p_in"):
                       for i, (k, lab, v) in enumerate([("ore", "Ore", 35.0), ("coke", "Coke", 30.0)])}
 
 # ----------------------------------------------------------------------------- model
-heat_set = {"heat_data": "corrected"} if true_heat else {}
-start = {**(burden_flow_settings(ore_profile()) if flowing else ore_profile()), **heat_set}
+heat_set, start_kin = (CORRECTED_2D, CORRECTED_KINETICS) if true_heat else ({}, {})
+start = {**ore_profile(), **heat_set}
+if flowing:
+    start = burden_flow_settings(start)
 start_over = corrected_overrides(case0, raceway=flowing) if true_heat else {}
 settings = {**ore_profile(rel), **heat_set}
 if race:
     settings["raceway_depth"] = 1.35
 if layered:
     settings.update(gas_flow="layers", layer_angles=angles)
-kin_over = {}
+kin_over = start_kin
 if shen:
     eq_over, kin_over, eq_set = simulator_options(case0)
     settings = {**eq_set, **settings}
@@ -365,7 +367,7 @@ try:
 
     comp0 = composition(case_hm, base, ref=ref_hm, **chem0)
     with mid, st.spinner("Calculating the furnace (usually 2 to 15 s)..."):
-        f0 = solve(furnace, json.dumps(start_over, sort_keys=True), json.dumps(start, sort_keys=True))
+        f0 = solve(furnace, json.dumps(start_over, sort_keys=True), json.dumps(start, sort_keys=True), json.dumps(start_kin))
     found = None
     if calc:
         asked = {k: v for k, v in inp.items() if k not in ("coke", "Fb")}
@@ -377,7 +379,7 @@ try:
     inp = prepare(inp)
     comp = metal_of(inp)
     over, settings = build(inp)
-    same_run = over == start_over and settings == start
+    same_run = over == start_over and settings == start and kin_over == start_kin
     is_base = same_run and not inp.get("slag_FeO")
     if shen:
         over = deep_merge(over, eq_over)
@@ -452,8 +454,8 @@ with mid, st.container(border=True, height=760, key="p_mid"):
         else:
             st.caption(f"Mixed reduction, by gas and by carbon side by side: solid from {t1:.0f} " + (
                 f"to {t2:.0f} °C" if math.isfinite(t2) else "°C") + (", so it goes on inside the cohesive zone." if t2 > T_SOFT - K0 else "."),
-                help="Calculated: from where carbon removes 10 % of the oxygen until it removes 90 %. With the equations of Muchi (1967) the "
-                     "model gasifies all CO2 above 1000 °C at once, so the mixed zone is only a thin band.")
+                help="Calculated: from where carbon removes 10 % of the oxygen until it removes 90 %." + ("" if settings.get("t_solution_loss") or shen else
+                     " With the equations and heat data of Muchi (1967) the model gasifies all CO2 above 1000 °C at once, so the mixed zone is only a thin band."))
     if not f.meta["converged"]:
         h = f.meta["history"][-1]
         st.caption(f"Not fully settled: the temperature still moves by up to {max(h['dT'], h['dt']):.0f} K per step in one "
@@ -502,15 +504,15 @@ with right, st.container(border=True, height=760, key="p_out"):
             hm_, dc_ = stream(bal, "Hot metal"), 1e6 * base["coke"] / stream(comp0.balance, "Hot metal")
             st.markdown(f"**Calculated coke rate: {now['coke']:.0f} kg/t hot metal** ({inp['coke']:.1f} t/h) with {inp['Fb']:,.0f} Nm³/min of dry blast "
                         f"({6e4 * inp['Fb'] / hm_:,.0f} Nm³/t). Start case, from the journal: {dc_:.0f} kg/t.", help=(
-                            "Both balances of the furnace, carbon and heat, close with these numbers. Nothing is fitted. Test on the two furnaces of Muchi (1967): 7 % more "
-                            "coke than measured with an even burden, 9 to 10 % with the settings of this page. Use it to compare cases more than as an exact number. The model "
+                            "Both balances of the furnace, carbon and heat, close with these numbers. Nothing is fitted. Test on the two furnaces of Muchi (1967): 3 to 5 % more "
+                            "coke than measured with an even burden, 5 to 6 % with the settings of this page. Use it to compare cases more than as an exact number. The model "
                             "overrates what oil and coal replace and underrates the hot blast: README list 3n."))
             if not found["converged"]:
                 h_ = found["history"][-1]
                 st.warning(f"The search did not settle fully: carbon {100 * h_['carbon']:+.1f} %, heat {100 * h_['heat']:+.1f} %. Read the coke rate as approximate.")
         ref = None
         if not is_base:
-            case_s, kin_s = load_case(furnace, start_over)
+            case_s, kin_s = load_case(furnace, start_over, start_kin)
             ref = values(comp0, f0, base, heat_balance(case_s, kin_s, f0), zones(f0), case_s)
             ref["dp"] = (f0.meta["p_bottom"] - (case0["top"]["p0_gauge"] + 1.0332) * 1e4) / 1e4
         spec = [("hm", "Hot metal", "t/h", 1), ("coke", "Coke rate", "kg/t", 0), ("pci", "PCI rate", "kg/t", 0),

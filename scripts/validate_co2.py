@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from bfmodel import load_case, simulate2d  # noqa: E402
 from bfmodel.energy import charged_co2, energy_and_co2, journal_co2, model2d_co2  # noqa: E402
-from bfmodel.operating import START_ORE_SHARE, corrected_overrides, default_inputs, model_overrides, ore_profile, predicted_balance  # noqa: E402
+from bfmodel.operating import CORRECTED_2D, CORRECTED_KINETICS, START_ORE_SHARE, corrected_overrides, default_inputs, model_overrides, ore_profile, predicted_balance  # noqa: E402
 
 
 def result(name, inputs):
@@ -26,7 +26,7 @@ def main():
         start = ore_profile(START_ORE_SHARE)
         runs = {"journal, measured": journal_co2(case, True), "journal, calculated": journal_co2(case), "element balance": r,
                 "2D model": model2d_co2(simulate2d(n, settings=start), r["hot_metal"]),
-                "2D model, corrected heat": model2d_co2(simulate2d(n, corrected_overrides(case), settings={**start, "heat_data": "corrected"}), r["hot_metal"])}
+                "2D model, corrected heat": model2d_co2(simulate2d(n, corrected_overrides(case), CORRECTED_KINETICS, {**start, **CORRECTED_2D}), r["hot_metal"])}
         print(f"\nFurnace {n}: kg CO2 / t hot metal (total from the measured charge, no gas analysis: {charged_co2(case):.0f})")
         ref = runs["journal, measured"]
         for k, v in runs.items():

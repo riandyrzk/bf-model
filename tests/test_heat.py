@@ -10,9 +10,11 @@ from bfmodel.heatbalance import furnace_balance, heat_balance
 from bfmodel.model2d import Furnace2D
 from bfmodel import shen2015 as sh
 from bfmodel.moisture import moisture_data
-from bfmodel.operating import carbon_check, charged_reduction, corrected_overrides, default_inputs, ore_profile
+from bfmodel.operating import CORRECTED_2D, CORRECTED_KINETICS, carbon_check, charged_reduction, corrected_overrides, default_inputs, ore_profile
 from bfmodel.ores import ore_data, separate
 from bfmodel.shen2015 import burden_flow_settings
+from bfmodel.validation import compare, load_paper_points
+from bfmodel.zones2d import boundary_depth
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -98,6 +100,23 @@ def test_burden_flow_and_liquid(q, wet, ores):
     assert 3 * (m.stock.fe2.sum() * (1 - m.fs0) - f.meta["oxide_left"]) == pytest.approx(taken, rel=2e-3)
     # measured top gas 209 C; dry charge too hot, with typical moisture close to it
     assert f.meta["top_gas"]["T"] - 273.15 == pytest.approx(209 if wet else 262, abs=15)
+
+
+@pytest.mark.parametrize("q", ["A", "D"])
+def test_cohesive_zone_with_the_rate_equation_of_gasification(q):
+    """Start setting of the page Model. The zone lies where the burden of the journal's curve reaches 1200 C, and the heat losses agree with the operating data."""
+    from validate_heat import depth_of, losses_from_data
+    o, flow = corrected_overrides(load_case(q)[0], raceway=True), burden_flow_settings(ore_profile())
+    switch, rate = simulate2d(q, o, settings={**flow, **S}), simulate2d(q, o, CORRECTED_KINETICS, {**flow, **CORRECTED_2D})
+    assert rate.meta["converged"]
+    axis = lambda f, T: boundary_depth(f, T)[0]                                       # noqa: E731
+    assert axis(rate, 1473.0) < axis(switch, 1473.0) - 0.8                            # higher, and thicker than about 1 m
+    assert axis(rate, 1673.0) - axis(rate, 1473.0) > 1.3
+    assert depth_of(rate.z, rate.mean("t"), 1473.0) == pytest.approx(depth_of(*load_paper_points(q)["t"], 1473.0), abs=0.7)
+    gas_T = lambda f: next(r["mae"] for r in compare(f.mean_profile(), q) if r["variable"] == "T")       # noqa: E731
+    assert gas_T(rate) < 0.8 * gas_T(switch)
+    b = furnace_balance(*load_case(q, o, CORRECTED_KINETICS), rate)
+    assert b["remainder"] + b["outputs"]["Wall loss above the tuyeres"] == pytest.approx(losses_from_data(q), abs=8)
 
 
 def test_liquid_carries_its_heat_of_fusion():
