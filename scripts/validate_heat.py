@@ -6,7 +6,8 @@
 
 "flow": burden flow and liquid with the ore share of the page Model, the start setting there; the others: mixed bed, even burden.
 "rate equation": coke gasifies CO2 at the speed of its rate equation; the others: all at once above 1273 K. "hearth gas": also the CO made below the tuyeres in
-the gas; "page": also the water-gas shift at its own speed, as on the page Model with the corrected data.
+the gas; "slow shift": also the water-gas shift at the speed measured without ore (Yagi & Muchi 1970); "page": and at its speed on iron and iron oxides, as on
+the page Model with the corrected data.
 
 Also a heat balance of the whole furnace from the operating data of the journal alone (no model): what it leaves for heat losses.
 """
@@ -41,8 +42,8 @@ def depth_of(z, t, limit: float) -> float:
 def run(name: str, furnace: str):
     case0, _ = load_case(furnace)
     flow = name.startswith("flow, ")
-    kinetics = CORRECTED_KINETICS if any(k in name for k in ("rate equation", "hearth gas", "page")) else {}
-    sets = {**CORRECTED_2D, "hearth_gas": "rate equation" not in name, "shift": "kinetic" if "page" in name else "equilibrium"}
+    kinetics = CORRECTED_KINETICS if any(k in name for k in ("rate equation", "hearth gas", "slow shift", "page")) else {}
+    sets = {**CORRECTED_2D, "hearth_gas": "rate equation" not in name, "shift": "ore" if "page" in name else "kinetic" if "slow shift" in name else "equilibrium"}
     inp, s = default_inputs(case0), sh.burden_flow_settings(ore_profile()) if flow else {}
     true = "corrected" in name.split(", ")
     if "typical moisture" in name:
@@ -146,8 +147,8 @@ def main():
                 print(pd.DataFrame(pool.map(audit, ["A", "D", "Shen 2015"], chunksize=1)).round(1).to_string(index=False))
         return
     names = ["1967", "1967, ore corrected", "corrected, ore as 1967", "corrected", "corrected, typical moisture",
-             "corrected, rate equation", "corrected, page", "flow, 1967", "flow, corrected, 2200 K", "flow, corrected", "flow, corrected, rate equation", "flow, corrected, hearth gas",
-             "flow, corrected, page", "flow, corrected, page, typical moisture"]
+             "corrected, rate equation", "corrected, slow shift", "corrected, page", "flow, 1967", "flow, corrected, 2200 K", "flow, corrected", "flow, corrected, rate equation", "flow, corrected, hearth gas",
+             "flow, corrected, slow shift", "flow, corrected, page", "flow, corrected, page, typical moisture"]
     with Pool(4) as pool:
         d = pd.DataFrame(pool.starmap(run, [(n, f) for f in "AD" for n in names], chunksize=1)).round(3)
     d.to_csv(ROOT / "results" / "heat_comparison.csv", index=False)

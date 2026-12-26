@@ -28,7 +28,7 @@ def test_both_balances_close_and_agree_with_the_measured_coke_rate(result):
     assert c["used"] / c["supplied"] == pytest.approx(1.0, abs=1e-3)
     assert q.balance["remainder"] + q.balance["outputs"][WALL] == pytest.approx(q.balance["loss_journal"], abs=1.0)
     measured = 1e6 * default_inputs(case0)["coke"] / case0["mass_balance"]["outputs"]["hot_metal_observed"]
-    assert q.coke_rate == pytest.approx(measured, rel=0.05)               # nothing fitted; 1 and 2 % too high
+    assert q.coke_rate == pytest.approx(measured, rel=0.05)               # nothing fitted; -0.2 and +1.9 %
     # element balance and 2D model now give the same carbon, so the same total CO2 (the 2D one leaves out Si, Mn, P and the hearth)
     e = energy_and_co2(q.case, q.comp.balance)
     assert model2d_co2(q.field, q.hot_metal)["total"] == pytest.approx(e["total"], rel=0.03)
@@ -73,7 +73,7 @@ def test_page_with_calculated_coke_rate():
     at.run()
     assert not at.exception and not at.error
     text = next(m.value for m in at.markdown if "Calculated coke rate" in m.value)
-    assert 480 < float(text.split("rate: ")[1].split(" kg")[0]) < 550
+    assert 465 < float(text.split("rate: ")[1].split(" kg")[0]) < 550
     assert at.session_state["in_A_bed"] == "Burden flow and liquid"
 
 

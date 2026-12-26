@@ -86,7 +86,8 @@ DEFAULTS_2D = dict(
     # factor_coke: own factor for the share of the coke, at every temperature (with fusion_of = "ore"); None: `factor`
     heat_data="1967",     # "1967": specific heats and heats of reaction as printed by Muchi (1967); "corrected": heat contents above 25 C, see
                           # enthalpy.py (contains the heat of fusion over latent_range, latent_heat is then not used)
-    shift="equilibrium",  # water-gas shift CO + H2O = CO2 + H2: at once to equilibrium (Muchi 1967), or "kinetic": rate equation of Yagi & Muchi (1970)
+    shift="equilibrium",  # water-gas shift CO + H2O = CO2 + H2: at once to equilibrium (Muchi 1967), "kinetic": rate equation of Yagi & Muchi (1970),
+                          # measured without ore, or "ore": that rate plus the one on iron and iron oxides (kinetics_vec.shift_on_ore)
     hearth_gas=False,     # True (heat_data = "corrected"): the CO made below the tuyeres joins the gas: from the FeO that is left there, and operation.side_CO
                           # [kmol/hr] from Si, Mn and P. It enters with the gas of the tuyeres, at the temperature of the hot metal
     latent_heat=False,    # True: melting the ore takes operation.sum_latent [kcal/hr], evenly over latent_range (enthalpy method)
@@ -181,6 +182,8 @@ class Furnace2D:
             raise ValueError('heat_exchange.fusion_of must be "all" or "ore"; "ore" needs burden_flow = "columns" or "potential"')
         if s["heat_data"] not in ("1967", "corrected"):
             raise ValueError(f'heat_data must be "1967" or "corrected", not {s["heat_data"]!r}')
+        if s["shift"] not in ("equilibrium", "kinetic", "ore"):
+            raise ValueError(f'shift must be "equilibrium", "kinetic" or "ore", not {s["shift"]!r}')
         self.true_heat = s["heat_data"] == "corrected"
         if s["hearth_gas"] and not self.true_heat:
             raise ValueError('hearth_gas needs heat_data = "corrected"')
@@ -218,6 +221,7 @@ class Furnace2D:
         rho_coke_bulk = (en.coke_bulk(case) if self.true_heat else (1 - void) * asu["rho_coke"]) * phiC
         rho_b0_j = rho_coke_bulk * phiC_j / phiC + (op["rho_b0"] - rho_coke_bulk) * m
         self.m_ore, self.dp_j, self.phiC_j = m, dp_j, phiC_j
+        self.rho_ore_j = rho_b0_j - rho_coke_bulk * phiC_j / phiC              # ore and limestone [kg/m3 bed]
         self._layer_factors(d_ore, bu["dc"], phiO * m, phiC_j, phiL, phiO, phiC, void, bu["dp"])
         self._lay = {**LAYER_BED, **s["layers"]}
         self._lay_d = (d_ore, dc_j, phiO * m + phiL)           # sizes and ore-layer share of the bed volume
@@ -919,7 +923,7 @@ class Furnace2D:
         self._levels = level
         return order, (src, q, order_in, in_starts)
 
-    def _species(self, flows: dict, R: dict, T: np.ndarray, t: np.ndarray, p: np.ndarray | None = None):
+    def _species(self, flows: dict, R: dict, T: np.ndarray, t: np.ndarray, p: np.ndarray | None = None, on_ore: np.ndarray | None = None):
         """Gas composition, marching through the cells in flow order with molar flows, so that
         every element is conserved exactly. In each cell:
           * CO2 closure: above t_solution_loss (solid temperature) coke gasifies all CO2 in the
@@ -958,9 +962,10 @@ class Furnace2D:
         R7 = np.zeros(N)
         dR2dt, dR6dt = np.zeros(N), np.zeros(N)
         mode = self.opts.get("shift_mode", "consistent")
-        slow_shift = self.s["shift"] == "kinetic"
+        slow_shift = self.s["shift"] in ("kinetic", "ore")
         if slow_shift:
             Pf, void_c = np.broadcast_to(p, T.shape).ravel(), np.full(N, self.void)
+            K7 = np.exp(self.kin["R7"]["K7"]["b"] / Tf + self.kin["R7"]["K7"]["a"])
         gi = dict(self.gas_in)
         gi["n"] = 1.0 - gi["x"] - gi["y"] - gi["w"] - gi["v"]
         gi["s"] = 0.0
@@ -1014,7 +1019,10 @@ class Furnace2D:
             xn, yn, wn, vn = kv.shift_equilibrium(x, y, w, v, Tf[c], self.kin, "consistent" if slow_shift else mode)
             if slow_shift:                       # at the speed of its rate equation, at most to equilibrium
                 ext = x - xn
-                net = np.abs(kv.shift_rate(x, y, w, v, Tf[c], Pf[c], void_c[c], self.kin)) * V / Ftot
+                net = kv.shift_rate(x, y, w, v, Tf[c], Pf[c], void_c[c], self.kin)
+                if on_ore is not None:
+                    net = net + on_ore.ravel()[c] * (x * v - y * w / K7[c])
+                net = np.abs(net) * V / Ftot
                 ext = ext * -np.expm1(-net / np.maximum(np.abs(ext), 1e-12))
                 xn, yn, wn, vn = x - ext, y + ext, w + ext, v - ext
             comp["x"][c], comp["y"][c], comp["w"][c], comp["v"][c] = xn, yn, wn, vn
@@ -1476,7 +1484,10 @@ class Furnace2D:
             else:
                 self._limit_rates(R)
                 capped = R.pop("_capped")
-            comp, R["R7"], Nout = self._species(flows, R, st["T"], st["t"], st["p"])
+            on_ore = None
+            if s["shift"] == "ore":
+                on_ore = kv.shift_on_ore(st["T"], st["t"], st["p"], st["fs"], (1.0 - self.void) * self._lay_d[2][None, :], self.rho_ore_j[None, :], self.kin)
+            comp, R["R7"], Nout = self._species(flows, R, st["T"], st["t"], st["p"], on_ore)
             if self.ore_names:                      # the species march can cut R1 and R5 where CO or H2 would run out
                 for k in ("R1", "R5"):
                     R[k + "o"] = R[k + "o"] * (R[k] / np.maximum(R[k + "o"].sum(axis=0), 1e-30))
