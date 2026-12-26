@@ -178,3 +178,12 @@ def shift_equilibrium(x, y, w, v, T, kin, mode="consistent"):
         sft = np.where(small, -c / b, np.where((lo - 1e-12 <= r1) & (r1 <= hi + 1e-12), r1, r2))
     sft = np.minimum(np.maximum(sft, lo), hi)
     return x - sft, y + sft, w + sft, v - sft
+
+
+def shift_rate(x, y, w, v, T, p, void, kin: dict):
+    """Net rate of the water-gas shift [kgmol/m3 hr], positive for CO + H2O -> CO2 + H2: kinetics.rate_R7 for arrays."""
+    R, f, b = kin["gas_constant_kcal"], kin["R7"]["forward"], kin["R7"]["backward"]
+    c = p / T
+    fwd = f["A"] * np.exp(-f["Ea"] / (R * T)) * np.sqrt(x) * v * c ** 1.5 * void / np.sqrt(1.0 + f["inhibition"] * w * c)
+    bwd = b["A"] * np.exp(-b["Ea"] / (R * T)) * y * np.sqrt(w) * c ** 1.5 * void / (1.0 + b["inhibition"] * x * c)
+    return fwd - bwd

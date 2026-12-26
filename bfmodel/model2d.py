@@ -86,6 +86,9 @@ DEFAULTS_2D = dict(
     # factor_coke: own factor for the share of the coke, at every temperature (with fusion_of = "ore"); None: `factor`
     heat_data="1967",     # "1967": specific heats and heats of reaction as printed by Muchi (1967); "corrected": heat contents above 25 C, see
                           # enthalpy.py (contains the heat of fusion over latent_range, latent_heat is then not used)
+    shift="equilibrium",  # water-gas shift CO + H2O = CO2 + H2: at once to equilibrium (Muchi 1967), or "kinetic": rate equation of Yagi & Muchi (1970)
+    hearth_gas=False,     # True (heat_data = "corrected"): the CO made below the tuyeres joins the gas: from the FeO that is left there, and operation.side_CO
+                          # [kmol/hr] from Si, Mn and P. It enters with the gas of the tuyeres, at the temperature of the hot metal
     latent_heat=False,    # True: melting the ore takes operation.sum_latent [kcal/hr], evenly over latent_range (enthalpy method)
     latent_range=[1473.0, 1673.0],
     heat_exchange=dict(factor=1.0, Re_factor=1.0, factor_hot=None, t_range=[1473.0, 1673.0], fusion_of="all", factor_coke=None),
@@ -179,6 +182,8 @@ class Furnace2D:
         if s["heat_data"] not in ("1967", "corrected"):
             raise ValueError(f'heat_data must be "1967" or "corrected", not {s["heat_data"]!r}')
         self.true_heat = s["heat_data"] == "corrected"
+        if s["hearth_gas"] and not self.true_heat:
+            raise ValueError('hearth_gas needs heat_data = "corrected"')
         if self.true_heat:
             self.kin = {**kin, "heats": {**kin["heats"], **en.reaction_heats()}}
         self.m1 = Furnace1D(case, kin)          # shared constants: env, psi, U, top state
@@ -914,7 +919,7 @@ class Furnace2D:
         self._levels = level
         return order, (src, q, order_in, in_starts)
 
-    def _species(self, flows: dict, R: dict, T: np.ndarray, t: np.ndarray):
+    def _species(self, flows: dict, R: dict, T: np.ndarray, t: np.ndarray, p: np.ndarray | None = None):
         """Gas composition, marching through the cells in flow order with molar flows, so that
         every element is conserved exactly. In each cell:
           * CO2 closure: above t_solution_loss (solid temperature) coke gasifies all CO2 in the
@@ -953,6 +958,9 @@ class Furnace2D:
         R7 = np.zeros(N)
         dR2dt, dR6dt = np.zeros(N), np.zeros(N)
         mode = self.opts.get("shift_mode", "consistent")
+        slow_shift = self.s["shift"] == "kinetic"
+        if slow_shift:
+            Pf, void_c = np.broadcast_to(p, T.shape).ravel(), np.full(N, self.void)
         gi = dict(self.gas_in)
         gi["n"] = 1.0 - gi["x"] - gi["y"] - gi["w"] - gi["v"]
         gi["s"] = 0.0
@@ -1003,7 +1011,12 @@ class Furnace2D:
                 Ftot = Ftot + ns
                 comp["s"][c] = ns / Ftot
             x, y, w, v = (np.maximum(a, 0.0) / Ftot for a in (nx, ny, nw, nv))
-            xn, yn, wn, vn = kv.shift_equilibrium(x, y, w, v, Tf[c], self.kin, mode)
+            xn, yn, wn, vn = kv.shift_equilibrium(x, y, w, v, Tf[c], self.kin, "consistent" if slow_shift else mode)
+            if slow_shift:                       # at the speed of its rate equation, at most to equilibrium
+                ext = x - xn
+                net = np.abs(kv.shift_rate(x, y, w, v, Tf[c], Pf[c], void_c[c], self.kin)) * V / Ftot
+                ext = ext * -np.expm1(-net / np.maximum(np.abs(ext), 1e-12))
+                xn, yn, wn, vn = x - ext, y + ext, w + ext, v - ext
             comp["x"][c], comp["y"][c], comp["w"][c], comp["v"][c] = xn, yn, wn, vn
             comp["n"][c] = nn / Ftot
             Nout[c] = Ftot
@@ -1356,6 +1369,30 @@ class Furnace2D:
         self._tl_new = sol[2 * N:].reshape(nz, nr)
         return sol[:N].reshape(nz, nr), sol[N:2 * N].reshape(nz, nr), ah
 
+    # ------------------------------------------------------------------ gas from the hearth
+    def _hearth_CO(self, fs: np.ndarray) -> float:
+        """CO made below the tuyeres [kmol/hr]: one for every O still in the ore there, and that of Si, Mn and P."""
+        left = self.stock.fe2 * (1.0 - fs[-1])
+        if self.burden is not None:
+            b, q = self.burden, self.burden.state
+            left = q["H"][-1] * b.leave * (1.0 - q["fs_solid"][-1]) + q["Hl"][-1] * (1.0 - q["fs_liquid"][-1])
+        return 3.0 * float(np.sum(left)) + self.case["operation"].get("side_CO", 0.0)
+
+    def _add_hearth_gas(self, blast_gas: tuple, CO: float) -> float:
+        """Mix CO [kmol/hr] at the temperature of the hot metal into the gas of the tuyeres (gas_in, T_in); returns its density [kg/Nm3]."""
+        g, T0 = blast_gas
+        F = g["F"] + en.VM * CO
+        gi = {k: g["F"] * g[k] / F for k in ("x", "y", "w", "v")}
+        gi["x"] += en.VM * CO / F
+        self.gas_in.update(gi, F=F)
+        h = (g["F"] * en.gas_mix(T0, g["x"], g["y"], g["w"], g["v"])[0] + CO * en.h_gas("CO", self.case["hearth"]["T_hot_metal"])) / F
+        T = self.T_in
+        for _ in range(4):
+            hT, c = en.gas_mix(T, gi["x"], gi["y"], gi["w"], gi["v"])
+            T = T - (hT - h) / c
+        self.T_in = T
+        return pr.gas_density_std(gi["y"], gi["w"], gi["v"])
+
     # ------------------------------------------------------------------ main loop
     def warm_state(self, prev: "Field2D") -> dict | None:
         """Starting state from an earlier 2D result (warm start). Used only if the grid is the
@@ -1392,7 +1429,8 @@ class Furnace2D:
         warm = st is not None
         if not warm:
             st = self.initial_state()
-        gi = self.gas_in
+        gi, hearth, moved_CO = self.gas_in, 0.0, 0.0
+        blast_gas = (dict(gi), self.T_in.copy())
         rho_in = pr.gas_density_std(gi["y"], gi["w"], gi["v"])
         self._gas_in_rho = rho_in
         hist = []
@@ -1438,7 +1476,7 @@ class Furnace2D:
             else:
                 self._limit_rates(R)
                 capped = R.pop("_capped")
-            comp, R["R7"], Nout = self._species(flows, R, st["T"], st["t"])
+            comp, R["R7"], Nout = self._species(flows, R, st["T"], st["t"], st["p"])
             if self.ore_names:                      # the species march can cut R1 and R5 where CO or H2 would run out
                 for k in ("R1", "R5"):
                     R[k + "o"] = R[k + "o"] * (R[k] / np.maximum(R[k + "o"].sum(axis=0), 1e-30))
@@ -1455,6 +1493,11 @@ class Furnace2D:
                 q1, q4, q5 = self._heat_sources(R, dict(st, fs=fs, fs_o=fs_o))
                 rho_bot = self.rho_b0_j[None, :] - np.cumsum(self.V * q5, axis=0) / self.Fs_j[None, :]
                 rho_top = np.vstack([self.rho_b0_j[None, :], rho_bot[:-1]])
+            if s["hearth_gas"]:
+                new = self._hearth_CO(fs)
+                moved_CO = abs(new - hearth) if it else math.inf
+                hearth = hearth + (0.1 if it else 1.0) * (new - hearth)
+                rho_in = self._add_hearth_gas(blast_gas, hearth)
             # 5) energy (gas and solid together)
             C_in, _ = pr.gas_cp(self.T_in, gi["x"], gi["y"], gi["w"], gi["v"])
             self.gas_in_e = rho_in * C_in
@@ -1493,7 +1536,7 @@ class Furnace2D:
                 print(f"it {it:3d}  dT {dT:8.2f}  dt {dt:8.2f}  dfs {dfs:.2e}  dx {dx:.2e}  T0 {h['T0']:.1f}")
             if callback:
                 callback(it, hist[-1])
-            if it > 5 and max(dT, dt) < s["tol_T"] and max(dfs, dx) < s["tol_f"]:
+            if it > 5 and max(dT, dt) < s["tol_T"] and max(dfs, dx) < s["tol_f"] and moved_CO * 22.4 < 1e-3 * gi["F"]:
                 converged = True
                 break
         data = {k: st[k] for k in ("T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b", "Nz", "Nr", "melted")}
@@ -1540,6 +1583,8 @@ class Furnace2D:
                     st["tl"], s_["fs_liquid"], np.ones_like(st["t"]), np.zeros_like(st["t"]), parts=True, molten=1.0)
                 meta["burden"].update(heat_solid=float(np.sum(q["solid"][0][-1] * bd.leave)), heat_liquid=float(np.sum(q["liquid"][0][-1])),
                                       heat_fusion=float(np.sum(fus[-1])))      # above 25 C [kcal/hr]
+            if s["hearth_gas"]:
+                meta["hearth_CO"] = hearth                                 # CO from below the tuyeres, part of the gas [kmol/hr]
             meta["oxide_left"] = float(np.sum(left))                       # Fe2O3 not yet reduced at tuyere level [kmol/hr]; the hearth reduces it
         if self.W_j is not None:
             meta["water"] = dict(charged=float(self.W_j.sum()), evaporated=float(self.dry["steam"].sum()))      # kg/hr

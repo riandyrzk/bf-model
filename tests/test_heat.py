@@ -104,10 +104,11 @@ def test_burden_flow_and_liquid(q, wet, ores):
 
 @pytest.mark.parametrize("q", ["A", "D"])
 def test_cohesive_zone_with_the_rate_equation_of_gasification(q):
-    """Start setting of the page Model. The zone lies where the burden of the journal's curve reaches 1200 C, and the heat losses agree with the operating data."""
+    """The rate equation alone, without the gas of the hearth and with the shift at equilibrium. The zone lies where the burden of the journal's curve reaches 1200 C, and the heat losses agree with the operating data."""
     from validate_heat import depth_of, losses_from_data
     o, flow = corrected_overrides(load_case(q)[0], raceway=True), burden_flow_settings(ore_profile())
-    switch, rate = simulate2d(q, o, settings={**flow, **S}), simulate2d(q, o, CORRECTED_KINETICS, {**flow, **CORRECTED_2D})
+    switch, rate = simulate2d(q, o, settings={**flow, **S}), simulate2d(
+        q, o, CORRECTED_KINETICS, {**flow, **CORRECTED_2D, "hearth_gas": False, "shift": "equilibrium"})
     assert rate.meta["converged"]
     axis = lambda f, T: boundary_depth(f, T)[0]                                       # noqa: E731
     assert axis(rate, 1473.0) < axis(switch, 1473.0) - 0.8                            # higher, and thicker than about 1 m
@@ -117,6 +118,35 @@ def test_cohesive_zone_with_the_rate_equation_of_gasification(q):
     assert gas_T(rate) < 0.8 * gas_T(switch)
     b = furnace_balance(*load_case(q, o, CORRECTED_KINETICS), rate)
     assert b["remainder"] + b["outputs"]["Wall loss above the tuyeres"] == pytest.approx(losses_from_data(q), abs=8)
+
+
+@pytest.mark.parametrize("q", ["A", "D"])
+def test_gas_of_the_hearth_and_slow_shift(q):
+    """Carbon and oxygen of the whole furnace close with the top gas alone; the gas use comes closer to the measured one."""
+    case0 = load_case(q)[0]
+    o, flow = corrected_overrides(case0, raceway=True), burden_flow_settings(ore_profile())
+    f = simulate2d(q, o, CORRECTED_KINETICS, {**flow, **CORRECTED_2D})
+    old = simulate2d(q, o, CORRECTED_KINETICS, {**flow, **CORRECTED_2D, "hearth_gas": False, "shift": "equilibrium"})
+    case, kin = load_case(q, o, CORRECTED_KINETICS)
+    assert f.meta["converged"] and heat_balance(case, kin, f)["closure"] == pytest.approx(1.0, abs=0.002)
+    tg, op = f.meta["top_gas"], case["operation"]
+    assert f.meta["hearth_CO"] == pytest.approx(3 * f.meta["oxide_left"] + op["side_CO"], rel=0.01)
+    # oxygen of the top gas = blast and its moisture + ore + limestone + SiO2, MnO, P2O5; psi: all hydrogen, burnt to nothing at the tuyeres
+    m = Furnace2D(case, kin, f.meta["settings"])
+    r = rw.feed(op, case["raceway"])
+    lime = 2 * float(np.sum(f["V"] * f["R4"]))
+    ore = 3 * float(m.stock.fe2.sum()) * (1 - m.fs0)
+    out = tg["F"] / 22.4 * (tg["x"] + 2 * tg["y"] + tg["v"])
+    assert out == pytest.approx(2 * r["O2"] + r["H2O"] + ore + lime + op["side_CO"], rel=0.01)
+    seen = case0["mass_balance"]["outputs"]["top_gas_observed"]
+    eta = lambda g: g["y"] / (g["x"] + g["y"])                                       # noqa: E731
+    want = seen["CO2"] / (seen["CO"] + seen["CO2"])
+    assert abs(eta(tg) - want) < min(0.035, abs(eta(old.meta["top_gas"]) - want) - 0.01)
+    c = carbon_check(case0, default_inputs(case0), f)
+    assert c["ratio"] == pytest.approx(1.0, abs=0.06)
+    # depth where the mean burden passes 1200 C: A as in the journal's curve, D 1.0 m higher
+    from validate_heat import depth_of
+    assert depth_of(f.z, f.mean("t"), 1473.0) == pytest.approx(depth_of(*load_paper_points(q)["t"], 1473.0), abs=0.3 if q == "A" else 1.1)
 
 
 def test_liquid_carries_its_heat_of_fusion():

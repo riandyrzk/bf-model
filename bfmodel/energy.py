@@ -73,10 +73,10 @@ def energy_and_co2(case: dict, b: MassBalance) -> dict:
 
 def model2d_co2(field, hot_metal: float) -> dict:
     """The same CO2 numbers from the 2D model. With the corrected heat data, FeO that is left at the tuyeres is reduced by coke in the
-    hearth (as in operating.carbon_check); its CO is not in the calculated top gas and is added here."""
+    hearth (as in operating.carbon_check); its CO is added here unless the run already had it in the gas (setting hearth_gas)."""
     t = field.meta["top_gas"]
     hearth = 0.0
-    if "oxide_left" in field.meta:
+    if "oxide_left" in field.meta and "hearth_CO" not in field.meta:
         hearth = 3.0 * rw.VM * field.meta["oxide_left"]
     return {**top_gas_co2(t["F"] * t["y"], t["F"] * t["x"] + hearth, hot_metal), "eta": t["y"] / (t["x"] + t["y"])}
 
