@@ -8,7 +8,11 @@ import pytest
 from bfmodel import enthalpy as en, load_case, raceway as rw, simulate2d
 from bfmodel.heatbalance import furnace_balance, heat_balance
 from bfmodel.model2d import Furnace2D
-from bfmodel.operating import carbon_check, charged_reduction, corrected_overrides, default_inputs
+from bfmodel import shen2015 as sh
+from bfmodel.moisture import moisture_data
+from bfmodel.operating import carbon_check, charged_reduction, corrected_overrides, default_inputs, ore_profile
+from bfmodel.ores import ore_data, separate
+from bfmodel.shen2015 import burden_flow_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -64,20 +68,62 @@ def test_start_setting_and_limits():
     case, kin = load_case("A")
     assert Furnace2D(case, kin).s["heat_data"] == "1967" and charged_reduction(case) == pytest.approx(0.049, abs=0.001)
     with pytest.raises(ValueError, match="heat_data"):
-        Furnace2D(case, kin, {**S, "burden_flow": "potential", "gas_flow": "layers", "raceway_depth": 1.35})
+        Furnace2D(case, kin, {"heat_data": "x"})
     with pytest.raises(ValueError, match="corrected"):
         furnace_balance(case, kin, simulate2d("A"))
+
+
+@pytest.mark.parametrize("q, wet, ores", [("A", False, False), ("D", False, False), ("A", True, True)])
+def test_burden_flow_and_liquid(q, wet, ores):
+    """Start setting of the page Model: solids to the raceway, liquid apart, gas at the flame temperature."""
+    case0, inp = load_case(q)[0], default_inputs(load_case(q)[0])
+    if wet:
+        inp["moisture"] = moisture_data()
+    if ores:
+        inp["materials"] = separate(ore_data())
+    o = corrected_overrides(case0, inp, raceway=True)
+    case, kin = load_case(q, o)
+    assert case["operation"]["T_tuyere_gas"] == pytest.approx(rw.flame_temperature(rw.feed(case["operation"], case["raceway"]), case["raceway"]))
+    f = simulate2d(q, o, settings={**burden_flow_settings(ore_profile()), **S})
+    assert f.meta["converged"]
+    h, b, bd = heat_balance(case, kin, f), furnace_balance(case, kin, f), f.meta["burden"]
+    assert h["closure"] == pytest.approx(1.0, abs=0.002)
+    assert sum(b["outputs"].values()) + b["remainder"] == pytest.approx(b["total_in"])
+    assert abs(b["remainder"]) < (0.08 if ores else 0.06) * b["total_in"]            # the assumed separate ores need more heat
+    m = Furnace2D(case, kin, f.meta["settings"])
+    # carbon and oxygen: charged = used + left at the tuyeres
+    used = 12 * np.sum(f["V"] * (f["R2"] + f["R3"] + f["R6"]))
+    assert bd["coke"] + used == pytest.approx(m.stock.carbon.sum(), rel=5e-3)
+    taken = np.sum(f["V"] * (f["R1"] + f["R3"] + f["R5"]))
+    assert 3 * (m.stock.fe2.sum() * (1 - m.fs0) - f.meta["oxide_left"]) == pytest.approx(taken, rel=2e-3)
+    # measured top gas 209 C; dry charge too hot, with typical moisture close to it
+    assert f.meta["top_gas"]["T"] - 273.15 == pytest.approx(209 if wet else 262, abs=15)
+
+
+def test_liquid_carries_its_heat_of_fusion():
+    """Everything melts at once: solid heat + heat of fusion = heat of the liquid."""
+    b = en.Burden(np.array([10.0]), np.array([1.0]), np.array([0.0]), np.array([300.0]), en.gangue_shares(load_case("A")[0]), (1473.0, 1673.0))
+    a = (np.array([1600.0]), np.array([0.8]), np.array([1.0]), np.array([0.0]))
+    assert b.heat(*a, molten=1.0)[0] - b.heat(*a, molten=0.0)[0] == pytest.approx(b.heat(*a, parts=True, molten=1.0))
+    hot = (np.array([1700.0]), *a[1:])
+    assert b.heat(*hot)[0] == pytest.approx(b.heat(*hot, molten=1.0)[0])                 # above the melting range both descriptions agree
+
+
+def test_shen_2015_uses_its_own_coke():
+    m = Furnace2D(*(lambda c, k, s: (c, k, {**s, **S}))(*sh.build(sh.config(sh.config()["settings"]["flow"]))))
+    assert m.stock.carbon.sum() == pytest.approx(1000 * sh.config()["operation"]["coke"] * sh.balance(sh.config())["hot_metal"], rel=5e-3)
 
 
 def test_page_with_corrected_heat():
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120).run()
-    at.session_state["in_A_heat"] = "Corrected"
+    whole = lambda: any("whole furnace" in m.value for m in at.markdown)            # noqa: E731
+    assert at.session_state["in_A_heat"] == "Corrected" and at.session_state["in_A_bed"] == "Burden flow and liquid"      # the start setting
+    assert not at.exception and not at.error and not at.warning and whole()
+    at.session_state["in_A_bed"] = "Mixed"
     at.run()
-    assert not at.exception and not at.error
-    assert any("whole furnace" in m.value for m in at.markdown)
+    assert not at.exception and not at.error and whole()
     at.session_state["in_A_bed"] = "Burden flow and liquid"
+    at.session_state["in_A_heat"] = "Muchi (1967)"
     at.run()
-    assert not at.exception and not at.error
-    assert any("corrected heat data" in c.value for c in at.caption)               # one mixed bed instead
-    assert any("whole furnace" in m.value for m in at.markdown)
+    assert not at.exception and not at.error and not whole()

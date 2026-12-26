@@ -91,7 +91,7 @@ def test_page():
     at = AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120).run()
     assert not at.exception and not at.error
     use = next(d.value for d in at.dataframe if {"%", "Measured gas"} <= set(d.value.columns)).set_index("%")
-    assert use.loc["Heat used", "Measured gas"] == "90.0" and use.loc["Heat used", "Gas of the 2D model"] == "–"
+    assert use.loc["Heat used", "Measured gas"] == "90.0" and float(use.loc["Heat used", "Gas of the 2D model"]) == pytest.approx(90.0, abs=4)
     first = next(d for d in at.dataframe if list(d.value.columns)[:2] == ["Element", "Hot metal"])
     assert first.value.set_index("Element").loc["Fe", "Slag"] == "–"
     at.number_input(key="in_A_feo").set_value(1.0).run()

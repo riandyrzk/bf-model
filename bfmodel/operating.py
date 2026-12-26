@@ -22,7 +22,7 @@ from .config import deep_merge
 from .massbalance import MassBalance, compute
 from .moisture import water_of
 from .ores import rate_factor
-from .raceway import VM, reference_eta, tuyere_gas_temperature
+from .raceway import VM, feed, flame_temperature, reference_eta, tuyere_gas_temperature
 
 ORES = ("sinter", "lump_ore", "pellet")
 PELLET_BULK = 2.0       # t/m3 bed: Muchi (1967) Table 1, furnace A (0.20 t / 0.10 m3); used if the file has no pellet
@@ -228,11 +228,18 @@ def charged_reduction(case: dict, inputs: dict | None = None) -> float:
     return 0.5 * feo / (1.5 * fe)
 
 
-def corrected_overrides(case: dict, inputs: dict | None = None) -> dict:
-    """``model_overrides`` for heat_data = "corrected"."""
+def corrected_overrides(case: dict, inputs: dict | None = None, raceway: bool = False) -> dict:
+    """``model_overrides`` for heat_data = "corrected".
+
+    raceway: the gas enters only in front of the tuyeres (setting raceway_depth). It then has the flame temperature of Eq. (91); the mean of
+    Eq. (92), 2200 K for A and D, is one over the whole section, colder middle included, and belongs to a gas that enters everywhere."""
     corr = corrected_base(case)
     out = deep_merge(corr, model_overrides(deep_merge(case, corr), inputs or default_inputs(case)))
-    return deep_merge(out, {"top": {"fs0": charged_reduction(case, inputs)}})
+    out = deep_merge(out, {"top": {"fs0": charged_reduction(case, inputs)}})
+    if raceway:
+        c = deep_merge(case, out)
+        out = deep_merge(out, {"operation": {"T_tuyere_gas": flame_temperature(feed(c["operation"], c["raceway"]), c["raceway"])}})
+    return out
 
 
 def carbon_check(case: dict, inputs: dict, field) -> dict:
@@ -249,6 +256,6 @@ def carbon_check(case: dict, inputs: dict, field) -> dict:
     tg = field.meta["top_gas"]
     limestone = 12.011 * float((field["R4"] * field["V"]).sum())
     used = 12.011 * tg["F"] * (tg["x"] + tg["y"]) / 22.4 - limestone
-    if "iron_flow" in field.meta:       # corrected heat: the FeO left at the tuyeres is reduced by carbon in the hearth (heatbalance.furnace_balance)
-        used += 12.011 * 3.0 * sum(a * (1.0 - b) for a, b in zip(field.meta["iron_flow"], field["fs"][-1]))
+    if "oxide_left" in field.meta:       # corrected heat: the FeO left at the tuyeres is reduced by carbon in the hearth (heatbalance.furnace_balance)
+        used += 12.011 * 3.0 * field.meta["oxide_left"]
     return dict(supplied=supplied, used=used, ratio=used / supplied if supplied > 0 else float("inf"))

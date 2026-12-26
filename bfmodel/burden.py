@@ -22,6 +22,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
+from . import enthalpy as en
 from . import kinetics_vec as kv
 from . import properties as pr
 
@@ -52,6 +53,8 @@ class Burden:
         self.H0 = m.Fs_j * m.cH0_j                              # hematite equivalent of the ore [kgmol/hr] per column
         self.L0 = m.Fs_j * m.cL0_j
         self.C0 = m.Fs_j * (1 - m.void) * asu["rho_coke"] * m.phiC_j                 # coke [kg/hr]
+        if m.true_heat:                                          # its carbon alone; the ash stays with the ore, as in enthalpy.py
+            self.C0 = m.stock.carbon
         self.M0 = m.Fs_j * m.rho_b0_j - self.C0                 # ore with gangue and limestone [kg/hr]
         self.vo = m.Fs_j * fo / self.H0                         # m3 of bed per kgmol of hematite
         self.vc = m.Fs_j * (1 - fo) / self.C0                   # m3 of bed per kg of coke
@@ -162,14 +165,19 @@ class Burden:
         if ores:
             r.update({k: R[k].reshape(len(ores), N).copy() for k in ("R1o", "R5o")})
             names += tuple(f"{q}{i}" for q in "HO" for i in ores)
+        if m.true_heat:                                          # gangue and limestone that are still solid, for the heat contents
+            names += ("Gs", "Ls")
         X = {k: np.zeros(N) for k in names}
         start = dict(Ho=self.H0, H=self.H0, O=3 * m.fs0 * self.H0, Lg=0 * self.L0, L=self.L0, C=self.C0, Vo=m.Fs_j * self.fo0,
                      Vc=m.Fs_j * (1 - self.fo0), M=self.M0)
         for i in ores:
             start.update({f"H{i}": self.H0 * m.ore_share[i], f"O{i}": 3 * m.fs0 * self.H0 * m.ore_share[i]})
         per_ore = tuple(f"{q}{i}" for q in "HO" for i in ores)
+        if m.true_heat:
+            start.update(Gs=m.stock.gangue, Ls=self.L0)
         In = {k: np.zeros(N) for k in ("H", "O", "C", "M", *per_ore)}
-        melt = {k: np.zeros(N) for k in ("H", "O", "M")}
+        with_ore = ("Gs", "Ls") if m.true_heat else ()           # they melt together with the ore
+        melt = {k: np.zeros(N) for k in ("H", "O", "M", *with_ore)}
         capped = np.zeros(N, bool)
         top = m.idx[0]
         for c in self.levels:
@@ -210,8 +218,9 @@ class Burden:
             x["C"], x["Vc"] = x["C"] * left, x["Vc"] * left
             # melting: the solid ore left is at most (1 - phi) of what was charged into this stream
             stay = np.minimum(x["H"], x["Ho"] * (1.0 - phi[c])) / np.maximum(x["H"], 1e-30)
-            melt["H"][c], melt["O"][c], melt["M"][c] = (x[k] * (1 - stay) for k in ("H", "O", "M"))
-            for k in ("H", "O", "M", "Vo", *per_ore):
+            for k in melt:
+                melt[k][c] = x[k] * (1 - stay)
+            for k in ("H", "O", "M", "Vo", *per_ore, *with_ore):
                 x[k] = x[k] * stay
             for k in names:
                 X[k][c] = x[k]
@@ -246,6 +255,12 @@ class Burden:
                    fl=np.clip(d["Lg"] / np.maximum(d["L"], 1e-30), 0.0, 1.0), melted=1.0 - d["H"] / np.maximum(d["Ho"], tiny),
                    fo=d["Vo"] / np.maximum(vol, 1e-30), H=d["H"], C=d["C"], M_ore=d["M"], M=d["M"] + d["C"], Hl=Hl, Ml=np.maximum(Ml, 0.0),
                    melt_M=g(melt["M"]), melt_H=g(melt["H"]), Ho=d["Ho"], volume=vol, capped=capped.reshape(m.nz, nr))
+        if m.true_heat:
+            # fs of the ore that melts in the cell is that of the solid ore there: both leave with the same O / H
+            out.update(Gs=d["Gs"], Ls=d["Ls"], melt_Gs=g(melt["Gs"]), melt_Ls=g(melt["Ls"]), Gl=np.cumsum(g(melt["Gs"]), axis=0),
+                       Ll=np.cumsum(g(melt["Ls"]), axis=0), fs_melt=np.minimum(frac(g(melt["O"]), g(melt["H"]), fs_solid), 1.0))
+            if ores:
+                out["H_o"] = np.stack([d[f"H{i}"] for i in ores])
         if ores:
             pair = lambda D, before: [np.minimum(frac(g(D[f"O{i}"]), g(D[f"H{i}"]), before[i]), 1.0) for i in ores]     # noqa: E731
             out["fs_o"] = np.stack(pair(X, [1.0] * len(ores)))
@@ -305,6 +320,19 @@ class Burden:
         return self.state["fo"], np.where(self.deadman, self.q["deadman_void"], e), np.where(self.deadman, self.q["deadman_d"], d)
 
     # ------------------------------------------------------------------ heat
+    def heat_contents(self, t: np.ndarray, tl: np.ndarray) -> dict:
+        """Heat flows above 25 C with the heat contents of enthalpy.py: (kcal/hr, slope with the temperature) of the solids that leave every cell,
+        of the ore that melts in it (at the temperature of the solids, molten) and of the liquid that leaves it, and the heat of fusion [kcal/hr]."""
+        m, s = self.m, self.state
+        b = lambda H, L, C, G: en.Burden(H, L, C, G, m.stock.shares, m.stock.t_range)       # noqa: E731
+        fs, one, no = s["fs_solid"], np.ones_like(t), np.zeros_like(t)
+        if m.ore_names:
+            fs = [(h / np.maximum(s["H"], 1e-30), f) for h, f in zip(s["H_o"], s["fs_o"])]
+        molten = b(s["melt_H"], s["melt_Ls"], no, s["melt_Gs"])
+        return dict(solid=b(s["H"], s["Ls"], s["C"], s["Gs"]).heat(t, fs, s["fl"], s["C"], molten=0.0),
+                    melt=molten.heat(t, s["fs_melt"], one, no, molten=1.0), fusion=molten.heat(t, s["fs_melt"], one, no, parts=True, molten=1.0),
+                    liquid=b(s["Hl"], s["Ll"], no, s["Gl"]).heat(tl, s["fs_liquid"], one, no, molten=1.0))
+
     def liquid_area(self, slag: float) -> np.ndarray:
         """Wetted surface [m2/m3 bed].
 

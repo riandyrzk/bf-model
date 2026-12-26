@@ -17,8 +17,9 @@ from bfmodel import load_case  # noqa: E402
 from bfmodel.cokerate import solve_coke_rate  # noqa: E402
 from bfmodel.moisture import moisture_data  # noqa: E402
 from bfmodel.operating import default_inputs, ore_profile  # noqa: E402
+from bfmodel.shen2015 import burden_flow_settings  # noqa: E402
 
-START = "ore share of the page Model"
+START, FLOW = "ore share of the page Model", "ore share of the page Model, burden flow and liquid"
 
 
 def run(furnace: str, name: str, change: dict, loss: str | float | None = None, even: bool = False) -> dict:
@@ -26,7 +27,8 @@ def run(furnace: str, name: str, change: dict, loss: str | float | None = None, 
     from validate_heat import losses_from_data
     case, _ = load_case(furnace)
     base = default_inputs(case)
-    q = solve_coke_rate(furnace, {**base, **change}, loss=losses_from_data(furnace) if loss == "data" else loss, settings={} if even else ore_profile())
+    q = solve_coke_rate(furnace, {**base, **change}, loss=losses_from_data(furnace) if loss == "data" else loss, 
+                        settings={} if even else burden_flow_settings(ore_profile()) if name.startswith(FLOW) else ore_profile())
     out, tg = case["mass_balance"]["outputs"], q.field.meta["top_gas"]
     measured, blast = 1e6 * base["coke"] / out["hot_metal_observed"], 6e4 * base["Fb"] / out["hot_metal_observed"]
     return {"furnace": furnace, "case": name, "converged": q.converged, "runs": len(q.history), "coke_kg_t": q.coke_rate, "measured_kg_t": measured,
@@ -37,11 +39,11 @@ def run(furnace: str, name: str, change: dict, loss: str | float | None = None, 
 
 def main():
     jobs = [(f, "even burden (1967), loss Eq. (106)", {}, None, True) for f in "AD"] + [(f, "even burden (1967), loss of the operating data", {}, "data", True) for f in "AD"]
-    jobs += [(f, START, {}) for f in "AD"]
+    jobs += [(f, n, {}) for n in (START, FLOW) for f in "AD"]
     b = default_inputs(load_case("A")[0])
     jobs += [("A", "typical moisture", {"moisture": moisture_data()}), ("A", "hot blast + 100 K", {"T_blast": b["T_blast"] + 100}),
              ("A", "no oil", {"oil": 0.0}), ("A", "no oil, 15 t/h coal", {"oil": 0.0, "pci": 15.0}), ("A", "blast moisture + 10 g/Nm3", {"humidity": b["humidity"] + 10}),
-             ("A", "heat loss + 10 GJ/h", {}, 64.85)]
+             ("A", "heat loss + 10 GJ/h", {}, 64.85), ("A", FLOW + ", hot blast + 100 K", {"T_blast": b["T_blast"] + 100})]
     with Pool(4) as pool:
         d = pd.DataFrame(pool.starmap(run, jobs, chunksize=1)).round(2)
     d.to_csv(ROOT / "results" / "coke_rate.csv", index=False)

@@ -96,7 +96,8 @@ def solve_coke_rate(furnace: str, inputs: dict | None = None, loss: float | None
     """
     case0, _ = load_case(furnace)
     inputs = dict(default_inputs(case0) if inputs is None else inputs)
-    build = build or (lambda i: (corrected_overrides(case0, i), {}, {**(settings or {}), "heat_data": "corrected"}))
+    race = bool((settings or {}).get("raceway_depth"))
+    build = build or (lambda i: (corrected_overrides(case0, i, raceway=race), {}, {**(settings or {}), "heat_data": "corrected"}))
     metal, prepare = metal or (lambda i: composition(case0, i)), prepare or (lambda i: i)
     guess = first_guess(case0, inputs)
     x0, u, J = np.array([guess["coke"], guess["Fb"]]), np.zeros(2), np.array(JACOBIAN)

@@ -83,9 +83,13 @@ def _corrected(m: Furnace2D, field: Field2D) -> dict:
     tg, gi, h = field.meta["top_gas"], field.meta["gas_in"], m.kin["heats"]
     ores = field.meta.get("ores") or {}
     st = {"fs": field["fs"], "t": field["t"]}
+    if "fs_solid" in field.data:
+        st.update(fs=field["fs_solid"], fs_in=field["fs_in"])
     zero = {k: np.zeros_like(field["R1"]) for k in REACTIONS}
     if ores:
         st["fs_o"] = np.stack([field[f"fs_{k}"] for k in ores])
+        if "fs_solid" in field.data:
+            st["fs_in_o"] = np.stack([field[f"fs_in_{k}"] for k in ores])
     absorbed = {}
     for k in REACTIONS:
         part = {q + "o": np.stack([field[f"{q}_{n}"] * (q == k) for n in ores]) for q in ("R1", "R5")} if ores else {}
@@ -99,6 +103,8 @@ def _corrected(m: Furnace2D, field: Field2D) -> dict:
     inputs = {"Hot gas at tuyeres": g(gi), "Charge": charge, "Released by reactions": -sum(v for v in absorbed.values() if v < 0)}
     outputs = {"Absorbed by reactions": sum(v for v in absorbed.values() if v > 0), "Burden at tuyeres": out["heat"] - out["fusion"],
                "Melting of the ore": out["fusion"], "Top gas": g(tg), "Wall loss": wall}
+    if "liquid" in out:                         # solids and liquid leave apart from each other
+        outputs.update({"Burden at tuyeres": out["heat"] - out["liquid"], "Liquid at tuyeres": out["liquid"] - out["fusion"]})
     if m.W_j is not None:
         outputs["Drying of the charge"] = field.meta["water"]["evaporated"] * LATENT * KCAL_TO_GJ
     tin, tout = sum(inputs.values()), sum(outputs.values())
@@ -108,6 +114,10 @@ def _corrected(m: Furnace2D, field: Field2D) -> dict:
 
 def burden_at_tuyeres(m: Furnace2D, field: Field2D) -> dict:
     """Heat [GJ/h] and carbon [kg/h] of the burden that leaves the model at tuyere level."""
+    bd = field.meta.get("burden")
+    if bd:
+        return dict(heat=(bd["heat_solid"] + bd["heat_liquid"]) * KCAL_TO_GJ, liquid=bd["heat_liquid"] * KCAL_TO_GJ,
+                    fusion=bd["heat_fusion"] * KCAL_TO_GJ, carbon=bd["coke"])
     ores = field.meta.get("ores") or {}
     fs = [(a, field[f"fs_{k}"][-1]) for k, a in ores.items()] if ores else field["fs"][-1]
     used = 12.0 * np.sum(m.V * (field["R2"] + field["R3"] + field["R6"]), axis=0)
@@ -152,7 +162,7 @@ def furnace_balance(case: dict, kin: dict, field: Field2D, hot_metal: dict | Non
     Ts = T_slag or Tm + 30.0                                           # Muchi (1967), Table 5: slag 30 K hotter than the metal
     metal = Wm * float(en.h_solid("Fe_l", Tm)[0]) * KCAL_TO_GJ
     slag_h = Ws * float(en.h_solid("slag_l", Ts)[0]) * KCAL_TO_GJ
-    left = 3.0 * float(np.sum(m.stock.fe2 * (1.0 - field["fs"][-1]))) * m.kin["heats"]["R3"] * KCAL_TO_GJ
+    left = 3.0 * field.meta["oxide_left"] * m.kin["heats"]["R3"] * KCAL_TO_GJ
     side = sum(hot_metal.get(k, 0.0) / a * (h - SIDE_CO[k] * 110.53) * MJ for k, (a, h) in SIDE.items())
     side += hot_metal.get("C", 0.0) / 12.011 * DISSOLVE_C * MJ
     inputs = {"Coke and fuel burnt to CO": burning, "Hot blast": blast, "Charge": hb["inputs"]["Charge"], "Released by reactions": hb["inputs"]["Released by reactions"]}

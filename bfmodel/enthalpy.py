@@ -83,7 +83,9 @@ def h_solid(name: str, t):
 
 
 def coke_bulk(case: dict) -> float:
-    """Bulk density of the coke layer [kg/m3], from the charge table (Muchi 1967, Table 1)."""
+    """Bulk density of the coke layer [kg/m3], from the charge table (Muchi 1967, Table 1), unless the case gives its own."""
+    if case["burden"].get("coke_bulk"):
+        return case["burden"]["coke_bulk"]
     q = case["charge"]["materials"]["coke"]
     return 1e3 * q["mass"] / q["vol"]
 
@@ -110,11 +112,15 @@ class Burden:
         return {"Fe2O3": self.fe2 * (1 - a) * M["Fe2O3"], "Fe3O4": self.fe2 * 2 / 3 * (a - b) * M["Fe3O4"],
                 "FeO": self.fe2 * 2 * (b - c) * M["FeO"], "Fe": self.fe2 * 2 * c * M["Fe"]}
 
-    def heat(self, t, fs, fl, carbon, parts: bool = False):
+    def heat(self, t, fs, fl, carbon, parts: bool = False, molten: float | None = None):
         """(heat flow above 25 C [kcal/hr], its slope with t [kcal/hr K]); fs: array or list of (share, fs) for several ores.
-        carbon: kg/hr left. parts: return the heat of fusion alone instead."""
+        carbon: kg/hr left. parts: return the heat of fusion alone instead.
+        molten: share of iron, FeO and slag that is liquid; None: it follows t over t_range (burden.py keeps solid and liquid apart: 0 and 1)."""
         lo, hi = self.t_range
-        g, dg = np.clip((t - lo) / (hi - lo), 0.0, 1.0), np.where((t > lo) & (t < hi), 1.0 / (hi - lo), 0.0)
+        if molten is None:
+            g, dg = np.clip((t - lo) / (hi - lo), 0.0, 1.0), np.where((t > lo) & (t < hi), 1.0 / (hi - lo), 0.0)
+        else:
+            g, dg = molten, 0.0
         ores = fs if isinstance(fs, list) else [(1.0, fs)]
         m = {k: sum(s * self.iron(f)[k] for s, f in ores) for k in ("Fe2O3", "Fe3O4", "FeO", "Fe")}
         E, K, fusion = 0.0, 0.0, 0.0
